@@ -985,9 +985,86 @@ tab-local terminal connection notice deliberately remains non-blocking.
    hiding the protocol cursor. SGR 21 uses the existing double underline style
    and preserves bold. LNM (`CSI 20 h/l`) controls LF, VT, FF and the Return
    key. IND keeps its column. DEC private mode 1048 saves or restores the cursor
-   on the current screen. Mode 1049 switches screens. The terminal parser reports
-   the selected 1015 and 1016 modes at the point each DECRQM arrives. Mode 1016
+   on the current screen. Mode 1049 switches screens. Modes 47/1047 switch without
+   saving the cursor; 47 retains the alternate contents, while 1047 clears them
+   on exit. SGR 5/6/25 carry per-cell slow/rapid/steady text attributes through
+   the owned snapshot and render DTOs. Visible blinking rows use a local 250 ms
+   four-step Slint timer: slow text changes every 500 ms and rapid text every
+   250 ms. Backgrounds, cell geometry, selection, source text and Rust models
+   stay stable. Blinking pauses with text visible during local selection,
+   loss of terminal input focus or disconnection; cursor blinking is independent.
+   DCH clamps its count to the cells at/right of the cursor. CPR uses the
+   scrolling-region origin when DECOM is enabled. DECSC/1048 also preserve
+   origin mode, autowrap and the active G0/G1 character set independently on
+   each screen; 1049 restores the primary saved state on exit.
+   DECSCNM (`CSI ?5 h/l`) is a core display projection: default foreground/background
+   and ANSI black/white pairs (0/7, 8/15) exchange without rewriting cells,
+   source text, SGR inverse flags or the logical OSC palette. Other indexed
+   and explicit RGB colors retain their identity. Snapshot canvas/cursor colors
+   and existing rows refresh even without new text; changing the configured
+   palette invalidates reversed default-color projections. OSC set/query
+   continues to address logical colors, so its behavior is deliberately
+   distinct from xterm's physical palette exchange during reverse video.
+   DECSTR (`CSI ! p`, also zero/default parameter) resets the supported cursor,
+   insert/origin/application-key modes, character sets, new-output SGR and
+   full-page margins/disabled DECLRMM, and resets the active screen's saved cursor to home.
+   It preserves the current cursor position, both buffers/history, custom tabs,
+   title, logical palette, LNM, DECSCNM and mouse/focus/paste negotiation.
+   Autowrap returns to AxSSH's initial enabled state, following xterm 411;
+   the DEC table's no-autowrap setting is not the chosen compatibility target.
+   DECLRMM (`CSI ?69 h/l`) enables/disables DECSLRM (`CSI Pl;Pr s`): disabling
+   resets the horizontal margins to page edges. With mode 69 disabled, only
+   default-parameter `CSI s` saves the cursor; nondefault or malformed parameters
+   do not overwrite the save slot. The core combines horizontal and vertical
+   margins for wrapping, index/reverse-index, scrolling and character/line edits.
+   DECOM makes CUP/HPA/VPA and CPR relative to both margins; relative moves do
+   not add origin offsets again. Narrow rectangular scrolling preserves side
+   cells, does not create history and uses current background for exposed cells.
+   A wide glyph split by insertion/deletion, ECH or a rectangle edge is cleared
+   as a whole. Rectangular wraps remain physical rows for copy/reflow; EL/ED/ECH
+   still erase physical
+   lines/pages. Margins span buffer switches and reset to full page on resize,
+   DECSTR and RIS. This adds no UI/persistence state or remote permissions.
+   DECCOLM (`CSI ?3 h/l`) immediately selects a fixed 132/80-column page,
+   clears the active page, homes the cursor and resets both margins/DECLRMM.
+   Width changes truncate/extend both buffers without reflowing the erased page
+   into history. Repeated requests still clear/home. DECSTR preserves the fixed
+   width; RIS returns to the latest measured automatic layout. Mode 3 queries
+   report the selected wide/narrow state, independently of automatic layout.
+   This page-width policy does not resize the desktop window, change fonts or
+   persist settings. `TerminalSnapshot.fixed_columns` drives horizontal scrolling
+   and cursor reveal in both window types. The local IME proxy and pointer/selection
+   coordinates share the scrolled grid; scrollbar space is reserved below complete
+   rows. Layout updates change rows and cell metrics while fixed columns remain
+   in force. The application queues the resulting size on the current worker before
+   query replies and invalidates page selections even for repeated same-size resets.
+   Exact measured advances survive width changes, so PTY pixels, pixel mouse
+   coordinates and `CSI 14/16/18 t` agree; measured queries capture dimensions
+   when parsed. The terminal parser reports the selected 1015 and 1016 modes at
+   the point each DECRQM arrives. Mode 1016
    uses physical pixels when SGR mouse mode is also selected.
+   DEC `ESC #6` selects a double-width single-height row; `ESC #3/#4` select
+   independent double-height top/bottom rows, and `ESC #5` restores normal size.
+   A size change affects only the current physical row, halves its logical column
+   capacity, clears content beyond that capacity, and clamps cursor/edit/copy
+   coordinates. Sized rows travel with scrollback and screen buffers but never
+   reflow into neighboring rows. DECALN, RIS and DECCOLM reset row sizes; enabling
+   DECLRMM resets the active page to normal rows, and row-size requests are ignored
+   while DECLRMM is enabled. The UI scales and clips glyph/decorations per row and
+   uses the same row width for cursor reveal, IME and pointer mapping.
+   DECSCA (`CSI Ps " q`) sets protection for subsequently written cells: 1 protects,
+   and default/0/2 makes them erasable. Protection is a core cell flag, distinct
+   from visual SGR state; SGR 0 preserves it, DECSC/DECRC save and restore it, and
+   DECSTR/RIS reset the write attribute. DECSED (`CSI ? Ps J`) and DECSEL
+   (`CSI ? Ps K`) erase only unprotected characters for Ps 0/1/2, with the cursor
+   included. They use each physical row's logical capacity regardless of scrolling
+   margins, keep protected glyphs/styles/links and row dimensions, and never move
+   visible rows into history. A touched wide glyph is retained or erased as a
+   pair. Blank inserted/erased cells are unprotected and use the current background.
+   Ordinary ED/EL/ECH still erase protected cells. Protection travels with cells
+   through edits, reflow, history and screen buffers; it adds no Slint or persistent
+   state. DECSERA/DECERA, SPA/EPA, ERM and selective saved-line erasure remain
+   outside this subset.
    Terminal-local `OSC 4`, `OSC 10`, `OSC 11`, and `OSC 12` queries resolve
    against the palette in effect at dispatch. Replies echo the sequence's BEL
    or ST terminator. `CSI 14 t`

@@ -1,5 +1,55 @@
 # 项目环境变化记录
 
+## 2026-11-29 P0F DECSCA/DECSED/DECSEL 本机交付
+
+- 日期：2026-11-29
+- 目的：确认字符保护和选择性擦除的当前 parser/core/app forwarding 在锁定工具链下可编译、可运行和可链接。
+- 改动范围：VTE 保护/选择性擦除分派、Term/Cell flag、私有 selective_erase 模块和字节回归；未更改依赖、CI、Slint DTO 或 SSH trust。
+- 执行内容：运行定向 terminal、完整 Cargo 门禁、隔离 vendor 单元、正式 build/link 及文档/翻译/tracker/skill/diff 检查。
+- 验证结果：13 项新增模型/字节测试、157 项 terminal 回归和 1,166 项项目测试（565 library、594 binary、7 integration）通过；fmt、locked/offline check、严格 all-target Clippy 和 build/link 通过。隔离 Alacritty 132 项单元 + 1 项 doctest、VTE std/ansi/serde 55 项单元通过；文档门禁通过。
+- 风险/待办：其他原生 CI target、真实 SSH/vttest/UAX 和用户 GUI 验收仍待完成；本轮未截图、提交、推送或发布。
+- 开工判定：D16/D17 本机实现与自动验证完成，允许继续 base 其他缺项。
+
+## 2026-11-29 P0F DECSCA/DECSED/DECSEL 开工预检
+
+- 日期：2026-11-29
+- 目的：确认字符保护和选择性擦除可以在现有 Rust/VTE/Alacritty 锁定版本及 CI 验证边界内实施。
+- 改动范围：终端协议 parser/core；不变更依赖、工具链、CI、Slint 构建入口、SSH 信任或 worker 生命周期。
+- 执行内容：核对 Rust/Cargo 1.97.1、edition 2024/MSRV 1.92、Cargo patch、macOS ARM64/Intel target 和 CI target matrix；读取 base plan、project-map、相关 core/parser 源码。
+- 验证结果：此前环境记忆仍有效；代码和本轮最终 Cargo 门禁尚待执行。
+- 风险/待办：非 macOS 原生 CI、真实 SSH/vttest 和用户 GUI 仍需分别验收。
+- 开工判定：允许开工。
+
+## 2026-11-29 P0F DEC 双尺寸行本机验证
+
+- 日期：2026-11-29
+- 目的：确认 DEC ESC #3/#4/#5/#6 行尺寸在 parser、终端核心、快照、Slint 及受影响的行操作中通过当前工具链验证。
+- 改动范围：终端核心/VTE 补丁、owned 行 DTO、应用桥接、Slint 行变换、协议回归和双语说明；依赖、工具链、CI 与 SSH 安全边界不变。
+- 执行内容：macOS ARM64 / Rust 1.97.1 运行 fmt、locked/offline check、严格 all-target Clippy、完整测试、build/link；将当前 vendor 源码复制到隔离临时目录运行 Alacritty 和 VTE 单元测试。
+- 验证结果：项目 1,153 项测试通过（552 library、594 binary、7 integration）；Alacritty 132 项单元 + 1 项 doctest、VTE std/ansi/serde 54 项单元通过。
+- 风险/待办：其它原生 CI target、真实 SSH、vttest/UAX 和用户 GUI 继续待验收；未截图、提交或推送。
+- 开工判定：D19 实现及本机自动验证完成；P0F 总项继续实施。
+
+## 2026-11-28 P0F DECCOLM 本机验证
+
+- 日期：2026-11-28
+- 目的：确认终端页固定 80/132 列及同连接 PTY 尺寸更新通过当前工具链验证。
+- 改动范围：终端 core、worker/UI 尺寸联动、协议回归及双语说明；依赖、工具链、CI 与 SSH 安全边界不变。
+- 执行内容：macOS ARM64 / Rust 1.97.1 运行 fmt、locked/offline check、严格 all-target Clippy、完整测试、build/link、隔离上游单元和文档门禁。
+- 验证结果：1142 项项目测试通过（543 library、592 binary、7 integration）；Alacritty 132、VTE 54 项单元通过，Cargo 与文档门禁通过。
+- 风险/待办：其它原生 CI target、真实 SSH、vttest/UAX 和用户 GUI 继续待验收。
+- 开工判定：DECCOLM 实现和本机自动验证完成。
+
+## 2026-11-28 P0F 左右边界验证
+
+- 日期：2026-11-28
+- 目的：确认左右边界/矩形操作可在当前锁定依赖和默认工具链实现。
+- 改动范围：终端 core、VTE 分派、模型回归与双语说明；依赖、工具链、CI 与 SSH 安全边界不变。
+- 执行内容：复核 Rust/Cargo 1.97.1、edition/MSRV、两个已装 macOS target，运行 fmt、locked/offline check、严格 all-target Clippy、完整测试、build/link、隔离上游单元和文档门禁。
+- 验证结果：macOS ARM64 的 1133 项项目测试（537 library、589 binary、7 integration）、11 项边界专项、Alacritty 132/VTE 54 单元以及本机 Cargo/文档门禁通过。
+- 风险/待办：未重跑 Windows 交叉结果；其它原生 CI target、真实 SSH、vttest/UAX 和用户 GUI 继续待验收。
+- 开工判定：实现与本机自动验证完成。
+
 ## 2026-11-23 Rust 1.92-compatible dependency refresh
 
 - Reason: User authorized applying the Cargo update preview.
@@ -1343,3 +1393,24 @@
 - 受影响文件：`Cargo.toml`、`Cargo.lock`、`vendor/alacritty_terminal/`。
 - 环境变化：Alacritty 源切换到本地补丁，版本保持 0.26.0。源归档 SHA-256 与原锁文件一致。
 - 验证结果：Rust 1.92 locked/offline check、macOS ARM64 与 Windows x86_64 的 check、严格 Clippy、链接构建通过。其它平台原生运行交由 CI。
+
+## 2026-11-28 P0 施工环境复核
+
+- 变化摘要：默认 Rust/Cargo 为 1.97.1、Python 为 3.10.20，默认工具链安装 macOS ARM64/Intel target，与先前记录不同。
+- 受影响文件：`docs/project-env-audit/current.md`。
+- 更新后的命令或环境：沿用 locked/offline Cargo 门禁；跨平台结果以本轮可用工具链为准。
+- 验证结果：rustc -Vv、cargo -V、rustup target list --installed、rustup toolchain list、python3 --version 已确认。允许开工；不以历史 Windows 交叉结果代替本轮验证。
+
+## 2026-11-28 P0 本机验证完成
+
+- 变化摘要：在实际默认 Rust 1.97.1/macOS ARM64 上确认本轮实现可编译、测试和链接。
+- 受影响文件：`docs/project-env-audit/current.md`。
+- 更新后的命令或环境：沿用 cargo fmt/check/严格 all-target Clippy/test/build 的 locked/offline 流程；未修改工具链或依赖版本。
+- 验证结果：1113 项 Rust 测试与 build 通过，Alacritty 132/VTE 54 项单元通过；其他原生 CI 目标、真实 SSH 和用户 GUI 待验收。
+
+## 2026-11-28 P0F 屏幕模式验证
+
+- 变化摘要：工具链与依赖未变化，完成反显/软重置本机验证，修正当前态中 Windows 历史交叉结果的表述。
+- 受影响文件：`docs/project-env-audit/current.md`。
+- 更新后的命令或环境：默认 Rust 1.97.1 / macOS ARM64；fmt/check/严格 all-target Clippy/test/build，依赖保持 locked/offline。
+- 验证结果：1122 项项目测试与可执行文件链接通过；Alacritty 132、VTE 54 项单元通过；其它原生平台、真实 SSH 和 GUI 仍待验收。

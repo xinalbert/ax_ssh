@@ -748,6 +748,37 @@ and F17-F24 use the standard extended tilde forms. SGR 21 draws a double
 underline and preserves bold. When an application sets LNM (`CSI 20 h`),
 Return sends CRLF and LF, VT, and FF move to the start of the next row.
 DEC private mode 1048 saves and restores the cursor on the active screen.
+SGR 5/6 makes text and its decorations blink slowly/rapidly; SGR 25 or 0
+restores steady text. Backgrounds and copied text stay unchanged. Selecting
+text, moving input focus away or disconnecting keeps blinking text visible.
+Modes 47 and 1047 preserve the current cursor when switching screens. Mode 47
+retains alternate contents, while leaving with 1047 clears the alternate buffer.
+`CSI ?5 h/l` enables/disables screen reverse video without changing copied text.
+It exchanges default colors and ANSI black/white pairs; other explicit colors
+and the logical OSC set/query palette remain unchanged. `CSI ! p` performs a
+soft reset of supported input/character modes and scrolling margins while
+retaining the screen, history, current cursor position, title and clipboard policy.
+It restores the initial enabled autowrap setting. `ESC c` performs a full reset.
+Applications can enable left/right margins with `CSI ?69 h` and set them with
+`CSI Pl;Pr s`. Text wrapping and scrolling then stay within the rectangle formed
+with top/bottom margins. Side content is protected; narrow scrolls do not enter
+history. Origin-mode positioning and cursor reports use both margins. Disabling
+69, a soft/full reset or resizing restores full-width margins. With 69 disabled,
+default `CSI s` retains its save-cursor meaning. Rectangular wraps copy as physical
+rows; erasing lines or the page still uses their full physical bounds.
+`CSI ?3 h/l` selects a fixed 132/80-column page, clears it and restores full-page
+margins and the home cursor. A narrow pane scrolls horizontally to expose the
+full page, with the cursor kept in view. The desktop window and font size stay
+under local control. Pane resizing updates rows and pixels while the selected
+columns remain fixed; `CSI ! p` preserves this choice, while `ESC c` returns to
+the latest automatic pane width. The same page dimensions are sent to the
+current SSH/local PTY or Telnet session and used for terminal size replies.
+Applications can mark subsequent text as protected with `CSI 1 " q`, or erasable
+with `CSI 0 " q` / `CSI 2 " q`. `CSI ? Ps J` and `CSI ? Ps K` then erase only
+erasable text: Ps 0 clears from the cursor to the end, 1 from the start through
+the cursor, and 2 the whole display or line. Ordinary ED/EL/ECH still erase
+protected text. SGR reset leaves protection unchanged; cursor save/restore includes
+the write attribute, while soft/full reset restores erasable output.
 The terminal answers `CSI 14 t` and `CSI 16 t` from measured text-area and
 cell metrics. `CSI 18 t` uses the current row and column counts.
 OSC color queries use the palette at the point of the query, including when a

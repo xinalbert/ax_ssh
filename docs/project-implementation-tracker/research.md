@@ -1,5 +1,25 @@
 # 项目研究记录
 
+## 2026-11-29 DECSCA 与选择性擦除
+
+- 时间：2026-11-29
+- 检索问题：字符保护由哪种状态控制，选择性擦除与普通 ED/EL 的作用范围及 DECSC 保存关系是什么？
+- 检索原因：base D16/D17 相互依赖；需要避免把保护误做成视觉 SGR、影响普通擦除或跨越未选入的矩形擦除协议。
+- 来源列表：[DEC VT520 Programmer Reference Manual](https://vt100.net/dec/ek-vt520-rm.pdf) 的 DECSC、DECSCA、DECSED 和 DECSEL 条目；[XTerm Control Sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html) 对 DECSCA 参数的定义；此前下载的 [xterm 411 源归档](https://invisible-island.net/archives/xterm/xterm-411.tgz) 中 `charproc.c` 的 CASE_DECSCA/DECSED/DECSEL 与 `util.c` 的 ClearInLine2/ClearRight/do_erase_display。
+- 关键结论：DECSCA 的 `CSI Ps \" q` 令后续写入字符可擦/受保护，0 与 2 可擦、1 受保护；DECSED `CSI ? Ps J` 与 DECSEL `CSI ? Ps K` 只清可擦字符，Ps 0/1/2 分别选择光标到末尾、开头到光标、全部。DEC 手册明确 DECSC 会保存 Selective erase attribute，且保护属性与 SGR 视觉属性分离。
+- 对实施计划的影响：将保护作为 core cell 写入标志，VTE 只分派控制；单独添加 selective erase 操作，保持普通 ED/EL 无条件擦除；SGR 0 不能误清当前 DECSCA 写入状态。选择性擦除包含待换行光标格并清除 pending-wrap，按 xterm 的整字边界处理宽字符。
+- 未解决问题：不实现 DECSERA/DECERA、SPA/EPA 或 Erasure Mode；其他 VT level 兼容、vttest 与真实终端仍需后续验证。
+
+## 2026-11-28 DECCOLM 与页宽策略
+
+- 时间：2026-11-28
+- 检索问题：80/132 列模式的清屏、home、边界复位及与桌面窗口尺寸的关系。
+- 检索原因：用户继续 P0F，原实现只清屏且模式查询为不支持，不能据此声明列模式。
+- 来源列表：[DEC VT510 DECCOLM](https://vt100.net/docs/vt510-rm/DECCOLM.html)、[DEC DECSCPP](https://vt100.net/docs/vt510-rm/DECSCPP.html)、[xterm 411 源归档](https://invisible-island.net/archives/xterm/xterm-411.tgz) 的 charproc.c DECCOLM 与 set_column_mode。
+- 关键结论：DECCOLM 切换 80/132 列并清当前页、home、恢复边界、关闭 DECLRMM；xterm 重复请求仍执行清屏/home，并将原生窗口 resize 作为单独受控动作。DECSCPP 是不同函数，本轮不混用或实现。
+- 对实施计划的影响：固定终端页宽，保留本地窗口/字体控制，水平滚动呈现超宽页；同连接 worker/PTY 同步页尺寸，精确格距用于像素回报。DECSTR 保留列模式，RIS 回到最近自动布局，明确这是桌面应用策略。
+- 未解决问题：不实现 DECSCPP、DECNCSM、原生窗口控制和双高/双宽；其它平台原生、真实 SSH/vttest 和用户 GUI 继续待验收。
+
 ## 2026-11-26 SSH exec、TCP 转发和 OpenSSH 配置
 
 - 时间：2026-11-26 08:44 +0800
@@ -1026,3 +1046,53 @@
 - 关键结论：ECMA-48 允许按用途选择子集，但支持范围和偏离必须明示；DEC VT 应具体到功能/型号，VT100 手册将文字闪烁列入基本属性。当前 SGR 21/LNM/1048/OSC 时序及宽字符修复已记录，但文字闪烁、部分屏幕模式、完整字素/Bidi 仍有缺口。UTF-8、字符宽度表、字素分段和双向布局不能互相代替；已有总测试数、交叉构建或旧 B 阶段完成都不能证明 P0 整体验收。
 - 对实施计划的影响：base 新增 P0 八类当前判断、建议必选检查、范围待决定项、证据格式和关闭条件；新增 pending 的 P0A–P0J。保留 B0–B8 历史状态与 B7 人工验收待办，不实施功能、不自动扩大远程权限。
 - 未解决问题：P0 的最终支持清单及字素/宽度/Bidi 目标仍待冻结；本次未运行新增协议或一致性用例，真实 SSH、vttest、UAX、原生平台及用户 GUI 验收仍待完成。
+
+## 2026-11-28 P0 文字闪烁与备用屏语义
+
+- 时间：2026-11-28
+- 检索问题：SGR 5/25 和 DEC 47/1047/1049 的具体语义。
+- 检索原因：实施必须区分文字属性、保留备用屏和清除/保存恢复，不能复用 1049 冒充所有模式。
+- 来源列表：[XTerm Control Sequences patch 411](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html)，SGR、DECSET/DECRST 和 Alternate Screen Buffer 节。
+- 关键结论：SGR 闪烁是文字属性；1047 退出清理备用屏，47 保留内容，1049 另有进入清理及保存恢复行为。
+- 对实施计划的影响：冻结字节场景并扩展当前锁定网格/呈现路径，不增加 UI 框架、传输权限或外部依赖。
+- 未解决问题：真实 TUI/vttest、用户视觉和其他原生平台需后续独立验收；完整 Unicode 仍未完成。
+
+## 2026-11-28 DECSC 状态与 CPR 原点
+
+- 时间：2026-11-28
+- 检索问题：保存/恢复光标是否包括模式与字符集；原点开启时查询坐标应采用何种边界。
+- 检索原因：新增原点/保存联动用例复现只保存位置/格模板的缺口。
+- 来源列表：[DEC VT510 DECSC](https://vt100.net/docs/vt510-rm/DECSC.html)、[DEC VT510 DSR-CPR](https://vt100.net/docs/vt510-rm/DSR-CPR.html)、[XTerm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html)。
+- 关键结论：DECSC 保存位置、文字属性、活动字符集、自动换行和原点模式。原点/上下边界影响定位，查询需与后续定位一致。
+- 对实施计划的影响：补主/备用屏各自的保存模式状态，DSR 回归以原点相对坐标验证。
+- 未解决问题：完整 G2/G3/GR/保护属性不在当前已实现字符集范围；不声明完整 VT510。
+
+## 2026-11-28 DECSCNM 与 DECSTR 范围
+
+- 时间：2026-11-28
+- 检索问题：反显的颜色范围和软重置应恢复/保留的状态。
+- 检索原因：P0F 继续实施 D13/D15，需区分屏幕呈现与格数据、软重置与 RIS。
+- 来源列表：[DEC VT510 DECSCNM](https://vt100.net/docs/vt510-rm/DECSCNM.html)、[DEC VT510 DECSTR 表 5–9](https://vt100.net/docs/vt510-rm/DECSTR.html)、[xterm 411 源归档](https://invisible-island.net/archives/xterm/xterm-411.tgz) 的 util.c ReverseVideo 与 charproc.c ReallyReset、[XTerm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html)。
+- 关键结论：反显不改页内数据；xterm 交换默认色及 ANSI 0/7、8/15。DECSTR 的模式/字符集/SGR/保存槽有明确恢复表；xterm 的软重置恢复初始自动换行，并保留屏幕/历史、活动缓冲和其余无关协商。
+- 对实施计划的影响：按已实现模式选择 xterm 子集、记录自动换行差异；以只读投影处理反显，逻辑 OSC 调色板不交换，不扩远程权限。
+- 未解决问题：完整 DEC 字符集/保护属性尚未实现；其它屏幕模式及原生 GUI/真实 SSH 验收仍保留。
+
+## 2026-11-28 DECLRMM 与 DECSLRM
+
+- 时间：2026-11-28
+- 检索问题：左右边界的启停、默认/无效参数、ANSI 保存光标歧义，以及与原点/编辑/滚动的组合。
+- 检索原因：用户继续授权 P0F，需要核对行为后实施矩形操作。
+- 来源列表：[DEC DECSLRM](https://vt100.net/docs/vt510-rm/DECSLRM.html)、[DEC DECLRMM](https://vt100.net/docs/vt510-rm/DECLRMM.html)、[xterm 411 源归档](https://invisible-island.net/archives/xterm/xterm-411.tgz) 的 charproc.c、cursor.c、util.c 和 tabs.c。
+- 关键结论：至少两列，模式关闭后恢复全页左右边界；`CSI s` 在关闭模式且只有默认参数时保存光标。DECOM 影响两维绝对坐标，普通相对移动不应重复偏移。插删字符只操作左右边界内，EL/ED/ECH 仍使用物理边界；DECSTR 重置左右边界模式。
+- 对实施计划的影响：增加 core 私有矩形模块；窄滚动不进入整行历史，修复被切中的宽字符，矩形换行保持物理行复制/重排；复用现有 snapshot 与有界应答，不扩权限或 UI 合约。
+- 未解决问题：80/132 列、双高/双宽、完整字素/Bidi、外部 vttest 和原生 GUI/真实 SSH 验收继续保留。
+
+## 2026-11-28 DEC 双尺寸行
+
+- 时间：2026-11-28
+- 检索问题：双宽和双高上下半是否共享内容、影响哪些坐标，以及和左右边界的关系。
+- 检索原因：P0F 实施 ESC #3/#4/#5/#6 必须同时定义网格容量、行生命周期和呈现。
+- 来源列表：[DEC DECDWL](https://vt100.net/docs/vt510-rm/DECDWL.html)、[DECDHL](https://vt100.net/docs/vt510-rm/DECDHL.html)、[DECSWL](https://vt100.net/docs/vt510-rm/DECSWL.html)、[xterm 411 源归档](https://invisible-island.net/archives/xterm/xterm-411.tgz) doublechr.c/charproc.c；联网工具未返回文档，改用 HTTPS 读取原始 DEC 页面和此前已核对的上游归档。
+- 关键结论：单宽转双宽时丢弃右半文字，新行单宽；双高顶部/底部各占一个独立物理行，需要远端自行重复字符。xterm 在左右边界模式开启时忽略双尺寸行请求。
+- 对实施计划的影响：新增行级元数据，禁止双尺寸行 reflow，所有逻辑列与可见行度量保持一致，采用标准 Slint transform 和裁剪，无 GUI 截图验收。
+- 未解决问题：完整 VT 型号、字素/Bidi、真实 SSH/vttest 与原生 GUI 验收仍未完成。

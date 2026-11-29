@@ -24,8 +24,8 @@
 | `assets/os-icons/` | 官网/Iconify/社区系统与平台 SVG/PNG、原生变体和来源许可清单 | 为系统标识选图、核对身份或 light/dark 命名时 | 339 个系统图标、179 个系统/平台条目；`macos/releases/` 收录十个 AxSSH 版本 SVG；`ui/folder/` 另存连接分组的 Iconify 文件夹 UI 资源 |
 | `vendor/i-slint-backend-winit/` | 锁定 Slint 1.18.1 的 winit backend 本地补丁 | 修改 software damage forwarding、Windows 原生缩放守卫或升级 Slint 时 | 转发 `PhysicalRegion::iter()` 的多矩形 damage，并按 `Surface::damage_support()` 对 full-frame/lock-time backend 直接走 `present()`；Windows 窗口重新聚焦时使 renderer 失效并请求整窗重绘；Windows 最大化/全屏禁用边缘 resize，hover/press 双侧复检并清旧方向，不吞普通 press，回归入口为 `tests/window_resize.rs`；不得承载 AxSSH UI、终端或 SSH 逻辑 |
 | `vendor/i-slint-renderer-skia/` | 锁定 Slint 1.18.1 的 Skia GPU layer cache 生命周期补丁 | 修改 GPU 资源释放、行缓存或升级 Slint 时 | 仅在 `free_graphics_resources` 对销毁组件调用 `layer_cache.component_destroyed`；保留原 crate 许可证与其余源码，不承载 AxSSH 状态或 SSH 逻辑 |
-| `vendor/alacritty_terminal/` | 锁定 Alacritty 0.26.0 的网格重排补丁 | 核对宽字符行末占位及主屏光标列时 | 光标跨行使用消耗的源格数；本地源码保留上游许可证和单元测试 |
-| `vendor/vte/` | 锁定 VTE 0.15.0 的终端解析补丁 | 核对 OSC 字符串边界、LNM、SGR 21、CSI 16 t 或更新解析器时 | 保留原始 crate 校验和和许可证。终端模型拥有实际调色板、格度量和 OSC 授权策略 |
+| `vendor/alacritty_terminal/` | 锁定 Alacritty 0.26.0 的终端网格与协议补丁 | 核对重排、编辑/原点、47/1047、闪烁、反显/重置、左右边界、物理行尺寸、DECSCA/DECSED/DECSEL 时 | `src/term/margins.rs` 持有矩形操作和宽字符边界修复，`src/term/line_size.rs` 持有 DEC 行尺寸/逻辑列，`src/term/selective_erase.rs` 持有保护字符的选择性擦除；行属性随完整 Row 移动并且不 reflow；保留上游许可证，格属性经 owned DTO 进入 UI |
+| `vendor/vte/` | 锁定 VTE 0.15.0 的终端解析补丁 | 核对 OSC、LNM、SGR 21、CSI 16 t、备用屏、DECLRMM/DECSLRM、ESC #3/#4/#5/#6、DECSCA/DECSED/DECSEL 或更新解析器时 | 保留原始 crate 校验和和许可证。终端模型拥有实际调色板、格度量和 OSC 授权策略 |
 | `vendor/softbuffer/` | 锁定 softbuffer 0.4.8 的跨平台 software surface 本地补丁 | 修改 damage 能力、平台 present、macOS DPI 或升级 softbuffer 时 | `DamageSupport` 描述矩形、bounding rectangle、tiles、driver-dependent、full-frame 和 lock-time 消费方式；backend 映射覆盖 Win32/Wayland/X11/KMS/Web/Android/Orbital/Core Graphics。Win32 surface 在失效时重置 buffer age；macOS 另保留持久 framebuffer、失效状态和 damage-aware CoreAnimation presentation layer；只接收有界、opaque、可注销的窗口几何提示，不得承载 terminal/session/SSH 状态、凭据或 transport，也不引入应用层 tile/partition model |
 | `.agents/` | 项目级 Codex skills 和按需加载的工程规范 | 修改 Rust、Slint、应用边界或 SSH 安全契约时 | 根 `AGENTS.md` 保留硬约束，细则放入 references |
 | `docs/` | 架构、开发、审计和实施记录 | 修改边界、命令或计划时 | 双语页面保持结构对齐 |
@@ -37,8 +37,14 @@
 
 | Path | Role | Key Symbols / Sections | Read For |
 | --- | --- | --- | --- |
-| [notes/base/plan.md](notes/base/plan.md) | 终端协议 base、选定子集与 P0 验收计划 | P0 八类能力、标准/源码映射、B0–B8 与待办 P0A–P0J | 先读 P0 节的当前状态和关闭条件；P0 整体未完成，B 阶段 completed 不代表完整标准覆盖，本次新增范围仅写计划 |
+| [notes/base/plan.md](notes/base/plan.md) | 终端协议 base、选定子集与 P0 验收计划 | P0 八类能力、标准/源码映射、B0–B8 与 P0A–P0J | 2026-11-28 已授权继续实施；先读当前范围与关闭条件，B 阶段 completed 不代表完整标准覆盖 |
 | `src/terminal/protocol.rs`、`src/terminal/tests/protocol_base.rs` | VTE 回调、扩展模式及有界协议样本 | `ProtocolHandler`、`ExtendedMouseModes`、`terminal::tests::protocol_base` | 共用终端的事件队列和格模型；应用负责连接、授权和同一 worker 的应答 |
+| `src/terminal/tests/protocol_core.rs` | P0 基础字节场景 | `terminal::tests::protocol_core` | C0/CSI、原点、16 色、滚动、UTF-8、闪烁、反显与软重置 |
+| `src/terminal/tests/protocol_margins.rs` | 左右边界与矩形字节回归 | `terminal::tests::protocol_margins` | 参数/分片、原点/相对坐标、滚动/编辑、宽字符、复制、历史、缓冲/重置/resize、样式/链接及外侧行缓存 |
+| `src/terminal/tests/protocol_columns.rs`、`src/terminal/tests/protocol_line_size.rs` | DECCOLM 固定页宽及 DEC 物理行尺寸回归 | `terminal::tests::protocol_columns`、`terminal::tests::protocol_line_size` | 固定列 worker/查询/布局及 ESC #3/#4/#5/#6 半宽逻辑列、双高独立行、编辑/擦除/滚动/缩放/复制/历史/备用屏/重置/宽字符边界 |
+| `src/terminal/tests/protocol_protection.rs` | DECSCA 写入保护和 DECSED/DECSEL 选择性擦除字节回归 | `terminal::tests::protocol_protection` | 参数/分片、保护与普通擦除差异、DECSC、DECSTR/RIS、备用屏、SGR 0 和双格字符 |
+| `src/app/terminal_bridge/output.rs`、`src/app/state/tabs/terminal.rs` | 输出和布局到当前 worker 的尺寸同步 | `process_terminal_output`、`resize_terminal_with_metrics` | 列模式先更新模型，再发送最终 worker/PTY 尺寸及查询回复；重复清屏撤销选区，保留布局用于 RIS；不控制桌面窗口 |
+| `src/app/view/tests/terminal_cursor.rs` | 光标、闪烁、屏幕模式与 DEC 行变换的无窗口行为回归 | `text_blink_ticks_without_replacing_models_or_hiding_backgrounds_and_copy`、`line_size_keeps_cursor_pointer_and_transforms_aligned_in_both_windows_and_modes` | 主/独立窗口、两种文字模式、model 稳定性；核对 1x/2x 行 transform、逻辑光标、指针列及 IME；只断言数值布局，不截图 |
 | `scripts/check_repository.py`、`scripts/test_repository.py` | 仓库所有文档的本地链接/中英配对与固定源入口检查 | `validate_markdown`、`validate_source_layout` | 现代 Rust 文件名、单一 Slint build/type 入口；跳过上游文档/代码示例/外部 URL，不替代 Cargo 语义、依赖图或平台验证 |
 | `packaging/macos/build-app.sh`、`packaging/macos/sign-app.sh`、`scripts/test_macos_signing.py` | 本机/单架构/通用包共用最终临时签名与原生身份回归 | `com.axssh.AxSSH`、默认 code-hash requirement | 资源与切片准备完成后签名并严格验证；复制、重复签名、进程重新启动保持同一代码身份；代码变化不能继承旧 requirement，不修改钥匙串 ACL 或读取真实秘密 |
 | `src/local_shell/tests.rs`、`src/sftp/tests.rs`、`src/terminal/input/tests.rs`、`src/ssh/x11/tests.rs` | transport/domain owner 私有回归 | 父模块的 `cfg(test) mod tests` | PTY 生命周期、SFTP 协议边界、终端键盘编码及 X11 认证隔离；辅助类型不进入运行时 API |
@@ -157,6 +163,7 @@
 | `src/terminal.rs`、`src/terminal/model.rs`、`src/terminal/render.rs`、`src/terminal/selection.rs` 与 `src/terminal/input.rs` | 有界终端 DTO、模型生命周期/scrollback、增量可见行 snapshot、cell 样式/光标、选区映射、按键与 mouse/focus reporting 编码 | `TerminalModel`、`TerminalSnapshot`、`TerminalStyledLine`、`TermDamage`、`selection_text`、`size`、`resize`、`encode_focus_event`、`TerminalMouseEvent`、`TerminalMouseReporting` | shell 输出原样解析、主屏 reflow、soft-wrap/hard-break 选区提取、规范化尺寸比较、光标和宽字符安全映射；`cursor_visibility_requested` 无损读取 `CSI ?25l/h` 可见性供 application 合并，不触发 parser 缓冲；`CSI ?2026h/l` 才在结束或上游 deadline 前进行协议级同步输出，首帧也不发布局部内容；协议应答经单个有界队列回写原 transport，覆盖 DSR、动态 OSC 颜色、`CSI 14 t` 文本区像素和 `CSI 16 t` 单元像素查询；鼠标按程序选择默认 X10、1005、1015、1006 或 1016 格式，1016 使用实测物理文本区坐标；DEC 1004 仅在实际启用时生成固定 `CSI I`/`CSI O`。快照解析终端局部 OSC 颜色、光标形状/闪烁及 SGR 隐藏/单/双/曲/点/虚线样式，并复用稳定 `Arc` 行 identity，以 64-bit revision 标记变更；application-keypad 不再作为当前输入能力。 |
 | `src/terminal_input.rs` | 跨 transport 的有界 motion 入队策略 | `try_queue_tokio_motion`、`try_queue_sync_motion` | motion 队列满时静默丢弃中间帧，closed/disconnected 仍返回错误；Tokio command queue 为 press/release 等可靠事件保留一个槽位 |
 | `src/terminal_dimensions.rs` | 终端模型、设置和后端共享的尺寸契约 | `TerminalSize`、`TerminalGridMetrics`、`MIN_TERMINAL_*`、`MAX_TERMINAL_*` | 统一 `10x3..300x100` UI/模型边界与 worker 的 `300x100` 最大值；PTY 入口仍单独允许 `1x1`；文本区先将小数物理格距乘以行列数再取整，供 PTY、`CSI 14 t` 和像素鼠标共用；单格查询独立取整。 |
+| `ui/terminal-pane.slint`、`ui/components/terminal-grid.slint`、`src/app/view/tests/terminal_cursor.rs` | 固定页宽滚动与 DEC 逐行双宽/双高呈现和坐标 | `TerminalViewState.fixed_columns`、`TerminalStyledLine.size`、`reveal-terminal-cursor` | 固定页宽覆盖布局列数；双尺寸行按各自逻辑列缩放和裁剪，光标/指针/选区/IME 共用变换坐标；两窗口两渲染模式数值回归，不截图 |
 | `src/terminal/input.rs` | 与 UI 无关的终端按键编码 | `TerminalKey`、`TerminalModifiers`、`encode_key` | 控制字节、application-cursor Home/End、导航/Function 键和 xterm 修饰序列；不提供 application-keypad/SS3 专用编码 |
 | `src/local_shell.rs` | 本地 PTY 进程与线程生命周期 | `LocalShellHandle`、`force_kill_child`、`terminate_child`、`send_event_with_cancellation`、`configure_local_pty_output_modes`、`configure_local_shell_command`、`configure_local_shell_locale` | 每个 Tab 独占 child/killer/process-group、reader/writer、取消感知的有界事件反压和 owned joins；Unix 在 native PTY 创建后、shell 启动前启用 `OPOST | ONLCR`，由 PTY 行规程将普通输出的 `LF` 映射为 `CRLF`；输入/resize/shutdown/reader close 通过有界命令通道唤醒，空闲 child 每秒兜底检查，reader EOF 后最多一秒使用 25ms 快速确认；相同行列不唤醒 worker，取消优先放弃未投递事件，process-group 终止成功后不等待 child-killer，shutdown 不遗留 detached blocking join；shell 启动按平台判断：macOS 缺失 `SHELL` 时回退 `/bin/zsh`，zsh 使用 `-l` 加载 login 配置并按需补 Homebrew PATH；Unix 子进程的 C/空 locale 在启动前规范化为 UTF-8，已有 UTF-8 locale 保持不变；Linux/其他 Unix 不强制 login 参数，Windows 保留 cmd/PowerShell 原生 profile 行为 |
 | `src/logging.rs` | 进程级 tracing 与 crash 诊断生命周期 | `LoggingGuard`、滚动 writer、panic hook | 日志目录、过滤、保留、退出 flush、私有 `ax_ssh-crash.log` 同步报告，以及向 About 提供已创建目录 |
@@ -265,11 +272,11 @@
 
 ## 刷新规则
 
-- Base 参考入口：2026-11-27 归档后实施选定 B 子集；同日按用户要求补充 [P0 范围和验收](notes/base/plan.md#p0-基础终端核心)，明确 P0 整体未完成，新增 P0A–P0J 仅为待办，不自动开工。实际进度见 [current.md](current.md)。
+- Base 参考入口：2026-11-27 归档并实施 B 子集，2026-11-28 起用户持续授权继续 P0。新增 protocol_core、文字闪烁、47/1047、DECSCNM/DECSTR、DECLRMM/DECSLRM、DECCOLM、DEC 双尺寸行及字符保护/选择性擦除验证入口；当前范围和未完成项见 [base](notes/base/plan.md#p0-基础终端核心) 与 [current.md](current.md)。
 - 刷新触发：新增/删除模块、入口、跨层契约、构建/CI 或持久化事实时更新相应路径和定位；功能实现和验证历史追加到月度记录。
 - 最近依据：2026-11-26 新增独立 Forwarding Manager 工作区页，按 saved SSH profile 聚合 forwarding 规则并持久化 enabled 状态；沿用已有 SSH 工具、OpenSSH 配置迁移入口和 SOCKS5/远程/Unix socket 转发。2026-11-19 网格像素度量统一，`⌘`、`⌃` 改为所选字体/系统/内置覆盖回退试验，移除固定缩字号；2026-11-17 三平台共享 SFTP 系统杂项预设、可复制只读列表及独立过滤计数，避免正常目录误报失败；同日 Settings/SFTP 共用轻量 ActionButtonSurface、统一间距与图文居中，保留标准文本按钮事件语义；2026-11-16 上传共存候选名跳过各类已占用条目、原目标精确类型校验及协议回归；同日五项兼容依赖升级与 RSA 稳定修复受上游 pin 限制的说明；同日 Windows 版本目录、历史旗帜及自动缓存展示细化；同日 Settings 标签复用内置 SVG 齿轮；灰底汉字预编辑覆盖层的状态/damage 数值回归；2026-11-13 Windows SFTP 盘符地址展示/复制与原生绝对路径粘贴，保留原始文件身份和 POSIX 字面路径；同日下载冲突逐文件覆盖/跳过/自动改名、本批次策略和共享弹窗，普通目录合并，原生 promise 维持不覆盖。保留 Tab/窗口拖动隔离、原生 macOS 标题栏及主窗口创建/首个事件初始化、Windows/Linux 既有布局；保留 Xming/VcXsrv 独立程序路径、.xlaunch 发现和配置导入、CI/Release 与传输/签名/凭据边界。
 - 地图只保留当前路由，不继续累积旧任务的“当前/最近”段落。此前地图逐字保存在[历史地图快照](project-map-before-2026-10-20.md)，实施状态见 [current.md](current.md)，历史见 [changes/2026/11.md](changes/2026/11.md)。
 
 ## 最后更新时间
 
-- 2026-11-27 17:46 +0800
+- 2026-11-29：P0F D16/D17 字符保护/选择性擦除 core、VTE 回调和 protocol_protection 字节回归入口。
