@@ -14,20 +14,8 @@ impl<T> Term<T> {
         let mut damage_end = 0;
 
         while column < end {
-            let flags = self.grid[line][Column(column)].flags;
-            let (glyph_start, glyph_end) = if flags.contains(Flags::WIDE_CHAR)
-                && column + 1 < self.columns()
-                && self.grid[line][Column(column + 1)].flags.contains(Flags::WIDE_CHAR_SPACER)
-            {
-                (column, column + 2)
-            } else if flags.contains(Flags::WIDE_CHAR_SPACER)
-                && column > 0
-                && self.grid[line][Column(column - 1)].flags.contains(Flags::WIDE_CHAR)
-            {
-                (column - 1, column + 1)
-            } else {
-                (column, column + 1)
-            };
+            let glyph = self.glyph_columns(line, column);
+            let (glyph_start, glyph_end) = (glyph.start, glyph.end);
 
             let protected = (glyph_start..glyph_end).any(|index| {
                 self.grid[line][Column(index)].flags.contains(Flags::PROTECTED)

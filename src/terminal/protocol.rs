@@ -5,8 +5,8 @@ use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::term::{Term, TermMode};
 use alacritty_terminal::vte::ansi::{
     Attr, CharsetIndex, ClearMode, CursorShape, CursorStyle, Handler, Hyperlink, KeyboardModes,
-    KeyboardModesApplyBehavior, LineClearMode, LineSize, Mode, NamedPrivateMode, PrivateMode, Rgb,
-    StandardCharset, TabulationClearMode,
+    KeyboardModesApplyBehavior, LineClearMode, LineSize, Mode, NamedPrivateMode,
+    PrivateMode, Rectangle, Rgb, StandardCharset, TabulationClearMode,
 };
 
 use super::{
@@ -17,6 +17,88 @@ use super::{
 
 const MAX_HYPERLINK_ID_BYTES: usize = 256;
 const MAX_OSC52_ENCODED_BYTES: usize = MAX_OSC52_CLIPBOARD_BYTES.div_ceil(3) * 4;
+
+const SAVED_SWITCHES: [NamedPrivateMode; 12] = [
+    NamedPrivateMode::CursorKeys,
+    NamedPrivateMode::ColumnMode,
+    NamedPrivateMode::ReverseVideo,
+    NamedPrivateMode::Origin,
+    NamedPrivateMode::LineWrap,
+    NamedPrivateMode::BlinkingCursor,
+    NamedPrivateMode::ShowCursor,
+    NamedPrivateMode::LeftRightMargin,
+    NamedPrivateMode::ReportFocusInOut,
+    NamedPrivateMode::AlternateScroll,
+    NamedPrivateMode::UrgencyHints,
+    NamedPrivateMode::BracketedPaste,
+];
+
+const MOUSE_TRACKING_MODES: [(NamedPrivateMode, TermMode); 3] = [
+    (
+        NamedPrivateMode::ReportMouseClicks,
+        TermMode::MOUSE_REPORT_CLICK,
+    ),
+    (
+        NamedPrivateMode::ReportCellMouseMotion,
+        TermMode::MOUSE_DRAG,
+    ),
+    (
+        NamedPrivateMode::ReportAllMouseMotion,
+        TermMode::MOUSE_MOTION,
+    ),
+];
+
+#[derive(Default)]
+pub(super) struct SavedPrivateModes {
+    switches: [Option<bool>; SAVED_SWITCHES.len()],
+    alternate_screen: Option<bool>,
+    mouse_tracking: Option<TermMode>,
+    mouse_encoding: Option<SavedMouseEncoding>,
+}
+
+#[derive(Clone, Copy)]
+struct SavedMouseEncoding {
+    encoding: MouseCoordinateEncoding,
+    sgr_pixels: bool,
+}
+
+enum PrivateModeSlot {
+    Switch(usize, NamedPrivateMode),
+    AlternateScreen,
+    Cursor,
+    MouseTracking,
+    MouseEncoding,
+}
+
+impl PrivateModeSlot {
+    fn for_mode(mode: PrivateMode) -> Option<Self> {
+        use NamedPrivateMode as Named;
+
+        let slot = match mode {
+            PrivateMode::Named(
+                Named::SwapScreen
+                | Named::SwapScreenAndClear
+                | Named::SwapScreenAndSetRestoreCursor,
+            ) => Self::AlternateScreen,
+            PrivateMode::Unknown(1048) => Self::Cursor,
+            PrivateMode::Named(
+                Named::ReportMouseClicks
+                | Named::ReportCellMouseMotion
+                | Named::ReportAllMouseMotion,
+            ) => Self::MouseTracking,
+            PrivateMode::Named(Named::Utf8Mouse | Named::SgrMouse)
+            | PrivateMode::Unknown(1015 | 1016) => Self::MouseEncoding,
+            PrivateMode::Named(mode) => {
+                let index = SAVED_SWITCHES
+                    .iter()
+                    .position(|&candidate| candidate == mode)?;
+                Self::Switch(index, mode)
+            }
+            PrivateMode::Unknown(_) => return None,
+        };
+        Some(slot)
+    }
+}
 
 #[derive(Default)]
 pub(super) struct ExtendedMouseModes {
@@ -46,6 +128,7 @@ pub(super) struct ProtocolHandler<'a> {
     pub(super) term: &'a mut Term<TerminalEventListener>,
     pub(super) events: &'a TerminalEventListener,
     pub(super) mouse_modes: &'a mut ExtendedMouseModes,
+    pub(super) saved_private_modes: &'a mut SavedPrivateModes,
     pub(super) query_palette: &'a TerminalQueryPalette,
     pub(super) grid_metrics: &'a mut Option<TerminalGridMetrics>,
     pub(super) layout_size: TerminalSize,
@@ -75,6 +158,9 @@ impl Handler for ProtocolHandler<'_> {
         fn move_up(rows: usize);
         fn move_down(rows: usize);
         fn identify_terminal(intermediate: Option<char>);
+        fn identify_vt52();
+        fn set_vt52_mode(enabled: bool);
+        fn vt52_cursor_address(row: u8, column: u8);
         fn device_status(status: usize);
         fn move_forward(columns: usize);
         fn move_backward(columns: usize);
@@ -104,6 +190,9 @@ impl Handler for ProtocolHandler<'_> {
         fn clear_screen(mode: ClearMode);
         fn selective_clear_line(mode: LineClearMode);
         fn selective_clear_screen(mode: ClearMode);
+        fn copy_rectangle(source: Rectangle, top: u16, left: u16);
+        fn fill_rectangle(area: Rectangle, character: char);
+        fn erase_rectangle(area: Rectangle, selective: bool);
         fn clear_tabs(mode: TabulationClearMode);
         fn soft_reset();
         fn reverse_index();
@@ -181,6 +270,7 @@ impl Handler for ProtocolHandler<'_> {
         *self.selection_invalidation_revision =
             self.selection_invalidation_revision.wrapping_add(1);
         *self.mouse_modes = ExtendedMouseModes::default();
+        *self.saved_private_modes = SavedPrivateModes::default();
         let fixed = self.term.mode().contains(TermMode::FIXED_COLUMNS);
         self.term.reset_state();
         if fixed {
@@ -257,9 +347,104 @@ impl Handler for ProtocolHandler<'_> {
         self.events
             .send_event(Event::PtyWrite(format!("\x1b[?{};{status}$y", mode.raw())));
     }
+
+    fn save_private_mode(&mut self, mode: PrivateMode) {
+        match PrivateModeSlot::for_mode(mode) {
+            Some(PrivateModeSlot::Switch(index, mode)) => {
+                self.saved_private_modes.switches[index] =
+                    Some(self.term.private_mode_enabled(mode));
+            }
+            Some(PrivateModeSlot::AlternateScreen) => {
+                self.saved_private_modes.alternate_screen =
+                    Some(self.term.mode().contains(TermMode::ALT_SCREEN));
+            }
+            Some(PrivateModeSlot::Cursor) => self.term.save_cursor_position(),
+            Some(PrivateModeSlot::MouseTracking) => {
+                self.saved_private_modes.mouse_tracking =
+                    Some(*self.term.mode() & TermMode::MOUSE_MODE);
+            }
+            Some(PrivateModeSlot::MouseEncoding) => {
+                self.saved_private_modes.mouse_encoding = Some(SavedMouseEncoding {
+                    encoding: self.mouse_modes.coordinate_encoding(*self.term.mode()),
+                    sgr_pixels: self.mouse_modes.sgr_pixels,
+                });
+            }
+            None => (),
+        }
+    }
+
+    fn restore_private_mode(&mut self, mode: PrivateMode) {
+        match PrivateModeSlot::for_mode(mode) {
+            Some(PrivateModeSlot::Switch(index, mode)) => {
+                if let Some(enabled) = self.saved_private_modes.switches[index] {
+                    self.apply_private_mode(mode.into(), enabled);
+                    if mode == NamedPrivateMode::Origin && !enabled {
+                        self.term.goto(0, 0);
+                    }
+                }
+            }
+            Some(PrivateModeSlot::AlternateScreen) => {
+                if let Some(enabled) = self.saved_private_modes.alternate_screen {
+                    // Restoring the active buffer uses the legacy switch, independently of the alias.
+                    self.apply_private_mode(NamedPrivateMode::SwapScreen.into(), enabled);
+                }
+            }
+            Some(PrivateModeSlot::Cursor) => self.term.restore_cursor_position(),
+            Some(PrivateModeSlot::MouseTracking) => {
+                if let Some(saved) = self.saved_private_modes.mouse_tracking {
+                    self.restore_mouse_tracking(saved);
+                }
+            }
+            Some(PrivateModeSlot::MouseEncoding) => {
+                if let Some(saved) = self.saved_private_modes.mouse_encoding {
+                    self.restore_mouse_encoding(saved);
+                }
+            }
+            None => (),
+        }
+    }
 }
 
 impl ProtocolHandler<'_> {
+    fn apply_private_mode(&mut self, mode: PrivateMode, enabled: bool) {
+        if enabled {
+            self.set_private_mode(mode);
+        } else {
+            self.unset_private_mode(mode);
+        }
+    }
+
+    fn restore_mouse_tracking(&mut self, saved: TermMode) {
+        if let Some((mode, _)) = MOUSE_TRACKING_MODES
+            .iter()
+            .find(|(_, flag)| saved.contains(*flag))
+        {
+            self.set_private_mode((*mode).into());
+        } else if let Some((mode, _)) = MOUSE_TRACKING_MODES
+            .iter()
+            .find(|(_, flag)| self.term.mode().contains(*flag))
+        {
+            self.unset_private_mode((*mode).into());
+        }
+    }
+
+    fn restore_mouse_encoding(&mut self, saved: SavedMouseEncoding) {
+        self.unset_private_mode(NamedPrivateMode::Utf8Mouse.into());
+        self.unset_private_mode(NamedPrivateMode::SgrMouse.into());
+        self.unset_private_mode(PrivateMode::Unknown(1015));
+        match saved.encoding {
+            MouseCoordinateEncoding::Default => (),
+            MouseCoordinateEncoding::Utf8 => {
+                self.set_private_mode(NamedPrivateMode::Utf8Mouse.into())
+            }
+            MouseCoordinateEncoding::Urxvt => self.set_private_mode(PrivateMode::Unknown(1015)),
+            MouseCoordinateEncoding::Sgr | MouseCoordinateEncoding::SgrPixels => {
+                self.set_private_mode(NamedPrivateMode::SgrMouse.into());
+            }
+        }
+        self.mouse_modes.sgr_pixels = saved.sgr_pixels;
+    }
+
     fn respond_grid_size(&mut self, query: GridSizeQuery) {
         if let Some(metrics) = *self.grid_metrics {
             self.events

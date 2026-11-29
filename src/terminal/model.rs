@@ -42,6 +42,7 @@ impl TerminalModel {
             next_line_revision: 0,
             viewport_detached: false,
             extended_mouse_modes: ExtendedMouseModes::default(),
+            saved_private_modes: SavedPrivateModes::default(),
             pending_title_update: None,
             bell_revision: 0,
             pending_bell: false,
@@ -81,6 +82,7 @@ impl TerminalModel {
             term: &mut self.term,
             events: &self.protocol_listener,
             mouse_modes: &mut self.extended_mouse_modes,
+            saved_private_modes: &mut self.saved_private_modes,
             query_palette: &self.query_palette,
             grid_metrics: &mut self.grid_metrics,
             layout_size: self.layout_size,
@@ -217,6 +219,9 @@ impl TerminalModel {
         key: &TerminalKey,
         modifiers: TerminalModifiers,
     ) -> Option<Vec<u8>> {
+        if self.processor.vt52_mode() {
+            return super::input::encode_vt52_key(key, modifiers);
+        }
         let mut bytes = encode_key(key, modifiers, self.application_cursor())?;
         if *key == TerminalKey::Return
             && bytes.ends_with(b"\r")
@@ -228,12 +233,14 @@ impl TerminalModel {
     }
 
     pub fn encode_paste(&self, text: &str) -> Option<Vec<u8>> {
-        super::input::encode_paste(text, self.term.mode().contains(TermMode::BRACKETED_PASTE))
+        let bracketed =
+            !self.processor.vt52_mode() && self.term.mode().contains(TermMode::BRACKETED_PASTE);
+        super::input::encode_paste(text, bracketed)
     }
 
     /// Returns whether the active terminal application requested xterm focus reports.
     pub fn focus_reporting_active(&self) -> bool {
-        self.term.mode().contains(TermMode::FOCUS_IN_OUT)
+        !self.processor.vt52_mode() && self.term.mode().contains(TermMode::FOCUS_IN_OUT)
     }
 
     /// Encodes one xterm FocusIn or FocusOut report when that mode is active.
@@ -243,6 +250,9 @@ impl TerminalModel {
     }
 
     pub fn mouse_reporting(&self) -> TerminalMouseReporting {
+        if self.processor.vt52_mode() {
+            return TerminalMouseReporting::default();
+        }
         let mode = self.term.mode();
         TerminalMouseReporting {
             click: mode.contains(TermMode::MOUSE_REPORT_CLICK),

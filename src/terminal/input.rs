@@ -53,6 +53,25 @@ pub fn encode_key(
     )
 }
 
+pub(super) fn encode_vt52_key(key: &TerminalKey, modifiers: TerminalModifiers) -> Option<Vec<u8>> {
+    let byte = match key {
+        TerminalKey::Up => b'A',
+        TerminalKey::Down => b'B',
+        TerminalKey::Right => b'C',
+        TerminalKey::Left => b'D',
+        TerminalKey::Function(number @ 1..=4) => b'P' + number - 1,
+        TerminalKey::Text(_)
+        | TerminalKey::Return
+        | TerminalKey::Backspace
+        | TerminalKey::Escape => {
+            return encode_key(key, modifiers, false);
+        }
+        TerminalKey::Tab if modifiers.is_empty() => return Some(vec![b'\t']),
+        _ => return None,
+    };
+    modifiers.is_empty().then(|| vec![0x1b, byte])
+}
+
 /// Encode a clipboard paste as one bounded terminal input transaction.
 ///
 /// DEC bracketed paste keeps the wrapper around the complete payload, rather

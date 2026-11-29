@@ -244,6 +244,7 @@ fn parse_number(input: &[u8]) -> Option<u8> {
 struct ProcessorState<T: Timeout> {
     /// Last processed character for repetition.
     preceding_char: Option<char>,
+    vt52_mode: bool,
 
     /// State for synchronized terminal updates.
     sync_state: SyncState<T>,
@@ -293,6 +294,11 @@ impl<T: Timeout> Processor<T> {
         &self.state.sync_state.timeout
     }
 
+    /// Whether the terminal is interpreting VT52 control sequences.
+    pub fn vt52_mode(&self) -> bool {
+        self.state.vt52_mode
+    }
+
     /// Process a new byte from the PTY.
     #[inline]
     pub fn advance<H>(&mut self, handler: &mut H, bytes: &[u8])
@@ -316,7 +322,7 @@ impl<T: Timeout> Processor<T> {
     where
         H: Handler,
     {
-        self.stop_sync_internal(handler, None);
+        self.stop_sync_internal(handler, None, None);
     }
 
     /// End a synchronized update.
@@ -324,7 +330,12 @@ impl<T: Timeout> Processor<T> {
     /// The `bsu_offset` parameter should be passed if the sync buffer contains
     /// a new BSU escape that is not part of the current synchronized
     /// update.
-    fn stop_sync_internal<H>(&mut self, handler: &mut H, bsu_offset: Option<usize>)
+    fn stop_sync_internal<H>(
+        &mut self,
+        handler: &mut H,
+        bsu_offset: Option<usize>,
+        esu_offset: Option<usize>,
+    )
     where
         H: Handler,
     {
@@ -335,7 +346,15 @@ impl<T: Timeout> Processor<T> {
         let buffer = mem::take(&mut self.state.sync_state.buffer);
         let offset = bsu_offset.unwrap_or(buffer.len());
         let mut performer = Performer::new(&mut self.state, handler);
-        self.parser.advance(&mut performer, &buffer[..offset]);
+        if let Some(esu) = esu_offset {
+            self.parser.advance(&mut performer, &buffer[..esu]);
+            // The sync scanner has consumed this ANSI delimiter. It can still
+            // reach the ANSI parser, but must not become VT52 screen text.
+            let start = if performer.state.vt52_mode { esu + SYNC_ESCAPE_LEN } else { esu };
+            self.parser.advance(&mut performer, &buffer[start..offset]);
+        } else {
+            self.parser.advance(&mut performer, &buffer[..offset]);
+        }
         self.state.sync_state.buffer = buffer;
 
         match bsu_offset {
@@ -374,7 +393,7 @@ impl<T: Timeout> Processor<T> {
         // Advance sync parser or stop sync if we'd exceed the maximum buffer size.
         if self.state.sync_state.buffer.len() + bytes.len() >= SYNC_BUFFER_SIZE - 1 {
             // Terminate the synchronized update.
-            self.stop_sync_internal(handler, None);
+            self.stop_sync_internal(handler, None, None);
 
             // Just parse the bytes normally.
             let mut performer = Performer::new(&mut self.state, handler);
@@ -411,7 +430,7 @@ impl<T: Timeout> Processor<T> {
                 self.state.sync_state.timeout.set_timeout(SYNC_UPDATE_TIMEOUT);
                 bsu_offset = Some(offset);
             } else if escape == ESU_CSI {
-                self.stop_sync_internal(handler, bsu_offset);
+                self.stop_sync_internal(handler, bsu_offset, Some(offset));
                 break;
             }
         }
@@ -514,6 +533,15 @@ impl LineSize {
 /// XXX Should probably not provide default impls for everything, but it makes
 /// writing specific handler impls for tests far easier.
 pub trait Handler {
+    /// Enter or exit VT52 emulation.
+    fn set_vt52_mode(&mut self, _enabled: bool) {}
+
+    /// Position the cursor with zero-based VT52 coordinates.
+    fn vt52_cursor_address(&mut self, _row: u8, _column: u8) {}
+
+    /// Report the VT100's VT52 compatibility identity.
+    fn identify_vt52(&mut self) {}
+
     /// Set the current physical line's character dimensions.
     fn set_line_size(&mut self, _size: LineSize) {}
 
@@ -650,6 +678,15 @@ pub trait Handler {
     /// Selectively clear unprotected characters from the display.
     fn selective_clear_screen(&mut self, _mode: ClearMode) {}
 
+    /// Copy a rectangle within the active page.
+    fn copy_rectangle(&mut self, _source: Rectangle, _top: u16, _left: u16) {}
+
+    /// Fill a rectangle with a single graphic character.
+    fn fill_rectangle(&mut self, _area: Rectangle, _character: char) {}
+
+    /// Erase an area, honoring character protection when selective.
+    fn erase_rectangle(&mut self, _area: Rectangle, _selective: bool) {}
+
     /// Clear tab stops.
     fn clear_tabs(&mut self, _mode: TabulationClearMode) {}
 
@@ -689,6 +726,12 @@ pub trait Handler {
 
     /// DECRPM - report private mode.
     fn report_private_mode(&mut self, _mode: PrivateMode) {}
+
+    /// Save the value of a DEC private mode (XTSAVE).
+    fn save_private_mode(&mut self, _mode: PrivateMode) {}
+
+    /// Restore the value of a DEC private mode (XTRESTORE).
+    fn restore_private_mode(&mut self, _mode: PrivateMode) {}
 
     /// DECSTBM - Set the terminal scrolling region.
     fn set_scrolling_region(&mut self, _top: usize, _bottom: Option<usize>) {}
@@ -1033,6 +1076,15 @@ pub enum NamedPrivateMode {
     SyncUpdate = 2026,
 }
 
+/// One-based inclusive page coordinates, with zero denoting a default edge.
+#[derive(Debug, Clone, Copy)]
+pub struct Rectangle {
+    pub top: u16,
+    pub left: u16,
+    pub bottom: u16,
+    pub right: u16,
+}
+
 /// Mode for clearing line.
 ///
 /// Relative to cursor.
@@ -1352,6 +1404,14 @@ where
     H: Handler + 'a,
     T: Timeout,
 {
+    fn vt52_mode(&self) -> bool {
+        self.state.vt52_mode
+    }
+
+    fn vt52_cursor_address(&mut self, row: u8, column: u8) {
+        self.handler.vt52_cursor_address(row, column);
+    }
+
     #[inline]
     fn print(&mut self, c: char) {
         self.handler.input(c);
@@ -1367,8 +1427,8 @@ where
             C0::LF | C0::VT | C0::FF => self.handler.newline(),
             C0::BEL => self.handler.bell(),
             C0::SUB => self.handler.substitute(),
-            C0::SI => self.handler.set_active_charset(CharsetIndex::G0),
-            C0::SO => self.handler.set_active_charset(CharsetIndex::G1),
+            C0::SI if !self.state.vt52_mode => self.handler.set_active_charset(CharsetIndex::G0),
+            C0::SO if !self.state.vt52_mode => self.handler.set_active_charset(CharsetIndex::G1),
             _ => debug!("[unhandled] execute byte={:02x}", byte),
         }
     }
@@ -1772,8 +1832,14 @@ where
                 }
             },
             ('l', [b'?']) => {
-                for param in params_iter.map(|param| param[0]) {
-                    handler.unset_private_mode(PrivateMode::new(param))
+                for param in params_iter {
+                    if param == [2] {
+                        self.state.vt52_mode = true;
+                        self.state.preceding_char = None;
+                        handler.set_vt52_mode(true);
+                        break;
+                    }
+                    handler.unset_private_mode(PrivateMode::new(param[0]));
                 }
             },
             ('M', []) => handler.delete_lines(next_param_or(1) as usize),
@@ -1852,7 +1918,53 @@ where
 
                 handler.set_scrolling_region(top, bottom);
             },
+            ('r' | 's', [b'?']) if params.iter().all(|param| param.len() == 1) => {
+                for param in params_iter.map(|param| param[0]).filter(|&param| param != 0) {
+                    let mode = PrivateMode::new(param);
+                    if action == 's' {
+                        handler.save_private_mode(mode);
+                    } else {
+                        handler.restore_private_mode(mode);
+                    }
+                }
+            },
             ('S', []) => handler.scroll_up(next_param_or(1) as usize),
+            ('v' | 'x' | 'z' | '{', [b'$']) => {
+                let limit = match action {
+                    'v' => 8,
+                    'x' => 5,
+                    _ => 4,
+                };
+                if params.len() > limit || params.iter().any(|param| param.len() != 1) {
+                    unhandled!();
+                    return;
+                }
+                let mut values = [0; 8];
+                for (value, param) in values.iter_mut().zip(params_iter) {
+                    *value = param[0];
+                }
+                let area = |offset: usize| Rectangle {
+                    top: values[offset],
+                    left: values[offset + 1],
+                    bottom: values[offset + 2],
+                    right: values[offset + 3],
+                };
+                match action {
+                    'v' if values[4] <= 1 && values[7] <= 1 => {
+                        handler.copy_rectangle(area(0), values[5], values[6]);
+                    },
+                    'x' => {
+                        let character = match values[0] {
+                            0 => ' ',
+                            32..=126 | 160..=255 => char::from(values[0] as u8),
+                            _ => return,
+                        };
+                        handler.fill_rectangle(area(1), character);
+                    },
+                    'z' | '{' => handler.erase_rectangle(area(0), action == '{'),
+                    _ => (),
+                }
+            },
             ('s', []) if params.len() <= 2 && params.iter().all(|param| param.len() == 1) => {
                 let left = next_param_or(0) as usize;
                 let right = params_iter.next().map(|param| param[0] as usize);
@@ -1897,6 +2009,35 @@ where
 
     #[inline]
     fn esc_dispatch(&mut self, intermediates: &[u8], _ignore: bool, byte: u8) {
+        if self.state.vt52_mode {
+            match byte {
+                b'A' => self.handler.move_up(1),
+                b'B' => self.handler.move_down(1),
+                b'C' => self.handler.move_forward(1),
+                b'D' => self.handler.move_backward(1),
+                b'F' => self.handler.set_active_charset(CharsetIndex::G1),
+                b'G' => self.handler.set_active_charset(CharsetIndex::G0),
+                b'H' => self.handler.goto(0, 0),
+                b'I' => self.handler.reverse_index(),
+                b'J' => self.handler.clear_screen(ClearMode::Below),
+                b'K' => self.handler.clear_line(LineClearMode::Right),
+                b'Z' => self.handler.identify_vt52(),
+                b'=' => self.handler.set_keypad_application_mode(),
+                b'>' => self.handler.unset_keypad_application_mode(),
+                b'<' | b'c' => {
+                    self.state.vt52_mode = false;
+                    self.state.preceding_char = None;
+                    if byte == b'c' {
+                        self.handler.reset_state();
+                    } else {
+                        self.handler.set_vt52_mode(false);
+                    }
+                },
+                _ => (),
+            }
+            return;
+        }
+
         macro_rules! unhandled {
             () => {{
                 debug!(

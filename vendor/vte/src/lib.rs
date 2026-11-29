@@ -184,8 +184,40 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
             State::OscString => self.advance_osc_string(performer, byte),
             State::OscEscape => self.advance_osc_escape(performer, byte),
             State::SosPmApcString => self.anywhere(performer, byte),
+            State::Vt52(state) => self.advance_vt52(performer, state, byte),
             State::Ground => unreachable!(),
         }
+    }
+
+    fn advance_vt52<P: Perform>(&mut self, performer: &mut P, state: Vt52State, byte: u8) {
+        let next = match (state, byte) {
+            (_, 0x1b) => Vt52State::Escape,
+            (_, 0x18 | 0x1a) => Vt52State::Ground,
+            (_, 0x00..=0x1f) => {
+                performer.execute(byte);
+                state
+            },
+            (_, 0x7f..=0xff) => state,
+            (Vt52State::Escape, b'Y') => Vt52State::Row,
+            (Vt52State::Escape, _) => {
+                performer.esc_dispatch(&[], false, byte);
+                if !performer.vt52_mode() {
+                    self.state = State::Ground;
+                    return;
+                }
+                Vt52State::Ground
+            },
+            (Vt52State::Row, _) => Vt52State::Column(byte - b' '),
+            (Vt52State::Column(row), _) => {
+                performer.vt52_cursor_address(row, byte - b' ');
+                Vt52State::Ground
+            },
+            (Vt52State::Ground, _) => {
+                performer.print(char::from(byte));
+                Vt52State::Ground
+            },
+        };
+        self.state = State::Vt52(next);
     }
 
     #[inline(always)]
@@ -464,7 +496,11 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
         }
         performer.csi_dispatch(self.params(), self.intermediates(), self.ignoring, byte as char);
 
-        self.state = State::Ground
+        self.state = if performer.vt52_mode() {
+            State::Vt52(Vt52State::Ground)
+        } else {
+            State::Ground
+        };
     }
 
     #[inline]
@@ -762,8 +798,17 @@ enum State {
     OscString,
     OscEscape,
     SosPmApcString,
+    Vt52(Vt52State),
     #[default]
     Ground,
+}
+
+#[derive(PartialEq, Eq, Debug, Copy, Clone)]
+enum Vt52State {
+    Ground,
+    Escape,
+    Row,
+    Column(u8),
 }
 
 /// Performs actions requested by the Parser
@@ -828,6 +873,14 @@ pub trait Perform {
     /// The `ignore` flag indicates that more than two intermediates arrived and
     /// subsequent characters were ignored.
     fn esc_dispatch(&mut self, _intermediates: &[u8], _ignore: bool, _byte: u8) {}
+
+    /// Whether the performer selected VT52 parsing through DECANM.
+    fn vt52_mode(&self) -> bool {
+        false
+    }
+
+    /// Dispatch a complete pair of zero-based VT52 cursor coordinates.
+    fn vt52_cursor_address(&mut self, _row: u8, _column: u8) {}
 
     /// Whether the parser should terminate prematurely.
     ///

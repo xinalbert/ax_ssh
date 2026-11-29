@@ -19,7 +19,7 @@ use alacritty_terminal::term::{ClipboardType, Term};
 use alacritty_terminal::vte::ansi::Processor;
 
 use crate::terminal_dimensions::{TerminalGridMetrics, TerminalSize};
-use protocol::ExtendedMouseModes;
+use protocol::{ExtendedMouseModes, SavedPrivateModes};
 
 const PROTOCOL_RESPONSE_CAPACITY: usize = 16;
 const MAX_PROTOCOL_RESPONSE_BYTES: usize = 4 * 1024;
@@ -454,6 +454,7 @@ pub struct TerminalModel {
     next_line_revision: u64,
     viewport_detached: bool,
     extended_mouse_modes: ExtendedMouseModes,
+    saved_private_modes: SavedPrivateModes,
     pending_title_update: Option<Option<String>>,
     bell_revision: u64,
     pending_bell: bool,

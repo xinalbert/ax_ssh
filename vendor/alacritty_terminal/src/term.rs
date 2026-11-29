@@ -30,8 +30,12 @@ pub mod cell;
 pub mod color;
 mod margins;
 mod line_size;
+mod rectangles;
 mod selective_erase;
 pub mod search;
+mod vt52;
+
+use self::vt52::Vt52AnsiState;
 
 /// Minimum number of columns.
 ///
@@ -310,6 +314,7 @@ pub struct Term<T> {
     active_charset: CharsetIndex,
     /// Primary/alternate DECSC slots complement each grid's saved cursor.
     saved_cursor_modes: [SavedCursorModes; 2],
+    vt52_ansi_state: Option<Vt52AnsiState>,
 
     /// Tabstops.
     tabs: TabStops,
@@ -460,6 +465,7 @@ impl<T> Term<T> {
             keyboard_mode_stack: Default::default(),
             active_charset: Default::default(),
             saved_cursor_modes: Default::default(),
+            vt52_ansi_state: None,
             vi_mode_cursor: Default::default(),
             cursor_style: Default::default(),
             colors: color::Colors::default(),
@@ -727,6 +733,10 @@ impl<T> Term<T> {
         // Reset scrolling region.
         self.scroll_region = Line(0)..Line(self.screen_lines() as i32);
         self.horizontal_region = Column(0)..Column(self.columns());
+        if let Some(ansi) = &mut self.vt52_ansi_state {
+            ansi.vertical = self.scroll_region.clone();
+            ansi.horizontal = self.horizontal_region.clone();
+        }
 
         // Resize damage information.
         self.damage.resize(num_cols, num_lines);
@@ -1022,6 +1032,47 @@ impl<T> Term<T> {
         }
     }
 
+    /// Read the live protocol value without sending a DECRQM response.
+    pub fn private_mode_enabled(&self, mode: NamedPrivateMode) -> bool {
+        match mode {
+            NamedPrivateMode::ReverseVideo => self.mode.contains(TermMode::REVERSE_VIDEO),
+            NamedPrivateMode::LeftRightMargin => self.mode.contains(TermMode::LEFT_RIGHT_MARGIN),
+            NamedPrivateMode::CursorKeys => self.mode.contains(TermMode::APP_CURSOR),
+            NamedPrivateMode::Origin => self.mode.contains(TermMode::ORIGIN),
+            NamedPrivateMode::LineWrap => self.mode.contains(TermMode::LINE_WRAP),
+            NamedPrivateMode::BlinkingCursor => {
+                self.cursor_style.unwrap_or(self.config.default_cursor_style).blinking
+            },
+            NamedPrivateMode::ShowCursor => self.mode.contains(TermMode::SHOW_CURSOR),
+            NamedPrivateMode::ReportMouseClicks => self.mode.contains(TermMode::MOUSE_REPORT_CLICK),
+            NamedPrivateMode::ReportCellMouseMotion => {
+                self.mode.contains(TermMode::MOUSE_DRAG)
+            },
+            NamedPrivateMode::ReportAllMouseMotion => {
+                self.mode.contains(TermMode::MOUSE_MOTION)
+            },
+            NamedPrivateMode::ReportFocusInOut => {
+                self.mode.contains(TermMode::FOCUS_IN_OUT)
+            },
+            NamedPrivateMode::Utf8Mouse => self.mode.contains(TermMode::UTF8_MOUSE),
+            NamedPrivateMode::SgrMouse => self.mode.contains(TermMode::SGR_MOUSE),
+            NamedPrivateMode::AlternateScroll => self.mode.contains(TermMode::ALTERNATE_SCROLL),
+            NamedPrivateMode::UrgencyHints => {
+                self.mode.contains(TermMode::URGENCY_HINTS)
+            },
+            NamedPrivateMode::SwapScreen
+            | NamedPrivateMode::SwapScreenAndClear
+            | NamedPrivateMode::SwapScreenAndSetRestoreCursor => {
+                self.mode.contains(TermMode::ALT_SCREEN)
+            },
+            NamedPrivateMode::BracketedPaste => {
+                self.mode.contains(TermMode::BRACKETED_PASTE)
+            },
+            NamedPrivateMode::SyncUpdate => false,
+            NamedPrivateMode::ColumnMode => self.mode.contains(TermMode::COLUMNS_132),
+        }
+    }
+
     pub fn colors(&self) -> &Colors {
         &self.colors
     }
@@ -1144,6 +1195,27 @@ impl<T> Dimensions for Term<T> {
 }
 
 impl<T: EventListener> Handler for Term<T> {
+    fn set_vt52_mode(&mut self, enabled: bool) {
+        if enabled {
+            self.enter_vt52();
+        } else {
+            self.exit_vt52();
+        }
+    }
+
+    fn vt52_cursor_address(&mut self, row: u8, column: u8) {
+        let row = Line(i32::from(row));
+        let column = Column(usize::from(column));
+        let current = self.grid.cursor.point;
+        let line = if row <= self.bottommost_line() { row } else { current.line };
+        let column = if column < self.line_columns(line) { column } else { current.column };
+        self.goto_absolute(line, column);
+    }
+
+    fn identify_vt52(&mut self) {
+        self.event_proxy.send_event(Event::PtyWrite(String::from("\x1b/Z")));
+    }
+
     fn set_line_size(&mut self, size: LineSize) {
         self.apply_line_size(size);
     }
@@ -2001,6 +2073,18 @@ impl<T: EventListener> Handler for Term<T> {
         self.selectively_clear_screen(mode);
     }
 
+    fn copy_rectangle(&mut self, source: ansi::Rectangle, top: u16, left: u16) {
+        self.copy_cells_in_rectangle(source, top, left);
+    }
+
+    fn fill_rectangle(&mut self, area: ansi::Rectangle, character: char) {
+        self.fill_cells_in_rectangle(area, character);
+    }
+
+    fn erase_rectangle(&mut self, area: ansi::Rectangle, selective: bool) {
+        self.erase_cells_in_rectangle(area, selective);
+    }
+
     #[inline]
     fn clear_tabs(&mut self, mode: ansi::TabulationClearMode) {
         trace!("Clearing tabs: {mode:?}");
@@ -2022,6 +2106,7 @@ impl<T: EventListener> Handler for Term<T> {
         }
         self.active_charset = Default::default();
         self.saved_cursor_modes = Default::default();
+        self.vt52_ansi_state = None;
         self.cursor_style = None;
         self.grid.reset();
         self.inactive_grid.reset();
@@ -2295,48 +2380,8 @@ impl<T: EventListener> Handler for Term<T> {
     fn report_private_mode(&mut self, mode: PrivateMode) {
         trace!("Reporting private mode {mode:?}");
         let state = match mode {
-            PrivateMode::Named(mode) => match mode {
-                NamedPrivateMode::ReverseVideo => self.mode.contains(TermMode::REVERSE_VIDEO).into(),
-                NamedPrivateMode::LeftRightMargin => self.mode.contains(TermMode::LEFT_RIGHT_MARGIN).into(),
-                NamedPrivateMode::CursorKeys => self.mode.contains(TermMode::APP_CURSOR).into(),
-                NamedPrivateMode::Origin => self.mode.contains(TermMode::ORIGIN).into(),
-                NamedPrivateMode::LineWrap => self.mode.contains(TermMode::LINE_WRAP).into(),
-                NamedPrivateMode::BlinkingCursor => {
-                    let style = self.cursor_style.get_or_insert(self.config.default_cursor_style);
-                    style.blinking.into()
-                },
-                NamedPrivateMode::ShowCursor => self.mode.contains(TermMode::SHOW_CURSOR).into(),
-                NamedPrivateMode::ReportMouseClicks => {
-                    self.mode.contains(TermMode::MOUSE_REPORT_CLICK).into()
-                },
-                NamedPrivateMode::ReportCellMouseMotion => {
-                    self.mode.contains(TermMode::MOUSE_DRAG).into()
-                },
-                NamedPrivateMode::ReportAllMouseMotion => {
-                    self.mode.contains(TermMode::MOUSE_MOTION).into()
-                },
-                NamedPrivateMode::ReportFocusInOut => {
-                    self.mode.contains(TermMode::FOCUS_IN_OUT).into()
-                },
-                NamedPrivateMode::Utf8Mouse => self.mode.contains(TermMode::UTF8_MOUSE).into(),
-                NamedPrivateMode::SgrMouse => self.mode.contains(TermMode::SGR_MOUSE).into(),
-                NamedPrivateMode::AlternateScroll => {
-                    self.mode.contains(TermMode::ALTERNATE_SCROLL).into()
-                },
-                NamedPrivateMode::UrgencyHints => {
-                    self.mode.contains(TermMode::URGENCY_HINTS).into()
-                },
-                NamedPrivateMode::SwapScreen
-                | NamedPrivateMode::SwapScreenAndClear
-                | NamedPrivateMode::SwapScreenAndSetRestoreCursor => {
-                    self.mode.contains(TermMode::ALT_SCREEN).into()
-                },
-                NamedPrivateMode::BracketedPaste => {
-                    self.mode.contains(TermMode::BRACKETED_PASTE).into()
-                },
-                NamedPrivateMode::SyncUpdate => ModeState::Reset,
-                NamedPrivateMode::ColumnMode => self.mode.contains(TermMode::COLUMNS_132).into(),
-            },
+            PrivateMode::Named(mode) => self.private_mode_enabled(mode).into(),
+            PrivateMode::Unknown(2) => self.vt52_ansi_state.is_none().into(),
             PrivateMode::Unknown(_) => ModeState::NotSupported,
         };
 

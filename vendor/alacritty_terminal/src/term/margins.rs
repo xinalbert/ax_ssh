@@ -39,6 +39,24 @@ impl<T> Term<T> {
         self.damage_cursor();
     }
 
+    /// Logical cell range occupied by the glyph intersecting this column.
+    pub(super) fn glyph_columns(&self, line: Line, column: usize) -> Range<usize> {
+        let flags = self.grid[line][Column(column)].flags;
+        if flags.contains(Flags::WIDE_CHAR)
+            && column + 1 < self.columns()
+            && self.grid[line][Column(column + 1)].flags.contains(Flags::WIDE_CHAR_SPACER)
+        {
+            column..column + 2
+        } else if flags.contains(Flags::WIDE_CHAR_SPACER)
+            && column > 0
+            && self.grid[line][Column(column - 1)].flags.contains(Flags::WIDE_CHAR)
+        {
+            column - 1..column + 1
+        } else {
+            column..column + 1
+        }
+    }
+
     /// Clear an entire wide glyph if an operation splits it at this column.
     pub(super) fn split_wide_boundary(&mut self, line: Line, column: Column) {
         if column == 0 || column >= self.columns() {
