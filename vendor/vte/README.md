@@ -25,6 +25,16 @@ The source is based on the crates.io VTE 0.15.0 package with SHA-256
 
 - Route LF, VT, and FF through the newline-mode callback and preserve IND.
 - Map SGR 21 to double underline and expose `CSI 16 t` to the handler.
+- Recognize legacy alternate-buffer modes 47 and 1047 independently of 1049.
+- Recognize DECLRMM mode 69 and dispatch DECSLRM parameters without confusing
+  them with default-parameter ANSI save-cursor. Malformed parameters stay inert.
+- Recognize DECSCNM mode 5 and dispatch DECSTR through a separate soft-reset
+  handler; canceled, extra or nonzero parameter sequences do not reset state.
+- Dispatch DEC `ESC #3/#4/#5/#6` physical-line dimensions to the terminal
+  handler; row ownership, logical columns and rendering remain outside VTE.
+- Dispatch DECSCA and DECSED/DECSEL through separate protection/selective-erase
+  callbacks. Accept their single scalar parameters and ignore malformed or
+  unsupported values without routing them to ordinary ED/EL.
 - Limit OSC payload and parameter counts, require complete BEL or ST
   termination, and discard canceled or overlong sequences.
 - Pass the full OSC 52 target to the handler and keep raw OSC data out of

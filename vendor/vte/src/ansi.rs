@@ -488,11 +488,35 @@ pub trait Timeout: Default {
     fn pending_timeout(&self) -> bool;
 }
 
+/// DEC physical-line dimensions; coordinates remain logical character cells.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub enum LineSize {
+    #[default]
+    Normal,
+    DoubleWidth,
+    DoubleHeightTop,
+    DoubleHeightBottom,
+}
+
+impl LineSize {
+    pub fn is_normal(&self) -> bool {
+        *self == Self::Normal
+    }
+
+    pub fn columns(self, page_columns: usize) -> usize {
+        if self.is_normal() { page_columns } else { (page_columns / 2).max(1) }
+    }
+}
+
 /// Type that handles actions from the parser.
 ///
 /// XXX Should probably not provide default impls for everything, but it makes
 /// writing specific handler impls for tests far easier.
 pub trait Handler {
+    /// Set the current physical line's character dimensions.
+    fn set_line_size(&mut self, _size: LineSize) {}
+
     /// OSC to set window title.
     fn set_title(&mut self, _: Option<String>) {}
 
@@ -600,14 +624,31 @@ pub trait Handler {
     /// Save current cursor position.
     fn save_cursor_position(&mut self) {}
 
+    /// DECSLRM, or ANSI save-cursor when left/right margin mode is disabled.
+    /// Zero/missing parameters retain their default meaning for the handler.
+    fn set_horizontal_margins(&mut self, left: usize, right: Option<usize>) {
+        if left == 0 && right.is_none() {
+            self.save_cursor_position();
+        }
+    }
+
     /// Restore cursor position.
     fn restore_cursor_position(&mut self) {}
+
+    /// Set whether subsequently written characters are protected from selective erase.
+    fn set_character_protection(&mut self, _protected: bool) {}
 
     /// Clear current line.
     fn clear_line(&mut self, _mode: LineClearMode) {}
 
     /// Clear screen.
     fn clear_screen(&mut self, _mode: ClearMode) {}
+
+    /// Selectively clear unprotected characters from the current line.
+    fn selective_clear_line(&mut self, _mode: LineClearMode) {}
+
+    /// Selectively clear unprotected characters from the display.
+    fn selective_clear_screen(&mut self, _mode: ClearMode) {}
 
     /// Clear tab stops.
     fn clear_tabs(&mut self, _mode: TabulationClearMode) {}
@@ -617,6 +658,9 @@ pub trait Handler {
 
     /// Reset terminal state.
     fn reset_state(&mut self) {}
+
+    /// Restore the supported terminal defaults without clearing page memory.
+    fn soft_reset(&mut self) {}
 
     /// Reverse Index.
     ///
@@ -911,10 +955,13 @@ impl PrivateMode {
         match mode {
             1 => Self::Named(NamedPrivateMode::CursorKeys),
             3 => Self::Named(NamedPrivateMode::ColumnMode),
+            5 => Self::Named(NamedPrivateMode::ReverseVideo),
             6 => Self::Named(NamedPrivateMode::Origin),
             7 => Self::Named(NamedPrivateMode::LineWrap),
             12 => Self::Named(NamedPrivateMode::BlinkingCursor),
             25 => Self::Named(NamedPrivateMode::ShowCursor),
+            47 => Self::Named(NamedPrivateMode::SwapScreen),
+            69 => Self::Named(NamedPrivateMode::LeftRightMargin),
             1000 => Self::Named(NamedPrivateMode::ReportMouseClicks),
             1002 => Self::Named(NamedPrivateMode::ReportCellMouseMotion),
             1003 => Self::Named(NamedPrivateMode::ReportAllMouseMotion),
@@ -923,6 +970,7 @@ impl PrivateMode {
             1006 => Self::Named(NamedPrivateMode::SgrMouse),
             1007 => Self::Named(NamedPrivateMode::AlternateScroll),
             1042 => Self::Named(NamedPrivateMode::UrgencyHints),
+            1047 => Self::Named(NamedPrivateMode::SwapScreenAndClear),
             1049 => Self::Named(NamedPrivateMode::SwapScreenAndSetRestoreCursor),
             2004 => Self::Named(NamedPrivateMode::BracketedPaste),
             2026 => Self::Named(NamedPrivateMode::SyncUpdate),
@@ -961,6 +1009,7 @@ pub enum NamedPrivateMode {
     /// * resets DECLRMM to unavailable
     /// * clears data from the status line (if set to host-writable)
     ColumnMode = 3,
+    ReverseVideo = 5,
     Origin = 6,
     LineWrap = 7,
     BlinkingCursor = 12,
@@ -973,6 +1022,11 @@ pub enum NamedPrivateMode {
     SgrMouse = 1006,
     AlternateScroll = 1007,
     UrgencyHints = 1042,
+    /// Switch buffers without saving the cursor or clearing the alternate buffer.
+    SwapScreen = 47,
+    LeftRightMargin = 69,
+    /// Clear the alternate buffer when returning to the primary buffer.
+    SwapScreenAndClear = 1047,
     SwapScreenAndSetRestoreCursor = 1049,
     BracketedPaste = 2004,
     /// The mode is handled automatically by [`Processor`].
@@ -1618,6 +1672,27 @@ where
                 }
             },
             ('I', []) => handler.move_forward_tabs(next_param_or(1)),
+            ('J', [b'?']) => {
+                let mut iter = params.iter();
+                let mode = match (iter.next(), iter.next()) {
+                    (None, None) => 0,
+                    (Some(&[mode]), None) => mode,
+                    _ => {
+                        unhandled!();
+                        return;
+                    },
+                };
+                let mode = match mode {
+                    0 => ClearMode::Below,
+                    1 => ClearMode::Above,
+                    2 => ClearMode::All,
+                    _ => {
+                        unhandled!();
+                        return;
+                    },
+                };
+                handler.selective_clear_screen(mode);
+            },
             ('J', []) => {
                 let mode = match next_param_or(0) {
                     0 => ClearMode::Below,
@@ -1644,6 +1719,27 @@ where
                 };
 
                 handler.clear_line(mode);
+            },
+            ('K', [b'?']) => {
+                let mut iter = params.iter();
+                let mode = match (iter.next(), iter.next()) {
+                    (None, None) => 0,
+                    (Some(&[mode]), None) => mode,
+                    _ => {
+                        unhandled!();
+                        return;
+                    },
+                };
+                let mode = match mode {
+                    0 => LineClearMode::Right,
+                    1 => LineClearMode::Left,
+                    2 => LineClearMode::All,
+                    _ => {
+                        unhandled!();
+                        return;
+                    },
+                };
+                handler.selective_clear_line(mode);
             },
             ('k', [b' ']) => {
                 // SCP control.
@@ -1710,6 +1806,7 @@ where
                 let mode = next_param_or(0);
                 handler.report_mode(Mode::new(mode));
             },
+            ('p', [b'!']) if params.len() <= 1 && params.iter().all(|param| param == [0]) => handler.soft_reset(),
             ('p', [b'?', b'$']) => {
                 let mode = next_param_or(0);
                 handler.report_private_mode(PrivateMode::new(mode));
@@ -1732,6 +1829,22 @@ where
 
                 handler.set_cursor_style(cursor_style);
             },
+            ('q', [b'"']) => {
+                let mut iter = params.iter();
+                let protection = match (iter.next(), iter.next()) {
+                    (None, None) => 0,
+                    (Some(&[protection]), None) => protection,
+                    _ => {
+                        unhandled!();
+                        return;
+                    },
+                };
+                match protection {
+                    0 | 2 => handler.set_character_protection(false),
+                    1 => handler.set_character_protection(true),
+                    _ => unhandled!(),
+                }
+            },
             ('r', []) => {
                 let top = next_param_or(1) as usize;
                 let bottom =
@@ -1740,7 +1853,11 @@ where
                 handler.set_scrolling_region(top, bottom);
             },
             ('S', []) => handler.scroll_up(next_param_or(1) as usize),
-            ('s', []) => handler.save_cursor_position(),
+            ('s', []) if params.len() <= 2 && params.iter().all(|param| param.len() == 1) => {
+                let left = next_param_or(0) as usize;
+                let right = params_iter.next().map(|param| param[0] as usize);
+                handler.set_horizontal_margins(left, right);
+            },
             ('T', []) => handler.scroll_down(next_param_or(1) as usize),
             ('t', []) => match next_param_or(1) as usize {
                 14 => handler.text_area_size_pixels(),
@@ -1820,6 +1937,10 @@ where
                 configure_charset!(StandardCharset::SpecialCharacterAndLineDrawing, intermediates)
             },
             (b'7', []) => self.handler.save_cursor_position(),
+            (b'3', [b'#']) => self.handler.set_line_size(LineSize::DoubleHeightTop),
+            (b'4', [b'#']) => self.handler.set_line_size(LineSize::DoubleHeightBottom),
+            (b'5', [b'#']) => self.handler.set_line_size(LineSize::Normal),
+            (b'6', [b'#']) => self.handler.set_line_size(LineSize::DoubleWidth),
             (b'8', [b'#']) => self.handler.decaln(),
             (b'8', []) => self.handler.restore_cursor_position(),
             (b'=', []) => self.handler.set_keypad_application_mode(),
@@ -2444,6 +2565,58 @@ mod tests {
         parser.advance(&mut handler, b"\x1b[?2026l");
         assert_eq!(parser.state.sync_state.timeout.is_sync, 0);
         assert_eq!(handler.attr.take(), Some(Attr::Underline));
+    }
+
+    #[test]
+    fn protection_and_selective_erase_dispatch_stay_separate_from_normal_erase() {
+        #[derive(Default)]
+        struct EraseHandler {
+            protection: Vec<bool>,
+            operations: Vec<&'static str>,
+        }
+
+        impl Handler for EraseHandler {
+            fn set_character_protection(&mut self, protected: bool) {
+                self.protection.push(protected);
+            }
+
+            fn selective_clear_line(&mut self, mode: LineClearMode) {
+                self.operations.push(match mode {
+                    LineClearMode::Right => "right",
+                    LineClearMode::Left => "left",
+                    LineClearMode::All => "line",
+                });
+            }
+
+            fn selective_clear_screen(&mut self, mode: ClearMode) {
+                self.operations.push(match mode {
+                    ClearMode::Below => "below",
+                    ClearMode::Above => "above",
+                    ClearMode::All => "display",
+                    ClearMode::Saved => "saved",
+                });
+            }
+
+            fn clear_line(&mut self, _: LineClearMode) {
+                self.operations.push("normal line");
+            }
+
+            fn clear_screen(&mut self, _: ClearMode) {
+                self.operations.push("normal display");
+            }
+        }
+
+        let mut parser = Processor::<TestSyncHandler>::new();
+        let mut handler = EraseHandler::default();
+        let input = b"\x1b[1\"q\x1b[\"q\x1b[2\"q\x1b[3\"q\x1b[1;2\"q\x1b[?J\x1b[?1J\x1b[?2J\x1b[?3J\x1b[?K\x1b[?1K\x1b[?2K\x1b[?2:0K\x1b[2J\x1b[2K";
+        for byte in input {
+            parser.advance(&mut handler, core::slice::from_ref(byte));
+        }
+        assert_eq!(handler.protection, [true, false, false]);
+        assert_eq!(
+            handler.operations,
+            ["below", "above", "display", "right", "left", "line", "normal display", "normal line"]
+        );
     }
 
     #[test]

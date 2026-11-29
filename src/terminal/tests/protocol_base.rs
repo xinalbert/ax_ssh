@@ -92,14 +92,35 @@ fn saved_cursor_is_independent_on_each_screen() {
 }
 
 #[test]
-fn legacy_alternate_switches_do_not_clear_or_switch_the_primary_screen() {
+fn legacy_alternate_switches_preserve_content_and_clear_only_on_1047_exit() {
     let mut terminal = TerminalModel::new(20, 4, 10);
-    assert_eq!(
-        terminal.process_with_responses(b"primary\x1b[?47h\x1b[?1047h\x1b[?47$p\x1b[?1047$p"),
-        [b"\x1b[?47;0$y".as_slice(), b"\x1b[?1047;0$y"]
-    );
-    assert_eq!(terminal.viewport_mode(), TerminalViewportMode::Follow);
+    terminal.process(b"primary\x1b[?47h\x1b[Halternate\x1b[?47l");
     assert_eq!(terminal.contents(), "primary");
+    assert_eq!(
+        terminal.process_with_responses(b"\x1b[?47h\x1b[?47$p\x1b[?1047$p"),
+        [b"\x1b[?47;1$y".as_slice(), b"\x1b[?1047;1$y"]
+    );
+    assert_eq!(terminal.contents(), "alternate");
+    assert!(!terminal.scroll(1));
+    terminal.process(b"\x1b[?47h");
+    assert_eq!(
+        terminal.contents(),
+        "alternate",
+        "setting an active mode is idempotent"
+    );
+    terminal.process(b"\x1b[?1047l\x1b[?1047h");
+    assert_eq!(terminal.contents(), "");
+    terminal.process(b"\x1b[?47l");
+    assert_eq!(terminal.contents(), "primary");
+    assert_eq!(
+        terminal.snapshot().cursor_column,
+        9,
+        "47 does not restore a saved cursor"
+    );
+    assert_eq!(
+        terminal.process_with_responses(b"\x1b[?47$p\x1b[?1047$p"),
+        [b"\x1b[?47;2$y".as_slice(), b"\x1b[?1047;2$y"]
+    );
 }
 
 #[test]

@@ -33,6 +33,13 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
 
         // Restore template cell.
         self.cursor.template = template;
+
+        // DEC double-sized rows are physical rows and never reflow. Clamp both
+        // cursor slots to the destination row's logical capacity after resize.
+        let columns = self[self.cursor.point.line].line_size.columns(columns);
+        self.cursor.point.column = min(self.cursor.point.column, Column(columns - 1));
+        let columns = self[self.saved_cursor.point.line].line_size.columns(self.columns);
+        self.saved_cursor.point.column = min(self.saved_cursor.point.column, Column(columns - 1));
     }
 
     /// Add lines to the visible area.
@@ -102,7 +109,7 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
         // Check if a row needs to be wrapped.
         let should_reflow = |row: &Row<T>| -> bool {
             let len = Column(row.len());
-            reflow && len.0 > 0 && len < columns && row[len - 1].flags().contains(Flags::WRAPLINE)
+            reflow && row.line_size.is_normal() && len.0 > 0 && len < columns && row[len - 1].flags().contains(Flags::WRAPLINE)
         };
 
         self.columns = columns;
@@ -121,7 +128,7 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
         for (i, mut row) in rows.drain(..).enumerate().rev() {
             // Check if reflowing should be performed.
             let last_row = match reversed.last_mut() {
-                Some(last_row) if should_reflow(last_row) => last_row,
+                Some(last_row) if row.line_size.is_normal() && should_reflow(last_row) => last_row,
                 _ => {
                     reversed.push(row);
                     continue;
@@ -256,6 +263,19 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
 
         let mut rows = self.raw.take_all();
         for (i, mut row) in rows.drain(..).enumerate().rev() {
+            if !row.line_size.is_normal() {
+                // A previous normal line cannot continue into a sized line.
+                // Sized rows have no wrap flag and keep their physical identity.
+                debug_assert!(buffered.is_none());
+                row.shrink(row.line_size.columns(columns));
+                row.grow(columns);
+                let last = Column(row.line_size.columns(columns) - 1);
+                if row[last].flags().contains(Flags::WIDE_CHAR) {
+                    row[last] = T::default();
+                }
+                new_raw.push(row);
+                continue;
+            }
             // Append lines left over from the previous row.
             if let Some(buffered) = buffered.take() {
                 // Add a column for every cell added before the cursor, if it goes beyond the new

@@ -22,12 +22,15 @@ use crate::term::color::Colors;
 use crate::vi_mode::{ViModeCursor, ViMotion};
 use crate::vte::ansi::{
     self, Attr, CharsetIndex, Color, CursorShape, CursorStyle, Handler, Hyperlink, KeyboardModes,
-    KeyboardModesApplyBehavior, NamedColor, NamedMode, NamedPrivateMode, PrivateMode, Rgb,
+    KeyboardModesApplyBehavior, LineSize, NamedColor, NamedMode, NamedPrivateMode, PrivateMode, Rgb,
     StandardCharset,
 };
 
 pub mod cell;
 pub mod color;
+mod margins;
+mod line_size;
+mod selective_erase;
 pub mod search;
 
 /// Minimum number of columns.
@@ -77,6 +80,10 @@ bitflags! {
         const REPORT_ALTERNATE_KEYS   = 1 << 20;
         const REPORT_ALL_KEYS_AS_ESC  = 1 << 21;
         const REPORT_ASSOCIATED_TEXT  = 1 << 22;
+        const REVERSE_VIDEO           = 1 << 23;
+        const LEFT_RIGHT_MARGIN       = 1 << 24;
+        const FIXED_COLUMNS           = 1 << 25;
+        const COLUMNS_132             = 1 << 26;
         const MOUSE_MODE              = Self::MOUSE_REPORT_CLICK.bits() | Self::MOUSE_MOTION.bits() | Self::MOUSE_DRAG.bits();
         const KITTY_KEYBOARD_PROTOCOL = Self::DISAMBIGUATE_ESC_CODES.bits()
                                       | Self::REPORT_EVENT_TYPES.bits()
@@ -265,6 +272,19 @@ impl TermDamageState {
     }
 }
 
+#[derive(Clone, Copy)]
+struct SavedCursorModes {
+    charset: CharsetIndex,
+    origin: bool,
+    wrap: bool,
+}
+
+impl Default for SavedCursorModes {
+    fn default() -> Self {
+        Self { charset: Default::default(), origin: false, wrap: true }
+    }
+}
+
 pub struct Term<T> {
     /// Terminal focus controlling the cursor shape.
     pub is_focused: bool,
@@ -288,6 +308,8 @@ pub struct Term<T> {
 
     /// Index into `charsets`, pointing to what ASCII is currently being mapped to.
     active_charset: CharsetIndex,
+    /// Primary/alternate DECSC slots complement each grid's saved cursor.
+    saved_cursor_modes: [SavedCursorModes; 2],
 
     /// Tabstops.
     tabs: TabStops,
@@ -299,6 +321,9 @@ pub struct Term<T> {
     ///
     /// Range going from top to bottom of the terminal, indexed from the top of the viewport.
     scroll_region: Range<Line>,
+
+    /// Left/right scrolling margins, end-exclusive; full width when disabled.
+    horizontal_region: Range<Column>,
 
     /// Modified terminal colors.
     colors: Colors,
@@ -425,6 +450,7 @@ impl<T> Term<T> {
         Term {
             inactive_grid,
             scroll_region,
+            horizontal_region: Column(0)..Column(num_cols),
             event_proxy,
             damage,
             config,
@@ -433,6 +459,7 @@ impl<T> Term<T> {
             inactive_keyboard_mode_stack: Default::default(),
             keyboard_mode_stack: Default::default(),
             active_charset: Default::default(),
+            saved_cursor_modes: Default::default(),
             vi_mode_cursor: Default::default(),
             cursor_style: Default::default(),
             colors: color::Colors::default(),
@@ -699,6 +726,7 @@ impl<T> Term<T> {
 
         // Reset scrolling region.
         self.scroll_region = Line(0)..Line(self.screen_lines() as i32);
+        self.horizontal_region = Column(0)..Column(self.columns());
 
         // Resize damage information.
         self.damage.resize(num_cols, num_lines);
@@ -717,12 +745,22 @@ impl<T> Term<T> {
             self.inactive_grid.cursor = self.grid.cursor.clone();
 
             // Drop information about the primary screens saved cursor.
-            self.grid.saved_cursor = self.grid.cursor.clone();
+            self.save_cursor_state();
 
             // Reset alternate screen contents.
             self.inactive_grid.reset_region(..);
         }
 
+        self.swap_alt_buffers();
+    }
+
+    /// Legacy 47/1047 switches retain the current cursor and both DECSC slots.
+    fn swap_alt_legacy(&mut self) {
+        self.inactive_grid.cursor = self.grid.cursor.clone();
+        self.swap_alt_buffers();
+    }
+
+    fn swap_alt_buffers(&mut self) {
         mem::swap(&mut self.keyboard_mode_stack, &mut self.inactive_keyboard_mode_stack);
         let keyboard_mode =
             self.keyboard_mode_stack.last().copied().unwrap_or(KeyboardModes::NO_MODE).into();
@@ -730,8 +768,19 @@ impl<T> Term<T> {
 
         mem::swap(&mut self.grid, &mut self.inactive_grid);
         self.mode ^= TermMode::ALT_SCREEN;
+        self.clamp_line_cursor();
         self.selection = None;
         self.mark_fully_damaged();
+    }
+
+    fn save_cursor_state(&mut self) {
+        self.grid.saved_cursor = self.grid.cursor.clone();
+        self.saved_cursor_modes[usize::from(self.mode.contains(TermMode::ALT_SCREEN))] =
+            SavedCursorModes {
+                charset: self.active_charset,
+                origin: self.mode.contains(TermMode::ORIGIN),
+                wrap: self.mode.contains(TermMode::LINE_WRAP),
+            };
     }
 
     /// Scroll screen down.
@@ -747,6 +796,11 @@ impl<T> Term<T> {
 
         let region = origin..self.scroll_region.end;
 
+        if self.horizontal_region != (Column(0)..Column(self.columns())) {
+            self.scroll_rectangle(region, lines, true);
+            return;
+        }
+
         // Scroll selection.
         self.selection =
             self.selection.take().and_then(|s| s.rotate(self, &region, -(lines as i32)));
@@ -759,6 +813,7 @@ impl<T> Term<T> {
 
         // Scroll between origin and bottom
         self.grid.scroll_down(&region, lines);
+        self.clamp_line_cursor();
         self.mark_fully_damaged();
     }
 
@@ -774,10 +829,16 @@ impl<T> Term<T> {
 
         let region = origin..self.scroll_region.end;
 
+        if self.horizontal_region != (Column(0)..Column(self.columns())) {
+            self.scroll_rectangle(region, lines, false);
+            return;
+        }
+
         // Scroll selection.
         self.selection = self.selection.take().and_then(|s| s.rotate(self, &region, lines as i32));
 
         self.grid.scroll_up(&region, lines);
+        self.clamp_line_cursor();
 
         // Scroll vi mode cursor.
         let viewport_top = Line(-(self.grid.display_offset() as i32));
@@ -789,15 +850,27 @@ impl<T> Term<T> {
         self.mark_fully_damaged();
     }
 
-    fn deccolm(&mut self)
+    fn deccolm(&mut self, wide: bool)
     where
         T: EventListener,
     {
-        // Setting 132 column font makes no sense, but run the other side effects.
-        // Clear scrolling region.
-        self.set_scrolling_region(1, None);
-
-        // Clear grid.
+        // DECCOLM changes page geometry, not desktop window or font geometry.
+        // Never reflow the page which is about to be erased into history.
+        let columns = if wide { 132 } else { 80 };
+        let lines = self.screen_lines();
+        self.grid.resize(false, lines, columns);
+        self.inactive_grid.resize(false, lines, columns);
+        self.mode.insert(TermMode::FIXED_COLUMNS);
+        self.mode.set(TermMode::COLUMNS_132, wide);
+        self.mode.remove(TermMode::LEFT_RIGHT_MARGIN);
+        self.scroll_region = Line(0)..Line(lines as i32);
+        self.horizontal_region = Column(0)..Column(columns);
+        self.tabs.resize(columns);
+        self.selection = None;
+        self.reset_line_sizes();
+        self.vi_mode_cursor.point.column = cmp::min(self.vi_mode_cursor.point.column, self.last_column());
+        self.damage.resize(columns, lines);
+        self.goto(0, 0);
         self.grid.reset_region(..);
         self.mark_fully_damaged();
     }
@@ -965,7 +1038,20 @@ impl<T> Term<T> {
 
         trace!("Wrapping input");
 
-        self.grid.cursor_cell().flags.insert(Flags::WRAPLINE);
+        // A rectangular wrap is not a full-row continuation for copy/reflow.
+        let next = self.grid.cursor.point.line + 1usize;
+        if self.horizontal_region == (Column(0)..Column(self.columns()))
+            && self.grid[self.grid.cursor.point.line].line_size.is_normal()
+            && (next >= self.screen_lines() || self.grid[next].line_size.is_normal())
+        {
+            self.grid.cursor_cell().flags.insert(Flags::WRAPLINE);
+        } else {
+            let line = self.grid.cursor.point.line;
+            let last_column = self.last_column();
+            self.grid[line][last_column].flags.remove(Flags::WRAPLINE);
+        }
+
+        let left = self.left_margin();
 
         if self.grid.cursor.point.line + 1 >= self.scroll_region.end {
             self.linefeed();
@@ -974,7 +1060,8 @@ impl<T> Term<T> {
             self.grid.cursor.point.line += 1;
         }
 
-        self.grid.cursor.point.column = Column(0);
+        self.grid.cursor.point.column = left;
+        self.clamp_line_cursor();
         self.grid.cursor.input_needs_wrap = false;
         self.damage_cursor();
     }
@@ -1057,6 +1144,18 @@ impl<T> Dimensions for Term<T> {
 }
 
 impl<T: EventListener> Handler for Term<T> {
+    fn set_line_size(&mut self, size: LineSize) {
+        self.apply_line_size(size);
+    }
+
+    fn set_character_protection(&mut self, protected: bool) {
+        if protected {
+            self.grid.cursor.template.flags.insert(Flags::PROTECTED);
+        } else {
+            self.grid.cursor.template.flags.remove(Flags::PROTECTED);
+        }
+    }
+
     /// A character to be displayed.
     #[inline(never)]
     fn input(&mut self, c: char) {
@@ -1071,7 +1170,7 @@ impl<T: EventListener> Handler for Term<T> {
             // Get previous column.
             let mut column = self.grid.cursor.point.column;
             if !self.grid.cursor.input_needs_wrap {
-                column.0 = column.saturating_sub(1);
+                column.0 = cmp::max(column.saturating_sub(1), self.left_margin().0);
             }
 
             // Put zerowidth characters over first fullwidth character cell.
@@ -1090,27 +1189,33 @@ impl<T: EventListener> Handler for Term<T> {
         }
 
         // If in insert mode, first shift cells to the right.
-        let columns = self.columns();
-        if self.mode.contains(TermMode::INSERT) && self.grid.cursor.point.column + width < columns {
-            let line = self.grid.cursor.point.line;
-            let col = self.grid.cursor.point.column;
-            let row = &mut self.grid[line][..];
-
-            for col in (col.0..(columns - width)).rev() {
-                row.swap(col + width, col);
-            }
+        let mut columns = self.right_margin().0 + 1;
+        if self.mode.contains(TermMode::INSERT) && self.column_in_region() {
+            self.insert_blank(width);
         }
 
         if width == 1 {
             self.write_at_cursor(c);
         } else {
+            // A double-sized row can have just one logical cell on tiny pages.
+            if columns < width {
+                return;
+            }
             if self.grid.cursor.point.column + 1 >= columns {
                 if self.mode.contains(TermMode::LINE_WRAP) {
                     // Insert placeholder before wide char if glyph does not fit in this row.
-                    self.grid.cursor.template.flags.insert(Flags::LEADING_WIDE_CHAR_SPACER);
+                    let full_width = self.horizontal_region == (Column(0)..Column(self.columns()))
+                        && self.grid[self.grid.cursor.point.line].line_size.is_normal();
+                    if full_width {
+                        self.grid.cursor.template.flags.insert(Flags::LEADING_WIDE_CHAR_SPACER);
+                    }
                     self.write_at_cursor(' ');
                     self.grid.cursor.template.flags.remove(Flags::LEADING_WIDE_CHAR_SPACER);
                     self.wrapline();
+                    columns = self.right_margin().0 + 1;
+                    if columns < width {
+                        return;
+                    }
                 } else {
                     // Prevent out of bounds crash when linewrapping is disabled.
                     self.grid.cursor.input_needs_wrap = true;
@@ -1140,6 +1245,7 @@ impl<T: EventListener> Handler for Term<T> {
     #[inline]
     fn decaln(&mut self) {
         trace!("Decalnning");
+        self.reset_line_sizes();
 
         for line in (0..self.screen_lines()).map(Line::from) {
             for column in 0..self.columns() {
@@ -1166,7 +1272,12 @@ impl<T: EventListener> Handler for Term<T> {
 
         self.damage_cursor();
         self.grid.cursor.point.line = cmp::max(cmp::min(line + y_offset, max_y), Line(0));
-        self.grid.cursor.point.column = cmp::min(col, self.last_column());
+        self.grid.cursor.point.column = if self.mode.contains(TermMode::ORIGIN) {
+            cmp::min(col + self.horizontal_region.start.0, self.horizontal_region.end - 1)
+        } else {
+            cmp::min(col, self.last_column())
+        };
+        self.clamp_line_cursor();
         self.damage_cursor();
         self.grid.cursor.input_needs_wrap = false;
     }
@@ -1174,28 +1285,45 @@ impl<T: EventListener> Handler for Term<T> {
     #[inline]
     fn goto_line(&mut self, line: i32) {
         trace!("Going to line: {line}");
-        self.goto(line, self.grid.cursor.point.column.0)
+        let column = self.grid.cursor.point.column;
+        let line = if self.mode.contains(TermMode::ORIGIN) {
+            cmp::min(Line(line) + self.scroll_region.start.0 as usize, self.scroll_region.end - 1)
+        } else {
+            Line(line)
+        };
+        self.goto_absolute(line, column);
     }
 
     #[inline]
     fn goto_col(&mut self, col: usize) {
         trace!("Going to column: {col}");
-        self.goto(self.grid.cursor.point.line.0, col)
+        let column = if self.mode.contains(TermMode::ORIGIN) {
+            cmp::min(Column(col) + self.horizontal_region.start.0, self.horizontal_region.end - 1)
+        } else {
+            Column(col)
+        };
+        self.goto_absolute(self.grid.cursor.point.line, column);
     }
 
     #[inline]
     fn insert_blank(&mut self, count: usize) {
+        if !self.column_in_region() {
+            return;
+        }
+        let columns = cmp::min(self.horizontal_region.end.0, self.line_columns(self.grid.cursor.point.line));
         let cursor = &self.grid.cursor;
         let bg = cursor.template.bg;
 
         // Ensure inserting within terminal bounds
-        let count = cmp::min(count, self.columns() - cursor.point.column.0);
+        let count = cmp::min(count, columns - cursor.point.column.0);
 
         let source = cursor.point.column;
         let destination = cursor.point.column.0 + count;
-        let num_cells = self.columns() - destination;
+        let num_cells = columns - destination;
 
         let line = cursor.point.line;
+        self.split_wide_boundary(line, source);
+        self.split_wide_boundary(line, Column(columns));
         self.damage.damage_line(line.0 as usize, 0, self.columns() - 1);
 
         let row = &mut self.grid[line][..];
@@ -1209,6 +1337,7 @@ impl<T: EventListener> Handler for Term<T> {
         for cell in &mut row[source.0..destination] {
             *cell = bg.into();
         }
+        self.repair_wide_line(line);
     }
 
     #[inline]
@@ -1217,7 +1346,12 @@ impl<T: EventListener> Handler for Term<T> {
 
         let line = self.grid.cursor.point.line - lines;
         let column = self.grid.cursor.point.column;
-        self.goto(line.0, column.0)
+        let top = if self.grid.cursor.point.line < self.scroll_region.start {
+            Line(0)
+        } else {
+            self.scroll_region.start
+        };
+        self.goto_absolute(cmp::max(line, top), column);
     }
 
     #[inline]
@@ -1226,13 +1360,18 @@ impl<T: EventListener> Handler for Term<T> {
 
         let line = self.grid.cursor.point.line + lines;
         let column = self.grid.cursor.point.column;
-        self.goto(line.0, column.0)
+        let bottom = if self.grid.cursor.point.line >= self.scroll_region.end {
+            self.bottommost_line()
+        } else {
+            self.scroll_region.end - 1
+        };
+        self.goto_absolute(cmp::min(line, bottom), column);
     }
 
     #[inline]
     fn move_forward(&mut self, cols: usize) {
         trace!("Moving forward: {cols}");
-        let last_column = cmp::min(self.grid.cursor.point.column + cols, self.last_column());
+        let last_column = cmp::min(self.grid.cursor.point.column + cols, self.right_margin());
 
         let cursor_line = self.grid.cursor.point.line.0 as usize;
         self.damage.damage_line(cursor_line, self.grid.cursor.point.column.0, last_column.0);
@@ -1244,7 +1383,7 @@ impl<T: EventListener> Handler for Term<T> {
     #[inline]
     fn move_backward(&mut self, cols: usize) {
         trace!("Moving backward: {cols}");
-        let column = self.grid.cursor.point.column.saturating_sub(cols);
+        let column = cmp::max(self.grid.cursor.point.column.saturating_sub(cols), self.left_margin().0);
 
         let cursor_line = self.grid.cursor.point.line.0 as usize;
         self.damage.damage_line(cursor_line, column, self.grid.cursor.point.column.0);
@@ -1338,7 +1477,17 @@ impl<T: EventListener> Handler for Term<T> {
             },
             6 => {
                 let pos = self.grid.cursor.point;
-                let text = format!("\x1b[{};{}R", pos.line + 1, pos.column + 1);
+                let origin = if self.mode.contains(TermMode::ORIGIN) {
+                    self.scroll_region.start.0
+                } else {
+                    0
+                };
+                let left = if self.mode.contains(TermMode::ORIGIN) {
+                    self.horizontal_region.start.0
+                } else {
+                    0
+                };
+                let text = format!("\x1b[{};{}R", pos.line.0 - origin + 1, pos.column.0.saturating_sub(left) + 1);
                 self.event_proxy.send_event(Event::PtyWrite(text));
             },
             _ => debug!("unknown device status query: {arg}"),
@@ -1349,16 +1498,16 @@ impl<T: EventListener> Handler for Term<T> {
     fn move_down_and_cr(&mut self, lines: usize) {
         trace!("Moving down and cr: {lines}");
 
-        let line = self.grid.cursor.point.line + lines;
-        self.goto(line.0, 0)
+        self.move_down(lines);
+        self.carriage_return();
     }
 
     #[inline]
     fn move_up_and_cr(&mut self, lines: usize) {
         trace!("Moving up and cr: {lines}");
 
-        let line = self.grid.cursor.point.line - lines;
-        self.goto(line.0, 0)
+        self.move_up(lines);
+        self.carriage_return();
     }
 
     /// Insert tab at cursor position.
@@ -1370,7 +1519,8 @@ impl<T: EventListener> Handler for Term<T> {
             return;
         }
 
-        while self.grid.cursor.point.column < self.columns() && count != 0 {
+        let right = self.right_margin();
+        while self.grid.cursor.point.column < right && count != 0 {
             count -= 1;
 
             let c = self.grid.cursor.charsets[self.active_charset].map('\t');
@@ -1380,7 +1530,7 @@ impl<T: EventListener> Handler for Term<T> {
             }
 
             loop {
-                if (self.grid.cursor.point.column + 1) == self.columns() {
+                if self.grid.cursor.point.column == right {
                     break;
                 }
 
@@ -1398,7 +1548,7 @@ impl<T: EventListener> Handler for Term<T> {
     fn backspace(&mut self) {
         trace!("Backspace");
 
-        if self.grid.cursor.point.column > Column(0) {
+        if self.grid.cursor.point.column > self.left_margin() {
             let line = self.grid.cursor.point.line.0 as usize;
             let column = self.grid.cursor.point.column.0;
             self.grid.cursor.point.column -= 1;
@@ -1411,7 +1561,7 @@ impl<T: EventListener> Handler for Term<T> {
     #[inline]
     fn carriage_return(&mut self) {
         trace!("Carriage return");
-        let new_col = 0;
+        let new_col = self.left_margin().0;
         let line = self.grid.cursor.point.line.0 as usize;
         self.damage.damage_line(line, new_col, self.grid.cursor.point.column.0);
         self.grid.cursor.point.column = Column(new_col);
@@ -1424,10 +1574,13 @@ impl<T: EventListener> Handler for Term<T> {
         trace!("Linefeed");
         let next = self.grid.cursor.point.line + 1;
         if next == self.scroll_region.end {
-            self.scroll_up(1);
+            if self.column_in_region() {
+                self.scroll_up(1);
+            }
         } else if next < self.screen_lines() {
             self.damage_cursor();
             self.grid.cursor.point.line += 1;
+            self.clamp_line_cursor();
             self.damage_cursor();
         }
     }
@@ -1498,7 +1651,7 @@ impl<T: EventListener> Handler for Term<T> {
         trace!("Inserting blank {lines} lines");
 
         let origin = self.grid.cursor.point.line;
-        if self.scroll_region.contains(&origin) {
+        if self.scroll_region.contains(&origin) && self.column_in_region() {
             self.scroll_down_relative(origin, lines);
         }
     }
@@ -1510,7 +1663,7 @@ impl<T: EventListener> Handler for Term<T> {
 
         trace!("Deleting {lines} lines");
 
-        if lines > 0 && self.scroll_region.contains(&origin) {
+        if lines > 0 && self.scroll_region.contains(&origin) && self.column_in_region() {
             self.scroll_up_relative(origin, lines);
         }
     }
@@ -1522,11 +1675,13 @@ impl<T: EventListener> Handler for Term<T> {
         trace!("Erasing chars: count={}, col={}", count, cursor.point.column);
 
         let start = cursor.point.column;
-        let end = cmp::min(start + count, Column(self.columns()));
+        let end = cmp::min(start + count, Column(self.line_columns(cursor.point.line)));
 
         // Cleared cells have current background color set.
         let bg = self.grid.cursor.template.bg;
         let line = cursor.point.line;
+        self.split_wide_boundary(line, start);
+        self.split_wide_boundary(line, end);
         self.damage.damage_line(line.0 as usize, start.0, end.0);
         let row = &mut self.grid[line];
         for cell in &mut row[start..end] {
@@ -1536,18 +1691,22 @@ impl<T: EventListener> Handler for Term<T> {
 
     #[inline]
     fn delete_chars(&mut self, count: usize) {
-        let columns = self.columns();
+        if !self.column_in_region() {
+            return;
+        }
+        let columns = cmp::min(self.horizontal_region.end.0, self.line_columns(self.grid.cursor.point.line));
         let cursor = &self.grid.cursor;
         let bg = cursor.template.bg;
 
         // Ensure deleting within terminal bounds.
-        let count = cmp::min(count, columns);
-
         let start = cursor.point.column.0;
-        let end = cmp::min(start + count, columns - 1);
+        let count = cmp::min(count, columns - start);
+        let end = start + count;
         let num_cells = columns - end;
 
         let line = cursor.point.line;
+        self.split_wide_boundary(line, Column(start));
+        self.split_wide_boundary(line, Column(columns));
         self.damage.damage_line(line.0 as usize, 0, self.columns() - 1);
         let row = &mut self.grid[line][..];
 
@@ -1558,9 +1717,10 @@ impl<T: EventListener> Handler for Term<T> {
         // Clear last `count` cells in the row. If deleting 1 char, need to delete
         // 1 cell.
         let end = columns - count;
-        for cell in &mut row[end..] {
+        for cell in &mut row[end..columns] {
             *cell = bg.into();
         }
+        self.repair_wide_line(line);
     }
 
     #[inline]
@@ -1568,16 +1728,17 @@ impl<T: EventListener> Handler for Term<T> {
         trace!("Moving backward {count} tabs");
 
         let old_col = self.grid.cursor.point.column.0;
+        let left = if self.mode.contains(TermMode::ORIGIN) { self.horizontal_region.start.0 } else { 0 };
         for _ in 0..count {
             let mut col = self.grid.cursor.point.column;
 
-            if col == 0 {
+            if col <= left {
                 break;
             }
 
-            for i in (0..(col.0)).rev() {
+            for i in (left..col.0).rev() {
+                col = Column(i);
                 if self.tabs[index::Column(i)] {
-                    col = index::Column(i);
                     break;
                 }
             }
@@ -1592,7 +1753,7 @@ impl<T: EventListener> Handler for Term<T> {
     fn move_forward_tabs(&mut self, count: u16) {
         trace!("Moving forward {count} tabs");
 
-        let num_cols = self.columns();
+        let num_cols = self.right_margin().0 + 1;
         let old_col = self.grid.cursor.point.column.0;
         for _ in 0..count {
             let mut col = self.grid.cursor.point.column;
@@ -1619,7 +1780,7 @@ impl<T: EventListener> Handler for Term<T> {
     fn save_cursor_position(&mut self) {
         trace!("Saving cursor position");
 
-        self.grid.saved_cursor = self.grid.cursor.clone();
+        self.save_cursor_state();
     }
 
     #[inline]
@@ -1628,6 +1789,11 @@ impl<T: EventListener> Handler for Term<T> {
 
         self.damage_cursor();
         self.grid.cursor = self.grid.saved_cursor.clone();
+        let saved = self.saved_cursor_modes[usize::from(self.mode.contains(TermMode::ALT_SCREEN))];
+        self.active_charset = saved.charset;
+        self.mode.set(TermMode::ORIGIN, saved.origin);
+        self.mode.set(TermMode::LINE_WRAP, saved.wrap);
+        self.clamp_line_cursor();
         self.damage_cursor();
     }
 
@@ -1641,10 +1807,17 @@ impl<T: EventListener> Handler for Term<T> {
 
         let (left, right) = match mode {
             ansi::LineClearMode::Right if cursor.input_needs_wrap => return,
-            ansi::LineClearMode::Right => (point.column, Column(self.columns())),
+            ansi::LineClearMode::Right => (point.column, Column(self.line_columns(point.line))),
             ansi::LineClearMode::Left => (Column(0), point.column + 1),
-            ansi::LineClearMode::All => (Column(0), Column(self.columns())),
+            ansi::LineClearMode::All => (Column(0), Column(self.line_columns(point.line))),
         };
+
+        let line = point.line;
+        if left == Column(0) {
+            self.split_wide_boundary(line, right);
+        } else {
+            self.split_wide_boundary(line, left);
+        }
 
         self.damage.damage_line(point.line.0 as usize, left.0, right.0 - 1);
 
@@ -1758,13 +1931,14 @@ impl<T: EventListener> Handler for Term<T> {
                 let cursor = self.grid.cursor.point;
 
                 // If clearing more than one line.
-                if cursor.line > 1 {
+                if cursor.line > 0 {
                     // Fully clear all lines before the current line.
                     self.grid.reset_region(..cursor.line);
                 }
 
                 // Clear up to the current column in the current line.
-                let end = cmp::min(cursor.column + 1, Column(self.columns()));
+                let end = cmp::min(cursor.column + 1, Column(self.line_columns(cursor.line)));
+                self.split_wide_boundary(cursor.line, end);
                 for cell in &mut self.grid[cursor.line][..end] {
                     *cell = bg.into();
                 }
@@ -1774,7 +1948,9 @@ impl<T: EventListener> Handler for Term<T> {
             },
             ansi::ClearMode::Below => {
                 let cursor = self.grid.cursor.point;
-                for cell in &mut self.grid[cursor.line][cursor.column..] {
+                self.split_wide_boundary(cursor.line, cursor.column);
+                let end = Column(self.line_columns(cursor.line));
+                for cell in &mut self.grid[cursor.line][cursor.column..end] {
                     *cell = bg.into();
                 }
 
@@ -1817,6 +1993,14 @@ impl<T: EventListener> Handler for Term<T> {
         self.mark_fully_damaged();
     }
 
+    fn selective_clear_line(&mut self, mode: ansi::LineClearMode) {
+        self.selectively_clear_line(mode);
+    }
+
+    fn selective_clear_screen(&mut self, mode: ansi::ClearMode) {
+        self.selectively_clear_screen(mode);
+    }
+
     #[inline]
     fn clear_tabs(&mut self, mode: ansi::TabulationClearMode) {
         trace!("Clearing tabs: {mode:?}");
@@ -1837,10 +2021,13 @@ impl<T: EventListener> Handler for Term<T> {
             mem::swap(&mut self.grid, &mut self.inactive_grid);
         }
         self.active_charset = Default::default();
+        self.saved_cursor_modes = Default::default();
         self.cursor_style = None;
         self.grid.reset();
         self.inactive_grid.reset();
+        self.reset_all_line_sizes();
         self.scroll_region = Line(0)..Line(self.screen_lines() as i32);
+        self.horizontal_region = Column(0)..Column(self.columns());
         self.tabs = TabStops::new(self.columns());
         self.title_stack = Vec::new();
         self.title = None;
@@ -1857,15 +2044,35 @@ impl<T: EventListener> Handler for Term<T> {
         self.mark_fully_damaged();
     }
 
+    /// Xterm-compatible DECSTR subset; page data and unrelated modes survive.
+    fn soft_reset(&mut self) {
+        self.mode.remove(TermMode::INSERT | TermMode::ORIGIN | TermMode::APP_CURSOR | TermMode::APP_KEYPAD | TermMode::LEFT_RIGHT_MARGIN);
+        self.mode.insert(TermMode::SHOW_CURSOR | TermMode::LINE_WRAP);
+        self.scroll_region = Line(0)..Line(self.screen_lines() as i32);
+        self.horizontal_region = Column(0)..Column(self.columns());
+        self.active_charset = Default::default();
+        self.cursor_style = None;
+        self.grid.cursor.template = Cell::default();
+        self.grid.cursor.charsets = Default::default();
+        self.grid.cursor.input_needs_wrap = false;
+        self.grid.saved_cursor = Default::default();
+        self.saved_cursor_modes[usize::from(self.mode.contains(TermMode::ALT_SCREEN))] = Default::default();
+        self.event_proxy.send_event(Event::CursorBlinkingChange);
+        self.mark_fully_damaged();
+    }
+
     #[inline]
     fn reverse_index(&mut self) {
         trace!("Reversing index");
         // If cursor is at the top.
         if self.grid.cursor.point.line == self.scroll_region.start {
-            self.scroll_down(1);
+            if self.column_in_region() {
+                self.scroll_down(1);
+            }
         } else {
             self.damage_cursor();
             self.grid.cursor.point.line = cmp::max(self.grid.cursor.point.line - 1, Line(0));
+            self.clamp_line_cursor();
             self.damage_cursor();
         }
     }
@@ -1888,7 +2095,8 @@ impl<T: EventListener> Handler for Term<T> {
             Attr::Reset => {
                 cursor.template.fg = Color::Named(NamedColor::Foreground);
                 cursor.template.bg = Color::Named(NamedColor::Background);
-                cursor.template.flags = Flags::empty();
+                let protection = cursor.template.flags & Flags::PROTECTED;
+                cursor.template.flags = protection;
                 cursor.template.set_underline_color(None);
             },
             Attr::Reverse => cursor.template.flags.insert(Flags::INVERSE),
@@ -1896,6 +2104,15 @@ impl<T: EventListener> Handler for Term<T> {
             Attr::Bold => cursor.template.flags.insert(Flags::BOLD),
             Attr::CancelBold => cursor.template.flags.remove(Flags::BOLD),
             Attr::Dim => cursor.template.flags.insert(Flags::DIM),
+            Attr::BlinkSlow => {
+                cursor.template.flags.remove(Flags::ALL_BLINK);
+                cursor.template.flags.insert(Flags::SLOW_BLINK);
+            },
+            Attr::BlinkFast => {
+                cursor.template.flags.remove(Flags::ALL_BLINK);
+                cursor.template.flags.insert(Flags::RAPID_BLINK);
+            },
+            Attr::CancelBlink => cursor.template.flags.remove(Flags::ALL_BLINK),
             Attr::CancelBoldDim => cursor.template.flags.remove(Flags::BOLD | Flags::DIM),
             Attr::Italic => cursor.template.flags.insert(Flags::ITALIC),
             Attr::CancelItalic => cursor.template.flags.remove(Flags::ITALIC),
@@ -1924,9 +2141,6 @@ impl<T: EventListener> Handler for Term<T> {
             Attr::CancelHidden => cursor.template.flags.remove(Flags::HIDDEN),
             Attr::Strike => cursor.template.flags.insert(Flags::STRIKEOUT),
             Attr::CancelStrike => cursor.template.flags.remove(Flags::STRIKEOUT),
-            _ => {
-                debug!("Term got unhandled attr: {attr:?}");
-            },
         }
     }
 
@@ -1943,6 +2157,21 @@ impl<T: EventListener> Handler for Term<T> {
         trace!("Setting private mode: {mode:?}");
         match mode {
             NamedPrivateMode::UrgencyHints => self.mode.insert(TermMode::URGENCY_HINTS),
+            NamedPrivateMode::LeftRightMargin => {
+                self.reset_line_sizes();
+                self.mode.insert(TermMode::LEFT_RIGHT_MARGIN);
+            },
+            NamedPrivateMode::ReverseVideo => {
+                if !self.mode.contains(TermMode::REVERSE_VIDEO) {
+                    self.mode.insert(TermMode::REVERSE_VIDEO);
+                    self.mark_fully_damaged();
+                }
+            },
+            NamedPrivateMode::SwapScreen | NamedPrivateMode::SwapScreenAndClear => {
+                if !self.mode.contains(TermMode::ALT_SCREEN) {
+                    self.swap_alt_legacy();
+                }
+            },
             NamedPrivateMode::SwapScreenAndSetRestoreCursor => {
                 if !self.mode.contains(TermMode::ALT_SCREEN) {
                     self.swap_alt();
@@ -1983,7 +2212,7 @@ impl<T: EventListener> Handler for Term<T> {
                 self.mode.insert(TermMode::ORIGIN);
                 self.goto(0, 0);
             },
-            NamedPrivateMode::ColumnMode => self.deccolm(),
+            NamedPrivateMode::ColumnMode => self.deccolm(true),
             NamedPrivateMode::BlinkingCursor => {
                 let style = self.cursor_style.get_or_insert(self.config.default_cursor_style);
                 style.blinking = true;
@@ -2006,9 +2235,29 @@ impl<T: EventListener> Handler for Term<T> {
         trace!("Unsetting private mode: {mode:?}");
         match mode {
             NamedPrivateMode::UrgencyHints => self.mode.remove(TermMode::URGENCY_HINTS),
+            NamedPrivateMode::LeftRightMargin => {
+                self.mode.remove(TermMode::LEFT_RIGHT_MARGIN);
+                self.horizontal_region = Column(0)..Column(self.columns());
+                self.grid.cursor.input_needs_wrap = false;
+            },
+            NamedPrivateMode::ReverseVideo => {
+                if self.mode.contains(TermMode::REVERSE_VIDEO) {
+                    self.mode.remove(TermMode::REVERSE_VIDEO);
+                    self.mark_fully_damaged();
+                }
+            },
+            NamedPrivateMode::SwapScreen | NamedPrivateMode::SwapScreenAndClear => {
+                if self.mode.contains(TermMode::ALT_SCREEN) {
+                    if mode == NamedPrivateMode::SwapScreenAndClear {
+                        self.grid.reset_region(..);
+                    }
+                    self.swap_alt_legacy();
+                }
+            },
             NamedPrivateMode::SwapScreenAndSetRestoreCursor => {
                 if self.mode.contains(TermMode::ALT_SCREEN) {
                     self.swap_alt();
+                    self.restore_cursor_position();
                 }
             },
             NamedPrivateMode::ShowCursor => self.mode.remove(TermMode::SHOW_CURSOR),
@@ -2032,7 +2281,7 @@ impl<T: EventListener> Handler for Term<T> {
             NamedPrivateMode::AlternateScroll => self.mode.remove(TermMode::ALTERNATE_SCROLL),
             NamedPrivateMode::LineWrap => self.mode.remove(TermMode::LINE_WRAP),
             NamedPrivateMode::Origin => self.mode.remove(TermMode::ORIGIN),
-            NamedPrivateMode::ColumnMode => self.deccolm(),
+            NamedPrivateMode::ColumnMode => self.deccolm(false),
             NamedPrivateMode::BlinkingCursor => {
                 let style = self.cursor_style.get_or_insert(self.config.default_cursor_style);
                 style.blinking = false;
@@ -2047,6 +2296,8 @@ impl<T: EventListener> Handler for Term<T> {
         trace!("Reporting private mode {mode:?}");
         let state = match mode {
             PrivateMode::Named(mode) => match mode {
+                NamedPrivateMode::ReverseVideo => self.mode.contains(TermMode::REVERSE_VIDEO).into(),
+                NamedPrivateMode::LeftRightMargin => self.mode.contains(TermMode::LEFT_RIGHT_MARGIN).into(),
                 NamedPrivateMode::CursorKeys => self.mode.contains(TermMode::APP_CURSOR).into(),
                 NamedPrivateMode::Origin => self.mode.contains(TermMode::ORIGIN).into(),
                 NamedPrivateMode::LineWrap => self.mode.contains(TermMode::LINE_WRAP).into(),
@@ -2075,14 +2326,16 @@ impl<T: EventListener> Handler for Term<T> {
                 NamedPrivateMode::UrgencyHints => {
                     self.mode.contains(TermMode::URGENCY_HINTS).into()
                 },
-                NamedPrivateMode::SwapScreenAndSetRestoreCursor => {
+                NamedPrivateMode::SwapScreen
+                | NamedPrivateMode::SwapScreenAndClear
+                | NamedPrivateMode::SwapScreenAndSetRestoreCursor => {
                     self.mode.contains(TermMode::ALT_SCREEN).into()
                 },
                 NamedPrivateMode::BracketedPaste => {
                     self.mode.contains(TermMode::BRACKETED_PASTE).into()
                 },
                 NamedPrivateMode::SyncUpdate => ModeState::Reset,
-                NamedPrivateMode::ColumnMode => ModeState::NotSupported,
+                NamedPrivateMode::ColumnMode => self.mode.contains(TermMode::COLUMNS_132).into(),
             },
             PrivateMode::Unknown(_) => ModeState::NotSupported,
         };
@@ -2154,7 +2407,7 @@ impl<T: EventListener> Handler for Term<T> {
     #[inline]
     fn set_scrolling_region(&mut self, top: usize, bottom: Option<usize>) {
         // Fallback to the last line as default.
-        let bottom = bottom.unwrap_or_else(|| self.screen_lines());
+        let bottom = cmp::min(bottom.unwrap_or_else(|| self.screen_lines()), self.screen_lines());
 
         if top >= bottom {
             debug!("Invalid scrolling region: ({top};{bottom})");
@@ -2173,6 +2426,23 @@ impl<T: EventListener> Handler for Term<T> {
         let screen_lines = Line(self.screen_lines() as i32);
         self.scroll_region.start = cmp::min(start, screen_lines);
         self.scroll_region.end = cmp::min(end, screen_lines);
+        self.goto(0, 0);
+    }
+
+    fn set_horizontal_margins(&mut self, left: usize, right: Option<usize>) {
+        if !self.mode.contains(TermMode::LEFT_RIGHT_MARGIN) {
+            if left == 0 && right.is_none() {
+                self.save_cursor_position();
+            }
+            return;
+        }
+        let left = cmp::max(left, 1);
+        let right = right.filter(|right| *right != 0)
+            .map_or(self.columns(), |right| cmp::min(right, self.columns()));
+        if left >= right {
+            return;
+        }
+        self.horizontal_region = Column(left - 1)..Column(right);
         self.goto(0, 0);
     }
 
@@ -3193,7 +3463,7 @@ mod tests {
         assert!(term.damage.full);
         term.reset_damage();
 
-        term.deccolm();
+        term.deccolm(true);
         assert!(term.damage.full);
         term.reset_damage();
 

@@ -7,6 +7,31 @@ wide-character placeholder. The vendored copy uses modern Rust module paths
 and includes the crate's unit tests. The upstream recording fixtures are
 available in the original package.
 
+The P0 patch also fixes overlarge DCH counts and origin-relative cursor
+reports, preserves DECSC origin/wrap/active-charset state per screen,
+implements legacy 47/1047 buffer switching separately from 1049,
+and preserves SGR slow/rapid blinking flags for the application renderer.
+Cell flags use u32 to keep the two blink attributes independent of geometry.
+DECLRMM/DECSLRM add horizontal margins, origin-aware positioning and bounded
+rectangular scrolling/editing in `src/term/margins.rs`. Narrow scrolls preserve
+side cells without adding history; split wide glyphs are cleared, and rectangular
+wraps do not join full rows for copy/reflow. Resize and resets restore page bounds.
+DECCOLM selects a fixed 80/132-column grid, clears/homes the active page and
+resets margins/DECLRMM without reflowing the cleared page into history. The
+application owns pane scrolling, measured pixels and worker resize delivery.
+DECSCNM stores a screen-mode flag with full damage on transitions. DECSTR
+resets the supported modes, active character sets, output attributes and
+margins while preserving buffers/history and unrelated negotiations. The
+application projects reverse-video colors without mutating the logical palette.
+DEC `ESC #3/#4/#5/#6` stores physical-row width/height in row snapshots, clips
+the right half when entering double width, clamps logical cell operations, and
+keeps sized rows out of text reflow. The UI scales and clips glyphs per row; the
+DEC double-height halves remain independently written physical rows.
+DECSCA adds a protected-character cell flag that survives SGR 0 and cursor
+save/restore, while DECSTR/RIS reset the output template. DECSED/DECSEL erase
+only unprotected glyphs through `src/term/selective_erase.rs`, including wide
+pairs, without altering ordinary ED/EL/ECH. Protected blanks survive reflow.
+
 <p align="center">
     <img width="200" alt="Alacritty Logo" src="https://raw.githubusercontent.com/alacritty/alacritty/master/extra/logo/compat/alacritty-term%2Bscanlines.png">
 </p>

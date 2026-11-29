@@ -10,12 +10,17 @@ use serde::{Deserialize, Serialize};
 use crate::grid::GridCell;
 use crate::index::Column;
 use crate::term::cell::ResetDiscriminant;
+use crate::vte::ansi::LineSize;
 
 /// A row in the grid.
 #[derive(Default, Clone, Debug)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct Row<T> {
     inner: Vec<T>,
+
+    /// DEC dimensions belong to the physical row, including history rows.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "LineSize::is_normal"))]
+    pub line_size: LineSize,
 
     /// Maximum number of occupied entries.
     ///
@@ -26,7 +31,7 @@ pub struct Row<T> {
 
 impl<T: PartialEq> PartialEq for Row<T> {
     fn eq(&self, other: &Self) -> bool {
-        self.inner == other.inner
+        self.inner == other.inner && self.line_size == other.line_size
     }
 }
 
@@ -52,7 +57,7 @@ impl<T: Default> Row<T> {
             inner.set_len(columns);
         }
 
-        Row { inner, occ: 0 }
+        Row { inner, occ: 0, line_size: LineSize::Normal }
     }
 
     /// Increase the number of columns in the row.
@@ -114,7 +119,7 @@ impl<T: Default> Row<T> {
 impl<T> Row<T> {
     #[inline]
     pub fn from_vec(vec: Vec<T>, occ: usize) -> Row<T> {
-        Row { inner: vec, occ }
+        Row { inner: vec, occ, line_size: LineSize::Normal }
     }
 
     #[inline]

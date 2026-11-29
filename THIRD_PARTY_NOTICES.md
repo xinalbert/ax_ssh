@@ -30,7 +30,11 @@ change Slint's UI language or application APIs.
 
 AxSSH distributes its patched alacritty_terminal 0.26.0 under the Apache
 License, Version 2.0. The source in `vendor/alacritty_terminal/` records the
-grid reflow change and retains the upstream license.
+grid reflow, DCH/CPR compatibility, legacy alternate-buffer switching,
+text-blink attributes, DECSCNM/DECSTR, DECLRMM/DECSLRM rectangular margins,
+DECCOLM fixed columns, DEC double-width/double-height physical rows, and
+DECSCA/DECSED/DECSEL protected-character selective erase. The
+upstream license is retained.
 
 ```text
                               Apache License
