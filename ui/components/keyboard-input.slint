@@ -32,3 +32,7 @@ export struct KeyboardLogEvent {
     route: string,
     action: string,
 }
+// A window-local callback for event metadata captured by Winit.
+export global TerminalKeyboard {
+    callback extended-key(string, bool) -> bool;
+}

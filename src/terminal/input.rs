@@ -2,6 +2,10 @@
 
 use crate::terminal_input::TERMINAL_PASTE_MAX_BYTES;
 
+mod extended;
+pub use self::extended::{TerminalKeyEvent, TerminalKeyPhase};
+pub(super) use self::extended::{encode_kitty, encode_kitty_commit, encode_modify_other_keys};
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TerminalKey {
     Text(String),

@@ -3,12 +3,15 @@
 mod clipboard;
 mod geometry;
 mod input;
+mod keyboard;
 mod local_shell;
 mod native;
 mod output;
 mod panes;
 mod targets;
 
+#[cfg(test)]
+pub(super) use self::keyboard::stage_test_a;
 pub(super) use self::local_shell::{resume_existing_local_shell, start_local_shell};
 pub(super) use self::native::install_native_window_input_hook;
 pub(super) use self::output::{
@@ -52,7 +55,7 @@ use ax_ssh::terminal::{
 use slint::winit_030::winit::event::ElementState;
 use slint::winit_030::{
     EventResult, WinitWindowAccessor,
-    winit::{event::WindowEvent, keyboard::ModifiersState},
+    winit::event::{Modifiers, WindowEvent},
 };
 
 pub(super) fn wire_terminal(

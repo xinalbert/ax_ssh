@@ -1,5 +1,6 @@
 //! Exports the `Term` type which is a high-level API for the Grid.
 
+use std::collections::VecDeque;
 use std::ops::{Index, IndexMut, Range};
 use std::sync::Arc;
 use std::{cmp, mem, ptr, slice, str};
@@ -22,7 +23,7 @@ use crate::term::color::Colors;
 use crate::vi_mode::{ViModeCursor, ViMotion};
 use crate::vte::ansi::{
     self, Attr, CharsetIndex, Color, CursorShape, CursorStyle, Handler, Hyperlink, KeyboardModes,
-    KeyboardModesApplyBehavior, LineSize, NamedColor, NamedMode, NamedPrivateMode, PrivateMode, Rgb,
+    KeyboardModesApplyBehavior, LineSize, ModifyOtherKeys, NamedColor, NamedMode, NamedPrivateMode, PrivateMode, Rgb,
     StandardCharset,
 };
 
@@ -347,10 +348,12 @@ pub struct Term<T> {
     title_stack: Vec<Option<String>>,
 
     /// The stack for the keyboard modes.
-    keyboard_mode_stack: Vec<KeyboardModes>,
+    keyboard_mode_stack: VecDeque<KeyboardModes>,
 
     /// Currently inactive keyboard mode stack.
-    inactive_keyboard_mode_stack: Vec<KeyboardModes>,
+    inactive_keyboard_mode_stack: VecDeque<KeyboardModes>,
+
+    modify_other_keys: ModifyOtherKeys,
 
     /// Information about damaged cells.
     damage: TermDamageState,
@@ -463,6 +466,7 @@ impl<T> Term<T> {
             tabs,
             inactive_keyboard_mode_stack: Default::default(),
             keyboard_mode_stack: Default::default(),
+            modify_other_keys: ModifyOtherKeys::Reset,
             active_charset: Default::default(),
             saved_cursor_modes: Default::default(),
             vt52_ansi_state: None,
@@ -549,8 +553,8 @@ impl<T> Term<T> {
         }
 
         if self.config.kitty_keyboard != old_config.kitty_keyboard {
-            self.keyboard_mode_stack = Vec::new();
-            self.inactive_keyboard_mode_stack = Vec::new();
+            self.keyboard_mode_stack.clear();
+            self.inactive_keyboard_mode_stack.clear();
             self.mode.remove(TermMode::KITTY_KEYBOARD_PROTOCOL);
         }
 
@@ -772,9 +776,7 @@ impl<T> Term<T> {
 
     fn swap_alt_buffers(&mut self) {
         mem::swap(&mut self.keyboard_mode_stack, &mut self.inactive_keyboard_mode_stack);
-        let keyboard_mode =
-            self.keyboard_mode_stack.last().copied().unwrap_or(KeyboardModes::NO_MODE).into();
-        self.set_keyboard_mode(keyboard_mode, KeyboardModesApplyBehavior::Replace);
+        self.apply_active_keyboard_mode();
 
         mem::swap(&mut self.grid, &mut self.inactive_grid);
         self.mode ^= TermMode::ALT_SCREEN;
@@ -1163,17 +1165,18 @@ impl<T> Term<T> {
         self.damage.damage_point(point);
     }
 
-    #[inline]
-    fn set_keyboard_mode(&mut self, mode: TermMode, apply: KeyboardModesApplyBehavior) {
-        let active_mode = self.mode & TermMode::KITTY_KEYBOARD_PROTOCOL;
-        self.mode &= !TermMode::KITTY_KEYBOARD_PROTOCOL;
-        let new_mode = match apply {
-            KeyboardModesApplyBehavior::Replace => mode,
-            KeyboardModesApplyBehavior::Union => active_mode.union(mode),
-            KeyboardModesApplyBehavior::Difference => active_mode.difference(mode),
-        };
-        trace!("Setting keyboard mode to {new_mode:?}");
-        self.mode |= new_mode;
+    fn active_keyboard_mode(&self) -> KeyboardModes {
+        self.keyboard_mode_stack.back().copied().unwrap_or(KeyboardModes::NO_MODE)
+    }
+
+    fn apply_active_keyboard_mode(&mut self) {
+        self.mode.remove(TermMode::KITTY_KEYBOARD_PROTOCOL);
+        self.mode.insert(self.active_keyboard_mode().into());
+    }
+
+    /// Currently active xterm modifyOtherKeys resource.
+    pub fn modify_other_keys(&self) -> ModifyOtherKeys {
+        self.modify_other_keys
     }
 }
 
@@ -1489,8 +1492,7 @@ impl<T: EventListener> Handler for Term<T> {
         }
 
         trace!("Reporting active keyboard mode");
-        let current_mode =
-            self.keyboard_mode_stack.last().unwrap_or(&KeyboardModes::NO_MODE).bits();
+        let current_mode = self.active_keyboard_mode().bits();
         let text = format!("\x1b[?{current_mode}u");
         self.event_proxy.send_event(Event::PtyWrite(text));
     }
@@ -1503,16 +1505,11 @@ impl<T: EventListener> Handler for Term<T> {
 
         trace!("Pushing `{mode:?}` keyboard mode into the stack");
 
-        if self.keyboard_mode_stack.len() >= KEYBOARD_MODE_STACK_MAX_DEPTH {
-            let removed = self.title_stack.remove(0);
-            trace!(
-                "Removing '{removed:?}' from bottom of keyboard mode stack that exceeds its \
-                 maximum depth"
-            );
+        if self.keyboard_mode_stack.len() == KEYBOARD_MODE_STACK_MAX_DEPTH {
+            self.keyboard_mode_stack.pop_front();
         }
-
-        self.keyboard_mode_stack.push(mode);
-        self.set_keyboard_mode(mode.into(), KeyboardModesApplyBehavior::Replace);
+        self.keyboard_mode_stack.push_back(mode);
+        self.apply_active_keyboard_mode();
     }
 
     #[inline]
@@ -1521,13 +1518,9 @@ impl<T: EventListener> Handler for Term<T> {
             return;
         }
 
-        trace!("Attempting to pop {to_pop} keyboard modes from the stack");
-        let new_len = self.keyboard_mode_stack.len().saturating_sub(to_pop as usize);
+        let new_len = self.keyboard_mode_stack.len().saturating_sub(usize::from(to_pop));
         self.keyboard_mode_stack.truncate(new_len);
-
-        // Reload active mode.
-        let mode = self.keyboard_mode_stack.last().copied().unwrap_or(KeyboardModes::NO_MODE);
-        self.set_keyboard_mode(mode.into(), KeyboardModesApplyBehavior::Replace);
+        self.apply_active_keyboard_mode();
     }
 
     #[inline]
@@ -1536,7 +1529,30 @@ impl<T: EventListener> Handler for Term<T> {
             return;
         }
 
-        self.set_keyboard_mode(mode.into(), apply);
+        let active = self.active_keyboard_mode();
+        let mode = match apply {
+            KeyboardModesApplyBehavior::Replace => mode,
+            KeyboardModesApplyBehavior::Union => active.union(mode),
+            KeyboardModesApplyBehavior::Difference => active.difference(mode),
+        };
+        match self.keyboard_mode_stack.back_mut() {
+            Some(active) => *active = mode,
+            None => self.keyboard_mode_stack.push_back(mode),
+        }
+        self.apply_active_keyboard_mode();
+    }
+
+    fn set_modify_other_keys(&mut self, mode: ModifyOtherKeys) {
+        self.modify_other_keys = mode;
+    }
+
+    fn report_modify_other_keys(&mut self) {
+        let value = match self.modify_other_keys {
+            ModifyOtherKeys::Reset => 0,
+            ModifyOtherKeys::EnableExceptWellDefined => 1,
+            ModifyOtherKeys::EnableAll => 2,
+        };
+        self.event_proxy.send_event(Event::PtyWrite(format!("\x1b[>4;{value}m")));
     }
 
     #[inline]
@@ -2120,6 +2136,7 @@ impl<T: EventListener> Handler for Term<T> {
         self.vi_mode_cursor = Default::default();
         self.keyboard_mode_stack = Default::default();
         self.inactive_keyboard_mode_stack = Default::default();
+        self.modify_other_keys = ModifyOtherKeys::Reset;
 
         // Preserve vi mode across resets.
         self.mode &= TermMode::VI;

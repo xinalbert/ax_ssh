@@ -7,6 +7,7 @@ use super::*;
 mod protocol_base;
 mod protocol_columns;
 mod protocol_core;
+mod protocol_keyboard;
 mod protocol_line_size;
 mod protocol_margins;
 mod protocol_private_modes;

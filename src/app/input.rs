@@ -3,7 +3,6 @@ use std::cell::Cell;
 use ax_ssh::terminal::{TerminalKey, TerminalModifiers};
 use slint::platform::Key;
 use slint::winit_030::winit::keyboard::{KeyCode, KeyLocation};
-#[cfg(target_os = "macos")]
 use slint::winit_030::winit::{
     event::KeyEvent as WinitKeyEvent,
     keyboard::{Key as WinitKey, NamedKey, PhysicalKey},
@@ -327,8 +326,7 @@ fn application_key_from_slint(text: &str) -> ApplicationKeyboardKey {
         .unwrap_or_else(|| ApplicationKeyboardKey::Text(text.to_owned()))
 }
 
-#[cfg(target_os = "macos")]
-fn application_key_from_native_key(key: &WinitKey) -> Option<ApplicationKeyboardKey> {
+pub(super) fn application_key_from_native_key(key: &WinitKey) -> Option<ApplicationKeyboardKey> {
     let named = match key {
         WinitKey::Character(text) => return Some(ApplicationKeyboardKey::Text(text.to_string())),
         WinitKey::Named(key) => key,
@@ -373,13 +371,24 @@ fn application_key_from_native_key(key: &WinitKey) -> Option<ApplicationKeyboard
         NamedKey::F22 => ApplicationKeyboardNamedKey::Function(22),
         NamedKey::F23 => ApplicationKeyboardNamedKey::Function(23),
         NamedKey::F24 => ApplicationKeyboardNamedKey::Function(24),
+        NamedKey::F25 => ApplicationKeyboardNamedKey::Function(25),
+        NamedKey::F26 => ApplicationKeyboardNamedKey::Function(26),
+        NamedKey::F27 => ApplicationKeyboardNamedKey::Function(27),
+        NamedKey::F28 => ApplicationKeyboardNamedKey::Function(28),
+        NamedKey::F29 => ApplicationKeyboardNamedKey::Function(29),
+        NamedKey::F30 => ApplicationKeyboardNamedKey::Function(30),
+        NamedKey::F31 => ApplicationKeyboardNamedKey::Function(31),
+        NamedKey::F32 => ApplicationKeyboardNamedKey::Function(32),
+        NamedKey::F33 => ApplicationKeyboardNamedKey::Function(33),
+        NamedKey::F34 => ApplicationKeyboardNamedKey::Function(34),
+        NamedKey::F35 => ApplicationKeyboardNamedKey::Function(35),
         NamedKey::Space => ApplicationKeyboardNamedKey::Space,
         NamedKey::Shift => ApplicationKeyboardNamedKey::Shift,
         NamedKey::Control => ApplicationKeyboardNamedKey::Control,
         NamedKey::Alt => ApplicationKeyboardNamedKey::Alt,
         NamedKey::AltGraph => ApplicationKeyboardNamedKey::AltGraph,
         NamedKey::CapsLock => ApplicationKeyboardNamedKey::CapsLock,
-        NamedKey::Meta => ApplicationKeyboardNamedKey::Meta,
+        NamedKey::Meta | NamedKey::Super => ApplicationKeyboardNamedKey::Meta,
         _ => return None,
     };
     Some(ApplicationKeyboardKey::Named(key))
@@ -482,7 +491,6 @@ pub(super) fn normalized_keyboard_input_from_ui(
     }
 }
 
-#[cfg(target_os = "macos")]
 pub(super) fn normalized_keyboard_input_from_winit(
     event: &WinitKeyEvent,
     modifiers: TerminalModifiers,

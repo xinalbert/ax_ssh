@@ -213,7 +213,28 @@ impl TerminalModel {
         self.term.mode().contains(TermMode::APP_CURSOR)
     }
 
-    /// Encodes a key using the modes negotiated with this terminal application.
+    /// Encodes a physical event only when a negotiated protocol handles it.
+    pub fn encode_extended_key(&self, event: &TerminalKeyEvent<'_>) -> Option<Vec<u8>> {
+        if self.processor.vt52_mode() {
+            return None;
+        }
+        let mode = *self.term.mode() & TermMode::KITTY_KEYBOARD_PROTOCOL;
+        if mode.is_empty() {
+            input::encode_modify_other_keys(event, self.term.modify_other_keys())
+        } else {
+            input::encode_kitty(event, mode)
+        }
+    }
+
+    /// Encodes text committed by an input method without a physical key.
+    pub fn encode_text_commit(&self, text: &str) -> Option<Vec<u8>> {
+        if self.processor.vt52_mode() {
+            return None;
+        }
+        input::encode_kitty_commit(text, *self.term.mode())
+    }
+
+    /// Encodes a key using legacy terminal cursor and newline modes.
     pub fn encode_input_key(
         &self,
         key: &TerminalKey,
@@ -673,6 +694,7 @@ impl Dimensions for TerminalDimensions {
 fn terminal_config(scrollback_lines: usize, osc52_clipboard_enabled: bool) -> TermConfig {
     TermConfig {
         scrolling_history: scrollback_lines,
+        kitty_keyboard: true,
         osc52: if osc52_clipboard_enabled {
             Osc52::CopyPaste
         } else {

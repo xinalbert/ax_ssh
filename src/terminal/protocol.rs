@@ -5,7 +5,7 @@ use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::term::{Term, TermMode};
 use alacritty_terminal::vte::ansi::{
     Attr, CharsetIndex, ClearMode, CursorShape, CursorStyle, Handler, Hyperlink, KeyboardModes,
-    KeyboardModesApplyBehavior, LineClearMode, LineSize, Mode, NamedPrivateMode,
+    KeyboardModesApplyBehavior, LineClearMode, LineSize, Mode, ModifyOtherKeys, NamedPrivateMode,
     PrivateMode, Rectangle, Rgb, StandardCharset, TabulationClearMode,
 };
 
@@ -212,6 +212,8 @@ impl Handler for ProtocolHandler<'_> {
         fn pop_title();
         fn text_area_size_chars();
         fn report_keyboard_mode();
+        fn set_modify_other_keys(mode: ModifyOtherKeys);
+        fn report_modify_other_keys();
         fn push_keyboard_mode(mode: KeyboardModes);
         fn pop_keyboard_modes(count: u16);
         fn set_keyboard_mode(mode: KeyboardModes, behavior: KeyboardModesApplyBehavior);

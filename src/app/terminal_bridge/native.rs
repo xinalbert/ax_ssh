@@ -1,5 +1,6 @@
 //! Terminal native application boundary.
 
+use super::keyboard::{clear_native_key, record_native_key};
 use super::*;
 
 /// A `DroppedFile` has no location. macOS, Windows, and X11 query their native
@@ -125,7 +126,7 @@ pub(in crate::app) fn install_native_window_input_hook(
     window_id: Uuid,
     #[cfg(target_os = "macos")] on_native_ready: Box<dyn FnOnce()>,
 ) {
-    let modifiers = Rc::new(Cell::new(ModifiersState::default()));
+    let modifiers = Rc::new(Cell::new(Modifiers::default()));
     let modifiers_for_event = modifiers.clone();
     #[cfg(target_os = "macos")]
     let ui_for_native = ui.as_weak();
@@ -153,9 +154,29 @@ pub(in crate::app) fn install_native_window_input_hook(
         ) {
             _window.with_winit_window(|window| window_router.capture_placement(window_id, window));
         }
+        clear_native_key();
+        if let WindowEvent::KeyboardInput {
+            event,
+            is_synthetic: false,
+            ..
+        } = event
+        {
+            let modifiers = modifiers_for_event.get();
+            record_native_key(window_id, event, modifiers, None);
+            if super::keyboard::only_native_delivery(event)
+                && let (Some(ui), Some(tab_id)) =
+                    (ui_for_drop.upgrade(), window_router.active_tab(window_id))
+                && ui.global::<TerminalKeyboard>().invoke_extended_key(
+                    tab_id.to_string().into(),
+                    event.state == slint::winit_030::winit::event::ElementState::Released,
+                )
+            {
+                return EventResult::PreventDefault;
+            }
+        }
         match event {
             WindowEvent::MouseWheel { delta, phase, .. } => {
-                let modifiers = modifiers_for_event.get();
+                let modifiers = modifiers_for_event.get().state();
                 tracing::debug!(
                     target: "ax_ssh::terminal_scroll",
                     stage = "native-wheel",
@@ -271,7 +292,7 @@ pub(in crate::app) fn install_native_window_input_hook(
                     .record_cursor_position(position.x, position.y);
             }
             WindowEvent::ModifiersChanged(next) => {
-                modifiers_for_event.set(next.state());
+                modifiers_for_event.set(*next);
                 let state = next.state();
                 update_native_event_modifiers(
                     state.alt_key(),
@@ -283,7 +304,7 @@ pub(in crate::app) fn install_native_window_input_hook(
             WindowEvent::Focused(false) => {
                 #[cfg(target_os = "macos")]
                 super::super::macos_file_drag::clear_file_drag_mouse_down(window_id);
-                modifiers_for_event.set(ModifiersState::default());
+                modifiers_for_event.set(Modifiers::default());
                 clear_native_event_modifiers();
                 native_file_drop_pointer_for_event.borrow_mut().clear();
             }
@@ -301,7 +322,7 @@ pub(in crate::app) fn install_native_window_input_hook(
                 is_synthetic,
                 ..
             } => {
-                let modifiers = modifiers_for_event.get();
+                let modifiers = modifiers_for_event.get().state();
                 let mut physical_modifiers = TerminalModifiers {
                     alt: modifiers.alt_key(),
                     control: modifiers.control_key(),
@@ -362,6 +383,18 @@ pub(in crate::app) fn install_native_window_input_hook(
                 let Some(tab_id) = window_router.active_tab(window_id) else {
                     return EventResult::Propagate;
                 };
+                record_native_key(
+                    window_id,
+                    event,
+                    modifiers_for_event.get(),
+                    Some(physical_modifiers),
+                );
+                if ui
+                    .global::<TerminalKeyboard>()
+                    .invoke_extended_key(tab_id.to_string().into(), false)
+                {
+                    return EventResult::PreventDefault;
+                }
                 let input = TerminalInputContext {
                     ui: &ui_for_native,
                     state: &state,

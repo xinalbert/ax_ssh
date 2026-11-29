@@ -1,6 +1,8 @@
 //! Bounded terminal grid with primary-screen reflow on resize.
 
-pub use self::input::{TerminalKey, TerminalModifiers, encode_key};
+pub use self::input::{
+    TerminalKey, TerminalKeyEvent, TerminalKeyPhase, TerminalModifiers, encode_key,
+};
 
 mod input;
 mod model;

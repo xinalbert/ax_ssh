@@ -16,7 +16,7 @@ import {
 import {
     KeyboardEvent,
     TerminalDirectKeyboardEvent,
-    TerminalKeyboardEvent,
+    TerminalKeyboard,
 } from "components/keyboard-input.slint";
 
 // Rust owns the rendered terminal snapshot and connection lifecycle. The pane
@@ -1134,6 +1134,10 @@ export component TerminalPane inherits Rectangle {
             let proxy-edit-history = event.modifiers.control
                 && (event.text == "z" || event.text == "Z"
                     || event.text == "y" || event.text == "Y");
+            if self.preedit-text == "" && TerminalKeyboard.extended-key(root.terminal-id, false) {
+                root.clear-selection();
+                return EventResult.accept;
+            }
             let direct-terminal-key = root.terminal-key-direct({
                 event: {
                     text: event.text,
@@ -1180,6 +1184,7 @@ export component TerminalPane inherits Rectangle {
             if !event.modifiers.control {
                 root.clear-terminal-target-highlight();
             }
+            TerminalKeyboard.extended-key(root.terminal-id, true);
             return EventResult.reject;
         }
         edited => {

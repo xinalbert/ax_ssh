@@ -471,10 +471,10 @@ fn terminal_callbacks_connect_to_a_real_worker_and_forward_keys_paste_focus_and_
                     .expect("actual RFC 854 startup negotiation");
                 assert_eq!(negotiation, [255, 251, 3, 255, 253, 3, 255, 251, 31]);
                 stream
-                    .write_all(b"\x1b[?2004h\x1b[?1004hhello worker\r\n")
+                    .write_all(b"\x1b[?2004h\x1b[?1004h\x1b[=31uhello worker\r\n")
                     .await
                     .expect("remote terminal modes and output");
-                let expected = b"\x1b[IK\x1b[200~x\ry\x1b[201~\x03\x1b[O";
+                let expected = b"\x1b[IK\x1b[200~x\ry\x1b[201~\x03\x1b[97;1;97u\x1b[97;1:2;97u\x1b[97;1:3u\x1b[0;1;20320u\x1b[O";
                 let mut actual = Vec::new();
                 while actual.len() < expected.len() {
                     let mut chunk = [0; 64];
@@ -561,7 +561,35 @@ fn terminal_callbacks_connect_to_a_real_worker_and_forward_keys_paste_focus_and_
                 },
             });
             input::clear_native_event_modifiers();
+            use ax_ssh::terminal::TerminalKeyPhase::{Press, Release, Repeat};
+            let send_key = |phase| {
+                terminal_bridge::stage_test_a(MAIN_WINDOW_ID, phase);
+                harness
+                    .ui
+                    .global::<TerminalKeyboard>()
+                    .invoke_extended_key(id.clone(), phase == Release)
+            };
+            assert!(
+                !send_key(Release),
+                "release without a terminal press must be ignored"
+            );
+            for phase in [Press, Repeat, Release] {
+                assert!(send_key(phase));
+            }
+            assert!(harness.ui.invoke_terminal_key(TerminalKeyboardEvent {
+                terminal_id: id.clone(),
+                event: KeyboardEvent {
+                    text: "你".into(),
+                    logical_key: "你".into(),
+                    is_synthetic: true,
+                    ..Default::default()
+                },
+            }));
             harness.ui.invoke_terminal_focus_state(id.clone(), false);
+            assert!(
+                !send_key(Press),
+                "only the focused terminal may handle a native key"
+            );
             harness
                 .ui
                 .invoke_resize_terminal(id.clone(), 104, 30, 8.0, 16.0);

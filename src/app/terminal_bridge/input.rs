@@ -1,5 +1,6 @@
 //! Terminal input application boundary.
 
+use super::keyboard::{NativeTerminalKey, take_native_key};
 use super::*;
 
 const MAX_MOUSE_WHEEL_REPORTS: i32 = 256;
@@ -67,16 +68,27 @@ pub(super) struct TerminalInputContext<'a> {
     pub(super) window_id: Uuid,
 }
 
+enum TerminalKeyInput<'a> {
+    Standard(&'a crate::app::input::NormalizedKeyboardInput),
+    Native(&'a NativeTerminalKey),
+}
+
 impl TerminalInputContext<'_> {
     pub(super) fn dispatch(
         &self,
         tab_id: Uuid,
         input: crate::app::input::NormalizedKeyboardInput,
     ) -> bool {
+        self.dispatch_key(tab_id, TerminalKeyInput::Standard(&input))
+    }
+
+    fn dispatch_key(&self, tab_id: Uuid, input: TerminalKeyInput<'_>) -> bool {
         let input_started_at = std::time::Instant::now();
         let mut state_lock_elapsed = None;
         let mut worker_request_elapsed = None;
-        log_terminal_input(&input);
+        if let TerminalKeyInput::Standard(input) = input {
+            log_terminal_input(input);
+        }
         let state_lock_started_at = std::time::Instant::now();
         let result = self
             .state
@@ -96,16 +108,6 @@ impl TerminalInputContext<'_> {
                 {
                     return Ok((true, false));
                 }
-                let modifiers = if cfg!(target_os = "macos")
-                    && !app.sessions.settings.terminal.option_as_meta
-                {
-                    TerminalModifiers {
-                        alt: false,
-                        ..input.modifiers
-                    }
-                } else {
-                    input.modifiers
-                };
                 let terminal = app.terminal(tab_id).context("terminal tab not found")?;
                 if !terminal.connected {
                     return Ok((false, false));
@@ -114,19 +116,44 @@ impl TerminalInputContext<'_> {
                     .terminal
                     .as_ref()
                     .context("active tab has no terminal model")?;
-                let data = if input.is_paste {
-                    model
-                        .encode_paste(&input.text)
-                        .context("terminal paste exceeds the bounded input limit")?
-                } else {
-                    let Some(key) = crate::app::input::terminal_key_from_normalized_input(&input)
-                    else {
-                        return Ok((false, false));
-                    };
-                    let Some(data) = model.encode_input_key(&key, modifiers) else {
-                        return Ok((false, false));
-                    };
-                    data
+                let option_as_meta = app.sessions.settings.terminal.option_as_meta;
+                let (data, paste, release) = match input {
+                    TerminalKeyInput::Native(native) => {
+                        let event = native.terminal_event(option_as_meta);
+                        let Some(data) = model.encode_extended_key(&event) else {
+                            return Ok((false, false));
+                        };
+                        (
+                            data,
+                            false,
+                            event.phase == ax_ssh::terminal::TerminalKeyPhase::Release,
+                        )
+                    }
+                    TerminalKeyInput::Standard(input) if input.is_paste => {
+                        let data = model
+                            .encode_paste(&input.text)
+                            .context("terminal paste exceeds the bounded input limit")?;
+                        (data, true, false)
+                    }
+                    TerminalKeyInput::Standard(input) => {
+                        let Some(key) =
+                            crate::app::input::terminal_key_from_normalized_input(input)
+                        else {
+                            return Ok((false, false));
+                        };
+                        let mut modifiers = input.modifiers;
+                        if cfg!(target_os = "macos") && !option_as_meta {
+                            modifiers.alt = false;
+                        }
+                        let commit = (!input.uses_native_modifiers && input.is_synthetic)
+                            .then(|| model.encode_text_commit(&input.text))
+                            .flatten();
+                        let Some(data) = commit.or_else(|| model.encode_input_key(&key, modifiers))
+                        else {
+                            return Ok((false, false));
+                        };
+                        (data, false, false)
+                    }
                 };
                 {
                     let terminal = app.terminal(tab_id).context("terminal tab not found")?;
@@ -135,7 +162,7 @@ impl TerminalInputContext<'_> {
                         .worker
                         .as_ref()
                         .context("active terminal has no worker")?;
-                    let request_result = if input.is_paste {
+                    let request_result = if paste {
                         worker.request_send_paste(data)
                     } else {
                         worker.request_send_kind(
@@ -146,7 +173,7 @@ impl TerminalInputContext<'_> {
                     worker_request_elapsed = Some(worker_request_started_at.elapsed());
                     request_result?;
                 }
-                let viewport_changed = app.scroll_terminal_to_bottom(tab_id);
+                let viewport_changed = !release && app.scroll_terminal_to_bottom(tab_id);
                 Ok((true, viewport_changed))
             });
         match result {
@@ -242,6 +269,10 @@ pub(super) fn wire_input(
         dispatch_active_snapshot(&ui_for_theme, &state_for_theme);
     });
 
+    let focused_terminal = Rc::new(Cell::new(None));
+    let focused_for_key = focused_terminal.clone();
+    let pressed_keys = Rc::new(RefCell::new(HashMap::new()));
+    let pressed_for_key = pressed_keys.clone();
     let ui_for_key = ui.as_weak();
     let state_for_key = state.clone();
     let router_for_key = window_router.clone();
@@ -258,6 +289,42 @@ pub(super) fn wire_input(
         }
         .dispatch(tab_id, input_event)
     });
+
+    let ui_for_extended = ui.as_weak();
+    let state_for_extended = state.clone();
+    let router_for_extended = window_router.clone();
+    ui.global::<TerminalKeyboard>()
+        .on_extended_key(move |id, released| {
+            let Some(tab_id) = parse_uuid(id.as_str(), "terminal", &ui_for_extended) else {
+                return false;
+            };
+            let context = TerminalInputContext {
+                ui: &ui_for_extended,
+                state: &state_for_extended,
+                window_router: &router_for_extended,
+                window_id,
+            };
+            if focused_for_key.get() != Some(tab_id) {
+                return false;
+            }
+            let Some(native) = take_native_key(window_id, released) else {
+                return false;
+            };
+            if released && pressed_for_key.borrow_mut().remove(&native.physical) != Some(tab_id) {
+                return false;
+            }
+            let handled = context.dispatch_key(tab_id, TerminalKeyInput::Native(&native));
+            if handled
+                && !released
+                && matches!(
+                    native.physical,
+                    slint::winit_030::winit::keyboard::PhysicalKey::Code(_)
+                )
+            {
+                pressed_for_key.borrow_mut().insert(native.physical, tab_id);
+            }
+            handled
+        });
 
     let ui_for_resize = ui.as_weak();
     let state_for_resize = state.clone();
@@ -515,8 +582,7 @@ pub(super) fn wire_input(
         }
     });
 
-    let focused_terminal = Rc::new(RefCell::new(None));
-    let focused_terminal_for_callback = focused_terminal.clone();
+    let focused_terminal_for_callback = focused_terminal;
     let ui_for_focus_report = ui.as_weak();
     let state_for_focus_report = state.clone();
     let router_for_focus_report = window_router.clone();
@@ -533,10 +599,11 @@ pub(super) fn wire_input(
             let Some(tab_id) = requested_tab_id else {
                 return;
             };
-            let previous_tab_id = *focused_terminal_for_callback.borrow();
+            let previous_tab_id = focused_terminal_for_callback.get();
             if previous_tab_id == Some(tab_id) {
                 return;
             }
+            pressed_keys.borrow_mut().clear();
             if let Some(previous_tab_id) = focused_terminal_for_callback.replace(None)
                 && let Err(error) = report_terminal_focus_state(
                     &state_for_focus_report,
@@ -563,11 +630,12 @@ pub(super) fn wire_input(
                 }
             };
         } else {
-            let previous_tab_id = *focused_terminal_for_callback.borrow();
+            let previous_tab_id = focused_terminal_for_callback.get();
             if let Some(previous_tab_id) = previous_tab_id
                 && (requested_tab_id.is_none() || requested_tab_id == Some(previous_tab_id))
             {
-                focused_terminal_for_callback.replace(None);
+                focused_terminal_for_callback.set(None);
+                pressed_keys.borrow_mut().clear();
                 if let Err(error) = report_terminal_focus_state(
                     &state_for_focus_report,
                     &router_for_focus_report,
