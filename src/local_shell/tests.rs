@@ -360,6 +360,44 @@ async fn local_pty_accepts_input_and_streams_output() {
 
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn local_shell_raw_probe_preserves_bytes_and_restores_termios() {
+    use crate::terminal_input::raw_probe::{BYTES, COMMAND, RawProbe};
+
+    for stop_while_raw in [false, true, false] {
+        let (worker, mut events) = LocalShellHandle::spawn("/bin/sh".into(), 80, 24);
+        let mut probe = RawProbe::default();
+        let result = timeout(Duration::from_secs(5), async {
+            while let Some(event) = events.recv().await {
+                match event {
+                    LocalShellEvent::Started { .. } => worker.request_send(COMMAND.to_vec())?,
+                    LocalShellEvent::Output(output) => {
+                        if probe.append(&output.data) {
+                            if stop_while_raw {
+                                return Ok(());
+                            }
+                            worker.request_send(BYTES.to_vec())?;
+                        }
+                    }
+                    LocalShellEvent::Exited { .. } => return Ok(()),
+                    LocalShellEvent::Failed(message) => anyhow::bail!(message),
+                    LocalShellEvent::Resized { .. } => {}
+                }
+            }
+            anyhow::bail!("local PTY closed before reporting exit")
+        })
+        .await;
+        worker.shutdown().await.expect("test PTY should join");
+        result
+            .expect("raw PTY probe timed out")
+            .expect("raw PTY probe failed");
+        if !stop_while_raw {
+            probe.verify();
+        }
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn local_pty_receives_ordered_terminal_color_replies() {
     use crate::terminal::TerminalModel;
 
@@ -439,4 +477,66 @@ async fn dropping_handle_terminates_the_owned_shell() {
     })
     .await
     .expect("dropping the owner must terminate the local PTY worker");
+}
+
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn conpty_starts_resizes_accepts_input_and_reopens() {
+    for normal_exit in [true, false] {
+        let (worker, mut events) = LocalShellHandle::spawn("cmd.exe".into(), 80, 24);
+        let result = timeout(Duration::from_secs(15), async {
+            let mut output = Vec::new();
+            let mut received_command_output = false;
+            while let Some(event) = events.recv().await {
+                match event {
+                    LocalShellEvent::Started { .. } => worker.request_resize(104, 32)?,
+                    LocalShellEvent::Resized {
+                        columns: 104,
+                        rows: 32,
+                    } => {
+                        worker.request_send(
+                            b"echo AXSSH_CONPTY_%PROCESSOR_ARCHITECTURE%\r".to_vec(),
+                        )?;
+                    }
+                    LocalShellEvent::Output(data) => {
+                        anyhow::ensure!(output.len() + data.data.len() < 16 * 1024);
+                        output.extend(data.data);
+                        if !received_command_output
+                            && [
+                                b"AXSSH_CONPTY_AMD64".as_slice(),
+                                b"AXSSH_CONPTY_ARM64".as_slice(),
+                            ]
+                            .iter()
+                            .any(|marker| {
+                                output.windows(marker.len()).any(|window| window == *marker)
+                            })
+                        {
+                            received_command_output = true;
+                            if !normal_exit {
+                                return Ok(());
+                            }
+                            worker.request_send(b"exit\r".to_vec())?;
+                        }
+                    }
+                    LocalShellEvent::Exited { .. } if normal_exit && received_command_output => {
+                        return Ok(());
+                    }
+                    LocalShellEvent::Exited { status } => {
+                        anyhow::bail!("ConPTY exited prematurely: {status}")
+                    }
+                    LocalShellEvent::Failed(message) => anyhow::bail!("{message}"),
+                    LocalShellEvent::Resized { .. } => {}
+                }
+            }
+            anyhow::bail!("ConPTY closed before producing the expected output")
+        })
+        .await;
+        worker
+            .shutdown()
+            .await
+            .expect("ConPTY worker and child should join");
+        result
+            .expect("ConPTY probe timed out")
+            .expect("ConPTY probe failed");
+    }
 }

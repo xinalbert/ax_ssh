@@ -15,6 +15,9 @@ use crate::config::{X11ForwardingMode, X11ServerProvider, X11Settings};
 
 use super::worker::{MAX_ERROR_CHARS, bounded_error_message};
 
+#[cfg(unix)]
+mod raw_pty;
+
 const TEST_USER: &str = "ax-test-user";
 const TEST_PASSWORD: &str = "ax-test-password";
 

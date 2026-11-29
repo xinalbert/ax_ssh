@@ -1,3 +1,6 @@
+#[cfg(all(test, unix))]
+pub(crate) mod raw_probe;
+
 use std::sync::mpsc::{SyncSender, TrySendError};
 
 use anyhow::Result;
