@@ -428,14 +428,17 @@ EOF/Close 的 SSH transport 断开，以及非主动 Telnet/Serial 断开，都�
 窗口客户区不再额外绘制应用框线；单个 Terminal pane（包括分屏 pane）也不绘制自己的框线。
 
 终端支持有界回滚、ANSI 颜色、文本选择、原生输入法、F1-F24 和常见 xterm 风格
-控制/导航序列。字符输入保留原生事件产生的布局解析文本，不按硬编码的 US 键盘重新猜测
-Shift 标点。物理数字小键盘不再单独拦截为终端 application-keypad 模式；它的文本或逻辑键与其他键盘输入一样走标准路径，
-物理身份只作为事件元数据保留。NumLock、IME、AltGr 和带修饰的小键盘输入继续使用平台标准行为。没有标准定义的带修饰 Escape、Tab 或 Return 组合不会
-发出私有 Kitty/CSI-u 或 `modifyOtherKeys` 序列。标准终端事件也会保留：OSC 0/2 可更新运行时 Terminal Tab 标题，CSI 22/23
+控制/导航序列。终端启动时使用传统按键序列。前台程序可协商 Kitty/CSI-u，取得无歧义键码、重复和释放事件、
+备用键值、小键盘和修饰键事件及关联文本。输入法提交的文字只发送一次。程序也可以启用 xterm `modifyOtherKeys` 模式 1 或 2，
+Kitty 标志生效时优先采用 Kitty。终端输入沿用应用快捷键和 Option-as-Meta 设置。标准终端事件也会保留：OSC 0/2 可更新运行时 Terminal Tab 标题，CSI 22/23
 恢复标题栈，BEL 产生短暂视觉提示。动态标题只存在运行时，不写入 profile 或 workspace。OSC 颜色查询按查询时的
 调色板应答，同批包含多次颜色设置也按输入顺序处理。OSC 8 超链接的 URI 上限为 2 KiB，用户显式操作才能打开
 HTTP(S) 目标。SGR 21 绘制双下划线并保留粗体。应用启用 LNM（`CSI 20 h`）后，Return 发送 CRLF，
 LF、VT、FF 移到下一行行首。DEC 私有模式 1048 在当前屏保存和恢复光标。
+程序可用 `CSI ? Pm s` 保存支持的 DEC 私有模式，再用 `CSI ? Pm r` 恢复。每个列出的模式或模式组保留最近一次保存值。
+例如，`CSI ? 1 ; 2004 s` 保存应用光标键和括号粘贴模式。软重置保留这些模式值，完整重置清空。
+旧终端程序可用 `CSI ? 2 l` 进入 VT52 兼容模式，用 `ESC <` 返回 ANSI。该模式处理远端的 7 位输出、
+VT52 光标与擦除指令，并为方向键和 F1–F4 发送 VT52 序列。`ESC c` 完整重置并返回 ANSI。
 SGR 5/6 让文字及装饰线慢闪/快闪，SGR 25 或 0 恢复稳定显示，背景和复制文本保持不变。
 选择文本、移走输入焦点或断开连接时，闪烁文字保持可见。47/1047 切屏保留当前光标位置，
 47 保留备用屏内容，使用 1047 退出时清理备用屏。
@@ -453,6 +456,8 @@ OSC 设置/查询调色板保持不变。`CSI ! p` 软重置已支持的输入/�
 程序可用 `CSI 1 " q` 将后续文字设为保护，`CSI 0 " q` / `CSI 2 " q` 恢复可擦。
 `CSI ? Ps J` 与 `CSI ? Ps K` 只擦可擦文字：Ps 0 从光标到末尾，1 从开头到光标，2 为整页/整行。
 普通 ED/EL/ECH 仍可擦除保护文字。SGR 重置不改变保护；光标保存/恢复包含写入保护属性，软/完整重置恢复可擦输出。
+程序还可在活动屏用 DECCRA 复制矩形、DECFRA 填充矩形或 DECERA 擦除矩形。DECSERA 只擦除矩形内的可擦文字，
+并保留原有文字属性。复制的页号 0 或 1 指活动页。
 终端根据实测文本区和单格尺寸应答 `CSI 14 t` 和 `CSI 16 t`，按当前行列数应答 `CSI 18 t`。远端 OSC 52
 剪贴板访问默认关闭；要允许远端程序访问本机默认剪贴板，请在 **Settings > Terminal > Allow remote OSC 52 clipboard access**
 中开启。远端写入默认剪贴板使用单个 `c` 或空目标，解码文本上限为 64 KiB。远端读取会在对应 Tab 显示 Allow/Deny 提示，只有 Allow 才读取默认剪贴板，Deny、20 秒超时、断开、重试或关闭 Tab 都会取消请求。selection clipboard 访问和图形协议仍关闭。普通终端纵向放大时，可用的真实 scrollback 会显示在当前视图上方；没有历史时，
@@ -476,7 +481,7 @@ SGR、UTF-8 或传统格式发送。默认使用 **标准 xterm 鼠标路由**�
 连续软换行会合并，末尾终端标点不会纳入选区。其它位置则按终端核心的标点、空白、宽字符和匹配括号边界选中一个语义词；范围只留在 pane，不会发送给远端程序。Shift 绕过该行为，Cmd/Ctrl 目标激活
 和远端 mouse reporting 保持优先；既有 copy-on-select 偏好也会对 URL 或语义选区生效。同一短点击序列内第三次左键点击会选中完整的逻辑终端行，
 包括软换行 cell；行边界仍由终端核心计算。行选区留在本地，并沿用语义选区相同的 reporting、修饰键、焦点、刷新和复制规则。
-终端会有意保持未实现上报无响应：DA3/tertiary device attributes、除状态和光标位置外的 DSR 查询，以及没有对应设备或几何数据时的窗口位置/完整屏幕查询。Kitty keyboard/CSI-u、`modifyOtherKeys`、Sixel、Kitty graphics 和 iTerm2 inline images 保持关闭。Telnet 通过 TTYPE 回报 `xterm-256color`，只在协商后发送 NAWS；Serial 是原始字节流，没有 TERM/PTY/NAWS 契约。
+终端会有意保持未实现上报无响应：DA3/tertiary device attributes、除状态和光标位置外的 DSR 查询，以及没有对应设备或几何数据时的窗口位置/完整屏幕查询。Sixel、Kitty graphics 和 iTerm2 inline images 保持关闭。Telnet 通过 TTYPE 回报 `xterm-256color`，只在协商后发送 NAWS；Serial 是原始字节流，没有 TERM/PTY/NAWS 契约。前台程序通过本地或远端 PTY 控制 Raw Mode，AxSSH 通过对应传输转发终端输入字节。
 一次指针手势从按下到释放或 cancel 始终沿用按下时确定的 owner，指针移出 grid 后也不会切换链路。release
 上报当时的修饰键状态，cancel 使用最近一次 pointer 状态；高频 motion 每个显示帧只保留最新 cell，并在 release
 前刷新最后一帧。alternate-scroll 是终端默认模式，DEC 1007 可显式切换它；它只转换备用屏滚轮，不接管 button 手势。焦点移到另一 pane、

@@ -38,11 +38,15 @@
 | Path | Role | Key Symbols / Sections | Read For |
 | --- | --- | --- | --- |
 | [notes/base/plan.md](notes/base/plan.md) | 终端协议 base、选定子集与 P0 验收计划 | P0 八类能力、标准/源码映射、B0–B8 与 P0A–P0J | 2026-11-28 已授权继续实施；先读当前范围与关闭条件，B 阶段 completed 不代表完整标准覆盖 |
+| [P1 计划](notes/p1/plan.md)、[P1 验证](notes/p1/verification.md) | P1 交互式工具缺口与验收 | P1A–P1F | Kitty/CSI-u、modifyOtherKeys、Raw Mode、ConPTY 与差分呈现 |
 | `src/terminal/protocol.rs`、`src/terminal/tests/protocol_base.rs` | VTE 回调、扩展模式及有界协议样本 | `ProtocolHandler`、`ExtendedMouseModes`、`terminal::tests::protocol_base` | 共用终端的事件队列和格模型；应用负责连接、授权和同一 worker 的应答 |
 | `src/terminal/tests/protocol_core.rs` | P0 基础字节场景 | `terminal::tests::protocol_core` | C0/CSI、原点、16 色、滚动、UTF-8、闪烁、反显与软重置 |
 | `src/terminal/tests/protocol_margins.rs` | 左右边界与矩形字节回归 | `terminal::tests::protocol_margins` | 参数/分片、原点/相对坐标、滚动/编辑、宽字符、复制、历史、缓冲/重置/resize、样式/链接及外侧行缓存 |
 | `src/terminal/tests/protocol_columns.rs`、`src/terminal/tests/protocol_line_size.rs` | DECCOLM 固定页宽及 DEC 物理行尺寸回归 | `terminal::tests::protocol_columns`、`terminal::tests::protocol_line_size` | 固定列 worker/查询/布局及 ESC #3/#4/#5/#6 半宽逻辑列、双高独立行、编辑/擦除/滚动/缩放/复制/历史/备用屏/重置/宽字符边界 |
 | `src/terminal/tests/protocol_protection.rs` | DECSCA 写入保护和 DECSED/DECSEL 选择性擦除字节回归 | `terminal::tests::protocol_protection` | 参数/分片、保护与普通擦除差异、DECSC、DECSTR/RIS、备用屏、SGR 0 和双格字符 |
+| `src/terminal/tests/protocol_private_modes.rs` | DEC 私有模式保存与恢复字节回归 | `terminal::tests::protocol_private_modes` | 参数顺序、分片、模式组、屏幕与光标槽、DECCOLM/DECLRMM、DECSTR/RIS |
+| `vendor/alacritty_terminal/src/term/vt52.rs`、`src/terminal/tests/protocol_vt52.rs` | VT52 网格模式与字节回归 | `enter_vt52`、`exit_vt52`、`terminal::tests::protocol_vt52` | ANSI 状态恢复、地址分片、键盘、应答及同步输出重放 |
+| `vendor/alacritty_terminal/src/term/rectangles.rs`、`src/terminal/tests/protocol_rectangles.rs` | DEC 活动页矩形编辑与字节回归 | `copy_cells_in_rectangle`、`erase_cells_in_rectangle` | 顺序、原点、保护、软换行和双格边界 |
 | `src/app/terminal_bridge/output.rs`、`src/app/state/tabs/terminal.rs` | 输出和布局到当前 worker 的尺寸同步 | `process_terminal_output`、`resize_terminal_with_metrics` | 列模式先更新模型，再发送最终 worker/PTY 尺寸及查询回复；重复清屏撤销选区，保留布局用于 RIS；不控制桌面窗口 |
 | `src/app/view/tests/terminal_cursor.rs` | 光标、闪烁、屏幕模式与 DEC 行变换的无窗口行为回归 | `text_blink_ticks_without_replacing_models_or_hiding_backgrounds_and_copy`、`line_size_keeps_cursor_pointer_and_transforms_aligned_in_both_windows_and_modes` | 主/独立窗口、两种文字模式、model 稳定性；核对 1x/2x 行 transform、逻辑光标、指针列及 IME；只断言数值布局，不截图 |
 | `scripts/check_repository.py`、`scripts/test_repository.py` | 仓库所有文档的本地链接/中英配对与固定源入口检查 | `validate_markdown`、`validate_source_layout` | 现代 Rust 文件名、单一 Slint build/type 入口；跳过上游文档/代码示例/外部 URL，不替代 Cargo 语义、依赖图或平台验证 |
@@ -164,7 +168,7 @@
 | `src/terminal_input.rs` | 跨 transport 的有界 motion 入队策略 | `try_queue_tokio_motion`、`try_queue_sync_motion` | motion 队列满时静默丢弃中间帧，closed/disconnected 仍返回错误；Tokio command queue 为 press/release 等可靠事件保留一个槽位 |
 | `src/terminal_dimensions.rs` | 终端模型、设置和后端共享的尺寸契约 | `TerminalSize`、`TerminalGridMetrics`、`MIN_TERMINAL_*`、`MAX_TERMINAL_*` | 统一 `10x3..300x100` UI/模型边界与 worker 的 `300x100` 最大值；PTY 入口仍单独允许 `1x1`；文本区先将小数物理格距乘以行列数再取整，供 PTY、`CSI 14 t` 和像素鼠标共用；单格查询独立取整。 |
 | `ui/terminal-pane.slint`、`ui/components/terminal-grid.slint`、`src/app/view/tests/terminal_cursor.rs` | 固定页宽滚动与 DEC 逐行双宽/双高呈现和坐标 | `TerminalViewState.fixed_columns`、`TerminalStyledLine.size`、`reveal-terminal-cursor` | 固定页宽覆盖布局列数；双尺寸行按各自逻辑列缩放和裁剪，光标/指针/选区/IME 共用变换坐标；两窗口两渲染模式数值回归，不截图 |
-| `src/terminal/input.rs` | 与 UI 无关的终端按键编码 | `TerminalKey`、`TerminalModifiers`、`encode_key` | 控制字节、application-cursor Home/End、导航/Function 键和 xterm 修饰序列；不提供 application-keypad/SS3 专用编码 |
+| `src/terminal/input.rs`、`src/terminal/input/extended.rs` | 与 UI 无关的终端按键编码 | `TerminalKey`、`TerminalKeyEvent`、`encode_key` | legacy/VT52 保留既有编码，协商启用 Kitty/CSI-u 或 xterm modifyOtherKeys；网格按会话持有模式、同队列回应查询 |
 | `src/local_shell.rs` | 本地 PTY 进程与线程生命周期 | `LocalShellHandle`、`force_kill_child`、`terminate_child`、`send_event_with_cancellation`、`configure_local_pty_output_modes`、`configure_local_shell_command`、`configure_local_shell_locale` | 每个 Tab 独占 child/killer/process-group、reader/writer、取消感知的有界事件反压和 owned joins；Unix 在 native PTY 创建后、shell 启动前启用 `OPOST | ONLCR`，由 PTY 行规程将普通输出的 `LF` 映射为 `CRLF`；输入/resize/shutdown/reader close 通过有界命令通道唤醒，空闲 child 每秒兜底检查，reader EOF 后最多一秒使用 25ms 快速确认；相同行列不唤醒 worker，取消优先放弃未投递事件，process-group 终止成功后不等待 child-killer，shutdown 不遗留 detached blocking join；shell 启动按平台判断：macOS 缺失 `SHELL` 时回退 `/bin/zsh`，zsh 使用 `-l` 加载 login 配置并按需补 Homebrew PATH；Unix 子进程的 C/空 locale 在启动前规范化为 UTF-8，已有 UTF-8 locale 保持不变；Linux/其他 Unix 不强制 login 参数，Windows 保留 cmd/PowerShell 原生 profile 行为 |
 | `src/logging.rs` | 进程级 tracing 与 crash 诊断生命周期 | `LoggingGuard`、滚动 writer、panic hook | 日志目录、过滤、保留、退出 flush、私有 `ax_ssh-crash.log` 同步报告，以及向 About 提供已创建目录 |
 | `src/x_server.rs` 与 `src/x_server/windows.rs` | 跨平台本机 X server 选择、位置快照与启动边界 | `provider_options`、`provider_index`、`discovered_provider_locations`、`discovered_xlaunch_configurations`、`XServerPlan`、`WindowsLaunchConfig` | macOS bundle/Windows PATH 与 Program Files 系统发现、显式 Xming/VcXsrv 程序路径覆盖、独立 Custom 路径、程序/桌面/文档非递归 .xlaunch 发现、唯一采用/多候选选择及有界本机 server 配置解析、显示号和直接启动；Trusted 在首个通过 cookie 校验的 X11 channel 时准备，Untrusted 在请求前准备受限授权；不持有 SSH channel、cookie 或 UI 状态，不执行 XLaunch 的程序/远端登录 |
@@ -173,6 +177,7 @@
 | `src/ssh/private_keys.rs` | 本机私钥边界 | `discover_private_keys`、`load_private_key` | `.ssh` 发现、blocking 加载和 `Zeroizing` passphrase |
 | `src/ssh/worker.rs` 与 `src/ssh/worker/{shell,sftp}.rs` | SSH/SFTP-only worker 与 transfer 生命周期 | `SshSessionHandle`、`SshTerminalSettings`、`SshSessionMode`、`SshSessionEvent`、`run_terminal_session`、`run_sftp_session`、`PendingSftpOpen`、`PendingDiscovery` | 根模块保留有界连接/认证、命令/resize 管道与 mode 路由；shell 不再持有旧 SFTP browser，SFTP-only worker 独占浏览/传输；Terminal 在已认证后限时五秒准备标准音源，失败仍可开 shell，SFTP-only 不准备音频；录音失败按原代次显示连接状态并保持 SSH；SSH 输出只在缓冲区非空时启动一次性 16ms flush，16 KiB 上限和输入后首输出即时 flush 不变；Terminal 的 Off 不建立 X11 relay，`-X`/`-Y` 都在 host key 与认证完成后才进入 X11 准备；明确的 shell EOF/close 报告正常 shell 结束，无 EOF/close 消息的 stream 结束仍规范为断开，两者都退出 worker；resize watch 只在尺寸变化时通知，SFTP 子模块独占递归发现、明确 local path 的单文件下载、独立 subsystem opening、暂停/继续/取消和 shutdown join；每 Tab 并发设置只控制同时处理数量，剩余请求等待而不丢弃，认证前普通命令仍被忽略 |
 | `src/ssh/x11.rs` | SSH X11 forwarding 协议与本机 X server relay 边界 | `X11Forwarding`、`authenticate_then_prepare`、DISPLAY/xauth 解析、`X11Session`、setup cookie rewrite、local endpoint connect、relay | Trusted (`-Y`) shell 创建只生成单次 fake cookie；SSH channel 确认后先在五秒/332 字节内验证 setup 与逐连接 cookie，通过才解析本机 DISPLAY/xauth/端点并按需启动，避免无效请求唤醒 socket-activated server；Untrusted (`-X`) 在已认证后预建私有短时受限授权，channel 确认前及 setup 后检查 20 分钟到期，且不得退回 no-auth 或可信 cookie；显式兼容也先验证 fake cookie。测试覆盖错误/跨连接 cookie、分片、截断/超时/取消及假本机端点双向字节；所有读取、连接、队列与 relay 有界且可取消 |
+| `src/terminal/tests/protocol_keyboard.rs`、`src/terminal_input/raw_probe.rs`、`src/ssh/tests/raw_pty.rs` | P1 回归 | 逐字节协商、termios 脚本、受信 loopback 真正 Unix PTY | 栈容量与会话隔离、按键格式、Raw Mode 恢复、停止和重连 |
 | `src/ssh/tests.rs` | 确定性 SSH 回归 | loopback russh server、内存 agent protocol | 主机密钥、密码/私钥认证、agent 外部签名、identity 尝试上限、固定脱敏错误、PTY shell、静默 shell 和 worker 生命周期测试 |
 | `src/sftp.rs` | SFTP v3 浏览与 transfer domain 入口 | `SftpBrowserHandle`、`SftpBrowserEvent`、`SftpTransferEvent`、`SftpDownloadRoot`、`snapshot_local_file_for_open`、`PacketLimitedStream`、`ReadEditFile` | 安全路径组件/控制字符校验及 packet/page 流程控制；不设客户端名称、路径、目录文本或递归遍历上限，并保持浏览/transfer 的窄导出边界；本地文件打开使用私有 open cache，选中远端条目则下载到当前 local directory |
 | `src/sftp/transfer.rs`、`src/sftp/transfer/local.rs`、`src/sftp/transfer/resume.rs` 与 `src/sftp/transfer/cache.rs` | 远端递归下载、本地安全发布、字节级续传与私有 open cache | `discover_download_requests`、`SftpDownloadRequest`、`SftpDownloadHandle`、`ResumeStore`、`SftpRecovery`、`LocalDownloadTarget`、`snapshot_local_file_for_open`、`enforce_cache_quota`、`cleanup_stale_sftp_open_cache` | 根模块保留协议下载、metadata 重验、迭代递归发现且无文件数/深度上限、明确 final local path 的单文件请求、暂停/从 offset 继续、取消/超时；resume 子模块以有界私有 checkpoint 保存 transfer identity、source metadata、owned partial identity、连续 offset 和 SHA-256 前缀摘要，重连/重启前校验并恢复本地 `.part` 或远端临时文件；local 子模块验证组件/符号链接，并以 `.part` fsync 和无覆盖原子发布写入当前 local directory，取消或失败清理；cache 仅保留本地/旧远端 open snapshot 的私有 namespace、按本地打开设置协调的 quota 和 stale cleanup；Finder 拖出走 local writer，不走 cache |
@@ -226,7 +231,7 @@
 | `src/app/sftp_bridge/transfers/tests.rs` | 应用批次取消代次回归 | `cancelled_upload_producer_cannot_register_a_late_file` | 取消全部后旧 producer 不可登记后续文件；不读取测试源文件 |
 | `src/sftp/transfer/{control,upload,download,discovery,local,tests}.rs` | 流式传输功能、安全本地发布与回归 | limiter、upload_initialized、stream_remote_file、`prepare_local_directory` | 修改传输控制、上传/下载协议、递归发现或本地落盘；目录发现仅在远端目录成功打开后创建本地根与子目录；普通下载合并真实目录并逐文件询问同名冲突，显式 native promise 保留首次目标不覆盖；拒绝链接/路径逃逸，覆盖前两次核对目标 identity，保留空目录；有界队列通过背压等待，不截断文件清单 |
 | `src/app/sftp_bridge/` | SFTP 功能 callback 与上下文 | drag/files/navigation/transfers | 单项/勾选/当前页全部控制；提交代次停止旧批次，窗口路由按活动 Tab；facade 只组合回调 |
-| `src/app/terminal_bridge/` | 终端输入/输出与 UI 编排 | input/native/geometry/output/clipboard/targets/panes/local_shell | 按功能修改桥接；parser 和 transport 保留原 owner |
+| `src/app/terminal_bridge/` | 终端输入/输出与 UI 编排 | input/keyboard/native/geometry/output/clipboard/targets/panes/local_shell | 原生键元数据按窗口和事件匹配；parser 和 transport 保留原 owner |
 | `src/app/local_files/upload.rs` | 无 UI 的本地上传扫描 | discover_local_uploads_streaming、PreparedLocalUpload | 修改完整目录树发现、路径安全校验或逐文件上传入队 |
 | `src/app/workspace/startup.rs` | 启动工作区恢复 | load_startup_workspace | 修改 checkpoint 优先级与最近文件清理 |
 | `src/app/connection/request.rs` | 新建/恢复连接及工作区终端恢复的应用编排 | `ConnectionContext::resume_restored_terminals`、`load_terminal_fonts`、`resume_existing_connection` | 启动与文件恢复共用有界快照枚举；恢复本地/profile 终端请求后台字体初始化，SFTP-only 不触发；主机信任和认证仍由既有安全路径处理 |
@@ -279,4 +284,5 @@
 
 ## 最后更新时间
 
-- 2026-11-29：P0F D16/D17 字符保护/选择性擦除 core、VTE 回调和 protocol_protection 字节回归入口。
+- 2026-11-29：P0F D20 活动页矩形编辑、共用双格边界与回归入口。
+- 2026-11-30：新增 P1 交互式工具核心计划入口。

@@ -862,12 +862,16 @@ tab-local terminal connection notice deliberately remains non-blocking.
    completed pointer selection and Select All copy locally, and direct
    right-click always pastes; this mode supersedes the separate right-click
    preference without promoting selection or clipboard text outside Slint.
-   For character keys, layout-resolved event text is authoritative; the logical
-   key is only a fallback when a backend supplies no text. This keeps Shift and
-   layout punctuation from being reconstructed as a US-keyboard guess. Standalone
-   modifiers and combinations without a stable xterm/terminfo sequence (such as
-   Alt+Escape, modified Tab, or modified Return) remain unhandled instead of
-   implicitly enabling Kitty keyboard/CSI-u or `modifyOtherKeys`.
+   The native Winit filter keeps one event-scoped keyboard snapshot per UI
+   thread, tagged by window ID. The focused TerminalPane dispatches it after
+   shortcut handling and keeps composition in TextInput until the IME commits.
+   The Rust bridge checks pane ownership and connection state before it sends
+   bytes. A bounded set of physical keys associates releases with the pane
+   that sent the press. `TerminalModel` owns Kitty flags in separate bounded
+   primary and alternate screen stacks and owns xterm `modifyOtherKeys` per
+   session. The model selects the negotiated encoder and sends query replies
+   through the existing bounded protocol event queue. A full reset clears
+   the negotiation.
    Native text/IME and application terminal-key routing are disabled until the
    active terminal reports connected. This UI guard is repeated at the Rust
    bridge, so focus or a stale callback cannot enqueue terminal input during
@@ -997,6 +1001,23 @@ tab-local terminal connection notice deliberately remains non-blocking.
    scrolling-region origin when DECOM is enabled. DECSC/1048 also preserve
    origin mode, autowrap and the active G0/G1 character set independently on
    each screen; 1049 restores the primary saved state on exit.
+   XTSAVE (`CSI ? Pm s`) and XTRESTORE (`CSI ? Pm r`) keep one saved value per
+   supported switch or mode group in the terminal model. VTE dispatches parameters
+   in order, and the protocol handler reuses normal mode transitions. Modes
+   47/1047/1049 share the active-buffer slot and restore with a contents-preserving
+   switch. Mouse tracking and coordinate encoding each have their own shared slot.
+   Mode 1048 uses the current screen's cursor slot. DECSTR preserves the mode slots
+   and RIS clears them. A mode without a saved value is skipped. Synchronized
+   output mode 2026 retains its separate processor lifecycle.
+   `CSI ? 2 l` enters VT100's VT52 compatibility mode. VTE switches byte
+   decoding at that sequence boundary and keeps the two-byte `ESC Y` address
+   across chunks. `ESC Z` produces `ESC / Z` through the current transport's
+   response queue. The grid uses full-page coordinates and temporarily sets
+   aside ANSI margins, character sets and write attributes. The model encodes
+   VT52 arrow and PF keys and suspends ANSI mouse, focus and bracketed-paste
+   reporting. `ESC <` restores ANSI state on the same screen, while `ESC c`
+   returns to ANSI through the full reset path. Page size follows the current pane
+   or fixed-column mode. A resize resets saved ANSI margins to the full page.
    DECSCNM (`CSI ?5 h/l`) is a core display projection: default foreground/background
    and ANSI black/white pairs (0/7, 8/15) exchange without rewriting cells,
    source text, SGR inverse flags or the logical OSC palette. Other indexed
@@ -1063,8 +1084,14 @@ tab-local terminal connection notice deliberately remains non-blocking.
    pair. Blank inserted/erased cells are unprotected and use the current background.
    Ordinary ED/EL/ECH still erase protected cells. Protection travels with cells
    through edits, reflow, history and screen buffers; it adds no Slint or persistent
-   state. DECSERA/DECERA, SPA/EPA, ERM and selective saved-line erasure remain
-   outside this subset.
+   state. Rectangular editing supports DECCRA, DECFRA, DECERA and DECSERA on
+   the active page. VTE validates scalar parameters before dispatch. The grid
+   applies the DECOM origin offset and clips each row to its logical width.
+   Copy uses one temporary row and preserves overlapping source cells,
+   including their styles, protection, combining marks and hyperlinks.
+   Wide glyphs are handled as pairs. DECERA blanks cells with the current
+   background. DECSERA retains their original rendition and skips protected
+   glyphs. The cursor remains in place and destination row sizes are preserved.
    Terminal-local `OSC 4`, `OSC 10`, `OSC 11`, and `OSC 12` queries resolve
    against the palette in effect at dispatch. Replies echo the sequence's BEL
    or ST terminator. `CSI 14 t`
@@ -1100,9 +1127,8 @@ tab-local terminal connection notice deliberately remains non-blocking.
    boundary is intentional: tertiary device attributes, DSR queries other than
    status/cursor (`5`/`6`), and window-position/full-screen queries (`CSI 13 t`,
    `CSI 15 t`, and `CSI 19 t`) remain unanswered when AxSSH does not own the
-   corresponding device or geometry. Kitty keyboard/CSI-u, xterm
-   `modifyOtherKeys`, Sixel, Kitty graphics, and iTerm2 inline-image protocols
-   remain disabled rather than being approximated by text cells. OSC 52
+   corresponding device or geometry. Sixel, Kitty graphics, and iTerm2
+   inline-image protocols remain disabled. OSC 52
    selection targets remain disabled even when default-clipboard access is
    enabled.
    The small-screen window floor is `520x360`; terminal layout, persisted

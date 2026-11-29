@@ -733,13 +733,12 @@ individual Terminal panes remain borderless, including split panes.
 
 The terminal supports bounded scrollback, ANSI colors, text selection, native
 input methods, F1-F24, and common xterm-style control and navigation sequences.
-Character input keeps the layout-resolved text produced by the native event;
-Shift punctuation is not reconstructed from a hard-coded US layout. Physical
-numeric-keypad events follow the same standard text or logical-key path as
-other keyboard input; their physical identity is retained only as event
-metadata. NumLock, IME, AltGr, and modified keypad input keep their platform
-standard behavior. Unsupported modified Escape, Tab, or Return combinations do not emit
-private Kitty/CSI-u or `modifyOtherKeys` sequences.
+The terminal starts with legacy key sequences. A foreground program can
+negotiate Kitty/CSI-u for disambiguation, repeat and release, alternate key
+values, keypad and modifier keys, and associated text. IME commits use the
+committed text once. Programs can also enable xterm `modifyOtherKeys` mode 1
+or 2. Kitty takes precedence while its flags are active. Application shortcuts
+and the Option-as-Meta setting apply to terminal input.
 Standard terminal events are preserved: OSC 0/2 can update the runtime Terminal
 Tab title, CSI 22/23 restores the title stack, and BEL produces a short visual
 hint. Dynamic titles are runtime-only and are not saved in profiles or workspaces.
@@ -748,6 +747,15 @@ and F17-F24 use the standard extended tilde forms. SGR 21 draws a double
 underline and preserves bold. When an application sets LNM (`CSI 20 h`),
 Return sends CRLF and LF, VT, and FF move to the start of the next row.
 DEC private mode 1048 saves and restores the cursor on the active screen.
+TUI programs can save and restore supported DEC private modes with
+`CSI ? Pm s` and `CSI ? Pm r`. Each listed mode or mode group keeps its most
+recent value. For example, `CSI ? 1 ; 2004 s` saves application cursor keys
+and bracketed paste. A soft reset preserves these saved values. A full reset
+clears them.
+Older terminal programs can enter VT52 compatibility with `CSI ? 2 l`
+and return to ANSI with `ESC <`. The mode uses 7-bit output from the remote
+program, VT52 cursor and erase commands, and VT52 sequences for the arrow
+keys and F1–F4. `ESC c` performs a full reset to ANSI.
 SGR 5/6 makes text and its decorations blink slowly/rapidly; SGR 25 or 0
 restores steady text. Backgrounds and copied text stay unchanged. Selecting
 text, moving input focus away or disconnecting keeps blinking text visible.
@@ -779,6 +787,10 @@ erasable text: Ps 0 clears from the cursor to the end, 1 from the start through
 the cursor, and 2 the whole display or line. Ordinary ED/EL/ECH still erase
 protected text. SGR reset leaves protection unchanged; cursor save/restore includes
 the write attribute, while soft/full reset restores erasable output.
+Programs can also copy, fill and erase rectangles on the active screen with
+DECCRA, DECFRA and DECERA. DECSERA erases only unprotected text in the
+rectangle and retains its existing text attributes. Copy page arguments of
+0 or 1 refer to the active page.
 The terminal answers `CSI 14 t` and `CSI 16 t` from measured text-area and
 cell metrics. `CSI 18 t` uses the current row and column counts.
 OSC color queries use the palette at the point of the query, including when a
@@ -796,10 +808,11 @@ disabled.
 The terminal deliberately leaves unsupported reports unanswered: DA3/tertiary
 device attributes, DSR queries other than status and cursor position, and
 window-position/full-screen queries cannot be answered without corresponding
-device or geometry data. Kitty keyboard/CSI-u, `modifyOtherKeys`, Sixel, Kitty
-graphics, and iTerm2 inline images remain off. Telnet reports `xterm-256color`
+device or geometry data. Sixel, Kitty graphics, and iTerm2 inline images remain off. Telnet reports `xterm-256color`
 through TTYPE and sends NAWS only after negotiation; Serial is a raw byte stream
 with no TERM/PTY/NAWS contract.
+Foreground programs control raw input through their local or remote PTY.
+AxSSH forwards terminal input bytes through the corresponding transport.
 When a normal terminal grows taller, actual scrollback may become visible above
 the current viewport. If no history is available, existing output stays at the
 top and the added blank rows remain below it.

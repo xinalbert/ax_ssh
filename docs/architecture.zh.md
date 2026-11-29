@@ -540,10 +540,10 @@ callback 竞争。按 Tab 归属的 terminal connection notice 刻意继续保�
    默认的可选右键行为根据是否存在选区选择复制或粘贴。启用
    `copy_selection_on_select` 后，完成鼠标选区和 Select All 都在本地复制，直接右击始终粘贴；
    此模式覆盖独立的右键偏好，选区和剪贴板文字仍不会离开 Slint。
-   对字符键，布局解析后的事件文本是权威值；只有后端没有提供文本时才回退到逻辑键。
-   因此 Shift 字符和不同键盘布局的标点不会在终端边界被猜成 US 键盘字符。独立修饰键以及
-   没有稳定 xterm/terminfo 序列的组合（例如 `Alt+Escape`、带修饰的 Tab 或 Return）保持不处理，
-   不会隐式开启 Kitty keyboard/CSI-u 或 `modifyOtherKeys`。
+   Winit 原生过滤器在 UI 线程为当前事件保留一份带窗口 ID 的键盘快照。获得焦点的 TerminalPane 在处理快捷键后
+   分派该快照，输入法预编辑交由 TextInput，提交后才走终端输入。Rust bridge 在发送前再次检查 pane 所有权和连接状态。
+   有界的物理按键集合把释放事件关联到发出按下事件的 pane。`TerminalModel` 为主屏和备用屏各维护一个有界 Kitty 模式栈，
+   按会话维护 xterm `modifyOtherKeys`。模型选择协商后的编码，查询应答进入现有有界协议事件队列，完整重置清除协商状态。
    活动终端报告 connected 前，原生文字/IME 和应用终端按键路由都不可交互；Rust bridge 会再次
    检查连接状态，因此焦点变化或迟到 callback 也不能在建连期间排入终端输入。
    键盘路由和主要 application callback 使用专用 `ax_ssh::diagnostics` debug target。特殊键
@@ -615,6 +615,14 @@ callback 竞争。按 Tab 归属的 terminal connection notice 刻意继续保�
    原文和 Rust model 保持稳定。本地选区活动、终端输入失焦或断开时暂停闪烁并显示文字，与光标闪烁独立。
    DCH 的计数限制在光标及右侧字符格；DECOM 开启时 CPR 使用滚动区相对原点。
    DECSC/1048 还逐屏保存原点、自动换行和活动 G0/G1 字符集，1049 退出恢复主屏保存状态。
+   XTSAVE（`CSI ? Pm s`）与 XTRESTORE（`CSI ? Pm r`）由终端模型为每个支持的开关或模式组保留一层保存槽。
+   VTE 按参数顺序分派，协议处理器复用现有模式切换。47/1047/1049 共享活动缓冲槽，恢复时保留两屏内容。
+   鼠标跟踪与坐标编码各有一组共享槽。1048 使用当前屏的光标槽。DECSTR 保留模式槽，RIS 清空，未保存的模式跳过。
+   同步输出 2026 继续由 VTE processor 管理独立生命周期。
+   `CSI ? 2 l` 进入 VT100 的 VT52 兼容模式。VTE 在该指令结束时切换字节解析，`ESC Y` 的两个地址字节可跨批到达。
+   `ESC Z` 经当前连接的响应队列回送 `ESC / Z`。网格暂存 ANSI 边界、字符集和写入属性，使用全页坐标。
+   模型编码 VT52 方向键和 PF 键，期间暂停 ANSI 鼠标、焦点上报及括号粘贴。`ESC <` 在同一屏恢复 ANSI 状态，
+   `ESC c` 沿完整重置路径返回 ANSI。页面沿用当前面板或固定列宽，调整尺寸后保存的 ANSI 边界恢复全页。
    DECSCNM（`CSI ?5 h/l`）通过 core 显示投影交换默认前背景及 ANSI 黑白对（0/7、8/15），
    不改字符格、原文、SGR 反色属性或逻辑 OSC 调色板。其余索引和显式 RGB 保留身份。
    无新文本时也刷新 snapshot 的画布、光标和已有行；配置调色板改变时使反显默认色投影失效。
@@ -643,7 +651,10 @@ callback 竞争。按 Tab 归属的 terminal connection notice 刻意继续保�
    对应光标到末尾、开头到光标、全部，包含光标格；按物理行的逻辑容量操作，不受滚动边界限制。
    受保护文字的样式/链接和行尺寸保留，选择性清屏不将可见行推入历史；触及双格字符时整字保留或清除。
    新插入/擦除的空格无保护并使用当前背景；普通 ED/EL/ECH 仍可擦除保护文字。保护标记随编辑、重排、历史
-   和主/备用屏内容移动，不新增 Slint 或持久化状态。DECSERA/DECERA、SPA/EPA、ERM 和选择性擦除历史行不在本子集中。
+   和主/备用屏内容移动。活动页支持 DECCRA、DECFRA、DECERA 与 DECSERA。VTE 校验标量参数后分派，
+   网格按 DECOM 偏移原点，再按每行的逻辑宽度裁切。复制按安全顺序遍历，只暂存一行，保留重叠源区的文字、样式、
+   保护属性、组合符和链接。切中双格字符时按整字处理。DECERA 用当前背景清除字符和属性，DECSERA 略过受保护字符
+   并保留被擦格的视觉属性。目标行尺寸与光标位置保留。
    DECLRMM（`CSI ?69 h/l`）启停 DECSLRM（`CSI Pl;Pr s`）；关闭时左右边界回到页边。
    模式关闭时，只有默认参数的 `CSI s` 保存光标；非默认或异常参数不会覆盖保存槽。
    core 将左右和上下边界组合用于换行、IND/RI、滚动和插删字符/行；DECOM 下 CUP/HPA/VPA、
@@ -664,7 +675,7 @@ callback 竞争。按 Tab 归属的 terminal connection notice 刻意继续保�
    `OSC 52` 剪贴板访问必须在 **Settings > Terminal** 中显式开启。有效目标为单个 `c` 或空目标别名，
    解码文本上限为 64 KiB，畸形负载被忽略。远端读取默认剪贴板时，先在对应 Tab 显示确认提示。
    只有 Allow 会读取默认剪贴板并向当前 worker 回写有界响应；Deny、20 秒超时、断开、重试或关闭 Tab 都会使请求失效。selection clipboard 访问和图形协议仍关闭。
-   有界事件由终端 monitor 取得后投递到 Slint UI 线程，worker 不直接调用平台剪贴板 API，剪贴板内容也不会写入日志或持久化配置。其余终端协议边界也是有意保留的：tertiary device attributes、除状态/光标（`5`/`6`）以外的 DSR 查询，以及窗口位置/完整屏幕查询（`CSI 13 t`、`CSI 15 t`、`CSI 19 t`）在 AxSSH 不拥有对应设备或几何时保持不应答。Kitty keyboard/CSI-u、xterm `modifyOtherKeys`、Sixel、Kitty graphics 和 iTerm2 inline-image 协议保持关闭，不用文本 cell 近似；即使开启默认剪贴板访问，OSC 52 selection 目标也仍关闭。
+   有界事件由终端 monitor 取得后投递到 Slint UI 线程，worker 不直接调用平台剪贴板 API，剪贴板内容也不会写入日志或持久化配置。其余终端协议边界也是有意保留的：tertiary device attributes、除状态/光标（`5`/`6`）以外的 DSR 查询，以及窗口位置/完整屏幕查询（`CSI 13 t`、`CSI 15 t`、`CSI 19 t`）在 AxSSH 不拥有对应设备或几何时保持不应答。Sixel、Kitty graphics 和 iTerm2 inline-image 协议保持关闭；即使开启默认剪贴板访问，OSC 52 selection 目标也仍关闭。
    小屏窗口下限为 `520x360`；终端布局、持久化默认尺寸和模型统一使用非零的 `10x3`
    网格下限。Rust 的 `terminal_dimensions` 模块是模型、设置和各后端最大值的共享来源；由于
    Slint 不能导入 Rust 常量，Theme 保留编译期镜像。PTY 和 worker 入口继续保留独立的非零

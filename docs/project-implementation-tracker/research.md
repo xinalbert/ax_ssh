@@ -1096,3 +1096,53 @@
 - 关键结论：单宽转双宽时丢弃右半文字，新行单宽；双高顶部/底部各占一个独立物理行，需要远端自行重复字符。xterm 在左右边界模式开启时忽略双尺寸行请求。
 - 对实施计划的影响：新增行级元数据，禁止双尺寸行 reflow，所有逻辑列与可见行度量保持一致，采用标准 Slint transform 和裁剪，无 GUI 截图验收。
 - 未解决问题：完整 VT 型号、字素/Bidi、真实 SSH/vttest 与原生 GUI 验收仍未完成。
+
+## 2026-11-29 D23 私有模式保存与恢复
+
+- 时间：2026-11-29
+- 检索问题：XTSAVE/XTRESTORE 的保存深度、别名和恢复副作用。
+- 检索原因：确定与现有 DEC 模式切换和扩展鼠标状态的接合方式。
+- 来源列表：[XTerm Control Sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html)、[xterm 411 charproc.c](https://github.com/ThomasDickey/xterm-snapshots/blob/xterm-411/charproc.c) 的 savemodes 与 restoremodes。
+- 关键结论：每个支持的模式状态用单层槽，多参数按顺序处理。47/1047/1049 共享活动缓冲槽，恢复时切换缓冲。1000/1002/1003 和 1005/1006/1015/1016 各共享相应组的槽。原点模式恢复后归位，1048 调用现有光标保存/恢复。
+- 对实施计划的影响：按 AxSSH 已支持模式选定子集。保留 AxSSH 的鼠标像素选择与固定页宽行为，明确无保存值和数据生命周期策略。
+- 未解决问题：其余 P0F 屏幕扩展和外部原生验收待后续处理。
+
+## 2026-11-29 D14 VT52 兼容模式
+
+- 时间：2026-11-29
+- 检索问题：VT100 软件兼容模式的进出命令、地址边界、应答及按键。
+- 检索原因：将 D14 接入 AxSSH 的 ANSI/VTE、网格和实际终端输入。
+- 来源列表：[DEC VT100 User Guide 第 3 章](https://vt100.net/docs/vt100-ug/chapter3.html#S3.3.5)、[xterm VT52 Mode](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-VT52-Mode)、[xterm 411 charproc.c](https://github.com/ThomasDickey/xterm-snapshots/blob/xterm-411/charproc.c)。
+- 关键结论：DECANM reset 进入，ESC < 返回。ESC Y 接收两个加 32 的坐标字节，VT100 兼容身份回复 ESC / Z。xterm 的模拟模式保留超界坐标对应的轴，方向键与 PF 键使用 ESC 前缀。
+- 对实施计划的影响：采用当前网格尺寸与 VT100 兼容图形字符，对暂停的 ANSI 状态做显式恢复。把物理小键盘映射留在现有输入策略。
+- 未解决问题：原生 GUI、真实 SSH 和 vttest 仍属外部验收。
+
+## 2026-11-29 D20 DEC 矩形编辑
+
+- 时间：2026-11-29
+- 检索问题：DECCRA、DECFRA、DECERA 与 DECSERA 的默认值、属性和 DECOM 坐标。
+- 检索原因：冻结活动页范围并补齐 P0F。
+- 来源列表：[DEC DECCRA](https://vt100.net/docs/vt510-rm/DECCRA.html)、[DEC DECFRA](https://vt100.net/docs/vt510-rm/DECFRA.html)、[DEC DECERA](https://vt100.net/docs/vt510-rm/DECERA.html)、[DEC DECSERA](https://vt100.net/docs/vt510-rm/DECSERA.html)、[xterm 411 screen.c](https://github.com/ThomasDickey/xterm-snapshots/blob/xterm-411/screen.c)。
+- 关键结论：四种操作维持活动光标位置和目标行尺寸。源复制保留字符与属性，选择性擦除保留保护字符和原视觉属性。DECOM 偏移原点，xterm 的矩形坐标最终按物理页裁切。
+- 对实施计划的影响：固定活动页，定义双格原子处理和窄行裁切。本轮覆盖复制、填充与擦除。
+- 未解决问题：矩形属性变更及校验和可按单列指令另行评估。原生 GUI、真实 SSH 与 vttest 等待外部验收。
+
+## 2026-11-30 P1 交互式工具补齐依据
+
+- 时间：2026-11-30
+- 检索问题：Kitty 键盘协商、xterm modifyOtherKeys、PTY Raw Mode 与 ConPTY 的契约。
+- 检索原因：确定缺失功能的实施顺序、状态归属及平台验收。
+- 来源列表：[Kitty 键盘协议](https://sw.kovidgoyal.net/kitty/keyboard-protocol/)、[xterm 修饰键](https://invisible-island.net/xterm/modified-keys.html)、[RFC 4254 §6.2 与 §8](https://datatracker.ietf.org/doc/html/rfc4254#section-6.2)、[termios(3)](https://man7.org/linux/man-pages/man3/termios.3.html)、[Microsoft ConPTY](https://learn.microsoft.com/en-us/windows/console/creating-a-pseudoconsole-session)。
+- 关键结论：Kitty 用逐项 flags 协商能力。repeat/release、全键编码与关联文本各有对应条件。modifyOtherKeys 独立协商并有自己的编码格式。Unix Raw Mode 涉及行规程、回显、信号和输入输出处理。SSH 的 PTY 申请带初始终端模式，远端程序可改变会话内的 TTY。ConPTY 使用 Windows 控制台及独立输入输出通道。
+- 对实施计划的影响：先接通 Kitty 模式和事件，再实施 xterm 模式。Raw Mode 先验证程序控制与字节往返。ConPTY 与渲染沿用现有后端并补原生验收。
+- 未解决问题：当前键盘栈满分支误访问标题栈，需要在启用 Kitty 前复现并修复。平台事件及 Raw Mode 的真实 SSH/ConPTY 验收留在 P1。
+
+## 2026-11-30 P1 键盘协议实现复核
+
+- 时间：2026-11-30
+- 检索问题：Kitty 设置与栈的关系、事件布局、xterm 模式查询与默认修饰键格式。
+- 检索原因：确定切屏及 pop 后状态、修饰键编码和同键对照样本。
+- 来源列表：[Kitty 键盘协议](https://sw.kovidgoyal.net/kitty/keyboard-protocol/)、[Kitty screen.c](https://github.com/kovidgoyal/kitty/blob/master/kitty/screen.c)、[xterm 控制序列](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html)、[xterm 修饰键](https://invisible-island.net/xterm/modified-keys.html)、[xterm input.c](https://github.com/ThomasDickey/xterm-snapshots/blob/master/input.c)。
+- 关键结论：Kitty 直接设置更新当前栈顶，主屏和备用屏分别维护状态。已经没有已知物理键的提交使用键码 0。xterm 通过 CSI ? 4 m 查询 modifyOtherKeys，传统按键格式为 CSI 27 ; modifiers ; code ~。
+- 对实施计划的影响：按当前生效状态返回 Kitty flags，xterm 状态后备，使用当前会话已有的有界请求与应答通路。
+- 未解决问题：独立窗口、键盘布局、输入法与软件/Skia 实际平台表现仍需要各原生平台验收。

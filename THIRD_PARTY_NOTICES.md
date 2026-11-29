@@ -33,8 +33,10 @@ License, Version 2.0. The source in `vendor/alacritty_terminal/` records the
 grid reflow, DCH/CPR compatibility, legacy alternate-buffer switching,
 text-blink attributes, DECSCNM/DECSTR, DECLRMM/DECSLRM rectangular margins,
 DECCOLM fixed columns, DEC double-width/double-height physical rows, and
-DECSCA/DECSED/DECSEL protected-character selective erase. The
-upstream license is retained.
+DECSCA/DECSED/DECSEL protected-character selective erase, plus the live
+private-mode reader shared by DECRQM and AxSSH's XTSAVE, and VT52 screen-mode
+transitions, active-page rectangular editing, per-screen Kitty keyboard mode
+stacks, and xterm modifyOtherKeys state. The upstream license is retained.
 
 ```text
                               Apache License
@@ -242,7 +244,8 @@ limitations under the License.
 
 ## VTE
 
-AxSSH distributes its local VTE 0.15.0 parser under the MIT option. The
+AxSSH distributes its local VTE 0.15.0 parser under the MIT option. Local
+dispatch additions include XTSAVE, XTRESTORE, VT52 and DEC rectangle commands. The
 vendored source retains both upstream license files.
 
 ```text
