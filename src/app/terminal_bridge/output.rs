@@ -6,6 +6,11 @@ pub(in crate::app) fn process_terminal_output(
     terminal: &mut TerminalTabState,
     data: &[u8],
 ) -> Result<TerminalOutputEffects> {
+    let previous_size = terminal.terminal.as_ref().map(TerminalModel::backend_size);
+    let previous_selection_revision = terminal
+        .terminal
+        .as_ref()
+        .map(TerminalModel::selection_invalidation_revision);
     let (responses, title_update, bell, clipboard_store, clipboard_formatter) = {
         let model = terminal
             .terminal
@@ -19,6 +24,27 @@ pub(in crate::app) fn process_terminal_output(
             model.take_clipboard_load(),
         )
     };
+    if let Some(model) = terminal.terminal.as_ref() {
+        let size = model.backend_size();
+        if previous_size != Some(size)
+            && let Some(worker) = terminal.worker.as_ref()
+        {
+            worker
+                .request_resize_with_pixels(
+                    size.columns(),
+                    size.rows(),
+                    size.pixel_width(),
+                    size.pixel_height(),
+                )
+                .context("cannot queue protocol-selected terminal size")?;
+        }
+        if previous_size != Some(size)
+            || previous_selection_revision != Some(model.selection_invalidation_revision())
+        {
+            terminal.discard_pending_terminal_snapshot();
+            terminal.invalidate_selection();
+        }
+    }
     let clipboard_permission_generation = terminal
         .terminal
         .as_ref()

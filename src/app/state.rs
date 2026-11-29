@@ -204,6 +204,7 @@ struct PendingClipboardRead {
 /// alter a styled row.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct TerminalVisibleState {
+    fixed_columns: Option<u32>,
     line_count: usize,
     max_columns: usize,
     cursor_row: usize,
@@ -228,6 +229,7 @@ impl From<&TerminalSnapshot> for TerminalVisibleState {
     fn from(snapshot: &TerminalSnapshot) -> Self {
         Self {
             line_count: snapshot.lines.len(),
+            fixed_columns: snapshot.fixed_columns,
             max_columns: snapshot.max_columns,
             cursor_row: snapshot.cursor_row,
             cursor_column: snapshot.cursor_column,

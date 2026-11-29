@@ -4,7 +4,6 @@ mod terminal;
 
 use super::*;
 use ax_ssh::config::{WORKSPACE_SNAPSHOT_VERSION, WorkspaceSnapshot};
-use ax_ssh::terminal_dimensions::TerminalSize;
 
 impl AppState {
     pub(in crate::app) fn microphone_in_use(&self) -> bool {

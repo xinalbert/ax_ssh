@@ -429,6 +429,7 @@ pub(super) fn set_ui_theme_palette(ui: &AppWindow, palette: &ThemePalette, light
 
 pub(in crate::app) fn empty_terminal_snapshot() -> TerminalSnapshot {
     TerminalSnapshot {
+        fixed_columns: None,
         lines: vec![Arc::new(Default::default())],
         dirty_rows: vec![0],
         full_refresh: true,
@@ -471,6 +472,7 @@ pub(in crate::app) fn terminal_render_line(line: RenderedTerminalLine) -> Termin
             foreground: to_slint_color(run.foreground),
             underline_style: terminal_underline_style(run.underline_style),
             strikethrough: run.strikethrough,
+            blink: terminal_blink(run.blink),
         })
         .collect::<Vec<_>>();
     let runs = line
@@ -479,6 +481,13 @@ pub(in crate::app) fn terminal_render_line(line: RenderedTerminalLine) -> Termin
         .map(terminal_render_run)
         .collect::<Vec<_>>();
     TerminalRenderLine {
+        line_size: match line.size {
+            ax_ssh::terminal::TerminalLineSize::Normal => 0,
+            ax_ssh::terminal::TerminalLineSize::DoubleWidth => 1,
+            ax_ssh::terminal::TerminalLineSize::DoubleHeightTop => 2,
+            ax_ssh::terminal::TerminalLineSize::DoubleHeightBottom => 3,
+        },
+        blinking: runs.iter().any(|run| run.blink != 0),
         source_revision_low: line.source_revision as u32 as i32,
         source_revision_high: (line.source_revision >> 32) as u32 as i32,
         render_cache_key_low: line.render_cache_key as u32 as i32,
@@ -500,6 +509,14 @@ fn terminal_underline_style(style: ax_ssh::terminal::TerminalUnderlineStyle) -> 
     }
 }
 
+fn terminal_blink(blink: ax_ssh::terminal::TerminalBlink) -> i32 {
+    match blink {
+        ax_ssh::terminal::TerminalBlink::None => 0,
+        ax_ssh::terminal::TerminalBlink::Slow => 1,
+        ax_ssh::terminal::TerminalBlink::Rapid => 2,
+    }
+}
+
 pub(in crate::app) fn terminal_render_run(run: RenderedTerminalRun) -> TerminalRenderRun {
     TerminalRenderRun {
         text: run.text.into(),
@@ -509,6 +526,7 @@ pub(in crate::app) fn terminal_render_run(run: RenderedTerminalRun) -> TerminalR
         foreground: to_slint_color(run.foreground),
         bold: run.bold,
         italic: run.italic,
+        blink: terminal_blink(run.blink),
         font_role: terminal_font_role(run.font_role),
         fixed_spacing: run.fixed_spacing,
         fill_path: run.geometry.fill.into(),

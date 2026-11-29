@@ -5,6 +5,11 @@ use base64::Engine as _;
 use super::*;
 
 mod protocol_base;
+mod protocol_columns;
+mod protocol_core;
+mod protocol_line_size;
+mod protocol_margins;
+mod protocol_protection;
 
 #[test]
 fn parses_colored_output_and_carriage_return_updates() {

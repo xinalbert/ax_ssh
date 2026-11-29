@@ -139,6 +139,7 @@ fn same_style(left: &RenderedTerminalRun, right: &RenderedTerminalRun) -> bool {
         && left.decoration_foreground == right.decoration_foreground
         && left.bold == right.bold
         && left.italic == right.italic
+        && left.blink == right.blink
         && left.underline == right.underline
         && left.underline_style == right.underline_style
         && left.strikethrough == right.strikethrough

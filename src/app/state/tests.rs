@@ -1317,6 +1317,33 @@ fn restored_terminal_can_reflow_to_measured_size_before_a_worker_exists() {
 }
 
 #[test]
+fn protocol_columns_survive_pane_resize_and_ris_returns_to_latest_layout() {
+    let mut state = test_state();
+    let id = state.open_local_shell_tab();
+    state
+        .resize_terminal_with_metrics(id, 96, 24, 9.4, 18.6)
+        .unwrap();
+    let revision = state.terminal(id).unwrap().selection_revision;
+    process_terminal_output(state.terminal_mut(id).unwrap(), b"\x1b[?3hA").unwrap();
+    assert!(state.terminal(id).unwrap().selection_revision > revision);
+    let revision = state.terminal(id).unwrap().selection_revision;
+    process_terminal_output(state.terminal_mut(id).unwrap(), b"\x1b[?3h").unwrap();
+    assert!(state.terminal(id).unwrap().selection_revision > revision);
+    assert!(
+        state
+            .resize_terminal_with_metrics(id, 110, 30, 9.25, 18.75)
+            .unwrap()
+    );
+    let model = state.terminal(id).unwrap().terminal.as_ref().unwrap();
+    assert_eq!((model.size().columns(), model.size().rows()), (132, 30));
+    assert_eq!(model.backend_size().pixel_width(), 1221);
+    process_terminal_output(state.terminal_mut(id).unwrap(), b"\x1bc").unwrap();
+    let model = state.terminal(id).unwrap().terminal.as_ref().unwrap();
+    assert_eq!((model.size().columns(), model.size().rows()), (110, 30));
+    assert_eq!(model.fixed_columns(), None);
+}
+
+#[test]
 fn sftp_snapshots_require_connected_sftp_tabs_and_remain_isolated() {
     let mut state = test_state();
     let first_profile = SessionProfile::new("first", "first.example", "alice");
@@ -1363,6 +1390,39 @@ fn sftp_snapshots_require_connected_sftp_tabs_and_remain_isolated() {
 
     assert!(state.activate_tab(local));
     assert!(!state.active_snapshot().sftp.available);
+}
+
+#[test]
+fn line_size_changes_invalidate_local_selection_without_resizing_the_page() {
+    use crate::app::terminal_bridge::process_terminal_output;
+
+    let mut state = test_state();
+    let id = state.open_local_shell_tab();
+    let size = state
+        .terminal(id)
+        .unwrap()
+        .terminal
+        .as_ref()
+        .unwrap()
+        .backend_size();
+    for sequence in [b"\x1b#6".as_slice(), b"\x1b#3", b"\x1b#4", b"\x1b[?69h"] {
+        let revision = state.terminal(id).unwrap().selection_revision;
+        process_terminal_output(state.terminal_mut(id).unwrap(), sequence).unwrap();
+        assert!(state.terminal(id).unwrap().selection_revision > revision);
+        assert_eq!(
+            state
+                .terminal(id)
+                .unwrap()
+                .terminal
+                .as_ref()
+                .unwrap()
+                .backend_size(),
+            size
+        );
+    }
+    let revision = state.terminal(id).unwrap().selection_revision;
+    process_terminal_output(state.terminal_mut(id).unwrap(), b"\x1b#6").unwrap();
+    assert_eq!(state.terminal(id).unwrap().selection_revision, revision);
 }
 
 #[test]
@@ -3227,6 +3287,43 @@ fn cursor_visibility_publishes_hidden_redraw_without_a_grace_period() {
     assert_eq!((after.cursor_row, after.cursor_column), (2, 4));
     assert_eq!(after.lines[0], hidden.lines[0]);
     assert_eq!(after.lines[1], hidden.lines[1]);
+}
+
+#[test]
+fn screen_reverse_without_new_text_publishes_blank_canvas_and_unchanged_copy() {
+    let mut state = test_state();
+    let profile = SessionProfile::new_telnet("console", "127.0.0.1");
+    let tab_id = state.open_terminal_tab(&profile);
+    let terminal = state.terminal_mut(tab_id).unwrap();
+    terminal.connected = true;
+    assert!(terminal.prepare_terminal_output_snapshot());
+    let before = terminal.terminal_snapshot_for_ui().unwrap();
+    assert!(before.lines.iter().all(|line| line.runs.is_empty()));
+    process_terminal_output(terminal, b"\x1b[?5h").unwrap();
+    assert!(
+        terminal.prepare_terminal_output_snapshot(),
+        "blank canvas modes must be admitted"
+    );
+    let after = terminal.terminal_snapshot_for_ui().unwrap();
+    assert_ne!(after.background_color, before.background_color);
+    assert!(after.lines.iter().all(|line| line.runs.is_empty()));
+    assert!(
+        before
+            .lines
+            .iter()
+            .zip(&after.lines)
+            .all(|(left, right)| Arc::ptr_eq(left, right)),
+        "canvas changes retain the empty row snapshots"
+    );
+    assert_eq!(terminal.terminal.as_ref().unwrap().contents(), "");
+    assert!(
+        !terminal.prepare_terminal_output_snapshot(),
+        "unchanged frames are coalesced"
+    );
+    process_terminal_output(terminal, b"\x1b[?5l").unwrap();
+    assert!(terminal.prepare_terminal_output_snapshot());
+    let restored = terminal.terminal_snapshot_for_ui().unwrap();
+    assert_eq!(restored.background_color, before.background_color);
 }
 
 #[tokio::test(start_paused = true)]

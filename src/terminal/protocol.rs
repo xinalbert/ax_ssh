@@ -1,9 +1,11 @@
 //! AxSSH protocol behavior at the VTE dispatch boundary.
 
+use crate::terminal_dimensions::{TerminalGridMetrics, TerminalSize};
+use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::term::{Term, TermMode};
 use alacritty_terminal::vte::ansi::{
     Attr, CharsetIndex, ClearMode, CursorShape, CursorStyle, Handler, Hyperlink, KeyboardModes,
-    KeyboardModesApplyBehavior, LineClearMode, Mode, NamedPrivateMode, PrivateMode, Rgb,
+    KeyboardModesApplyBehavior, LineClearMode, LineSize, Mode, NamedPrivateMode, PrivateMode, Rgb,
     StandardCharset, TabulationClearMode,
 };
 
@@ -45,6 +47,9 @@ pub(super) struct ProtocolHandler<'a> {
     pub(super) events: &'a TerminalEventListener,
     pub(super) mouse_modes: &'a mut ExtendedMouseModes,
     pub(super) query_palette: &'a TerminalQueryPalette,
+    pub(super) grid_metrics: &'a mut Option<TerminalGridMetrics>,
+    pub(super) layout_size: TerminalSize,
+    pub(super) selection_invalidation_revision: &'a mut u64,
 }
 
 // Forward the terminal actions implemented by the locked Alacritty core.
@@ -92,10 +97,15 @@ impl Handler for ProtocolHandler<'_> {
         fn move_backward_tabs(count: u16);
         fn move_forward_tabs(count: u16);
         fn save_cursor_position();
+        fn set_horizontal_margins(left: usize, right: Option<usize>);
         fn restore_cursor_position();
+        fn set_character_protection(protected: bool);
         fn clear_line(mode: LineClearMode);
         fn clear_screen(mode: ClearMode);
+        fn selective_clear_line(mode: LineClearMode);
+        fn selective_clear_screen(mode: ClearMode);
         fn clear_tabs(mode: TabulationClearMode);
+        fn soft_reset();
         fn reverse_index();
         fn terminal_attribute(attr: Attr);
         fn set_mode(mode: Mode);
@@ -111,7 +121,6 @@ impl Handler for ProtocolHandler<'_> {
         fn decaln();
         fn push_title();
         fn pop_title();
-        fn text_area_size_pixels();
         fn text_area_size_chars();
         fn report_keyboard_mode();
         fn push_keyboard_mode(mode: KeyboardModes);
@@ -128,8 +137,11 @@ impl Handler for ProtocolHandler<'_> {
     }
 
     fn cell_size_pixels(&mut self) {
-        self.events
-            .send_protocol_event(TerminalProtocolEvent::GridSizeRequest(GridSizeQuery::Cell));
+        self.respond_grid_size(GridSizeQuery::Cell);
+    }
+
+    fn text_area_size_pixels(&mut self) {
+        self.respond_grid_size(GridSizeQuery::TextArea);
     }
 
     fn clipboard_selection(&mut self, target: &[u8], data: &[u8], terminator: &str) {
@@ -155,12 +167,42 @@ impl Handler for ProtocolHandler<'_> {
         self.term.set_hyperlink(bounded);
     }
 
+    fn set_line_size(&mut self, size: LineSize) {
+        let line = self.term.grid().cursor.point.line;
+        let previous = self.term.grid()[line].line_size;
+        self.term.set_line_size(size);
+        if self.term.grid()[line].line_size != previous {
+            *self.selection_invalidation_revision =
+                self.selection_invalidation_revision.wrapping_add(1);
+        }
+    }
+
     fn reset_state(&mut self) {
+        *self.selection_invalidation_revision =
+            self.selection_invalidation_revision.wrapping_add(1);
         *self.mouse_modes = ExtendedMouseModes::default();
+        let fixed = self.term.mode().contains(TermMode::FIXED_COLUMNS);
         self.term.reset_state();
+        if fixed {
+            self.term
+                .resize(super::model::TerminalDimensions::from_size(
+                    self.layout_size,
+                ));
+            self.refresh_grid_metrics();
+        }
     }
 
     fn set_private_mode(&mut self, mode: PrivateMode) {
+        if mode == NamedPrivateMode::LeftRightMargin.into()
+            && (0..self.term.screen_lines()).any(|row| {
+                !self.term.grid()[alacritty_terminal::index::Line(row as i32)]
+                    .line_size
+                    .is_normal()
+            })
+        {
+            *self.selection_invalidation_revision =
+                self.selection_invalidation_revision.wrapping_add(1);
+        }
         match mode {
             PrivateMode::Unknown(1048) => self.term.save_cursor_position(),
             PrivateMode::Unknown(1015) => {
@@ -184,6 +226,11 @@ impl Handler for ProtocolHandler<'_> {
             }
             _ => self.term.set_private_mode(mode),
         }
+        if mode == NamedPrivateMode::ColumnMode.into() {
+            *self.selection_invalidation_revision =
+                self.selection_invalidation_revision.wrapping_add(1);
+            self.refresh_grid_metrics();
+        }
     }
 
     fn unset_private_mode(&mut self, mode: PrivateMode) {
@@ -192,6 +239,11 @@ impl Handler for ProtocolHandler<'_> {
             PrivateMode::Unknown(1015) => self.mouse_modes.urxvt = false,
             PrivateMode::Unknown(1016) => self.mouse_modes.sgr_pixels = false,
             _ => self.term.unset_private_mode(mode),
+        }
+        if mode == NamedPrivateMode::ColumnMode.into() {
+            *self.selection_invalidation_revision =
+                self.selection_invalidation_revision.wrapping_add(1);
+            self.refresh_grid_metrics();
         }
     }
 
@@ -207,7 +259,25 @@ impl Handler for ProtocolHandler<'_> {
     }
 }
 
-fn default_query_color(index: usize, palette: TerminalQueryPalette) -> Rgb {
+impl ProtocolHandler<'_> {
+    fn respond_grid_size(&mut self, query: GridSizeQuery) {
+        if let Some(metrics) = *self.grid_metrics {
+            self.events
+                .send_protocol_event(TerminalProtocolEvent::PtyWrite(query.response(metrics)));
+        } else {
+            self.events
+                .send_protocol_event(TerminalProtocolEvent::GridSizeRequest(query));
+        }
+    }
+
+    fn refresh_grid_metrics(&mut self) {
+        if let Some(metrics) = self.grid_metrics.as_mut() {
+            *metrics = metrics.with_grid(self.term.columns(), self.term.screen_lines());
+        }
+    }
+}
+
+pub(super) fn default_query_color(index: usize, palette: TerminalQueryPalette) -> Rgb {
     let from_query_color = |color: TerminalQueryColor| Rgb {
         r: color.red,
         g: color.green,

@@ -39,19 +39,20 @@ impl AppState {
             .terminal
             .as_ref()
             .context("terminal tab has no terminal model")?;
+        let layout_size = current_size.size_for_layout(columns as usize, rows as usize);
         let metrics = TerminalGridMetrics::from_physical_cells(
-            columns as usize,
-            rows as usize,
+            layout_size.columns() as usize,
+            layout_size.rows() as usize,
             physical_cell_width,
             physical_cell_height,
         );
-        let size = metrics.map_or_else(
-            || TerminalSize::model(columns as usize, rows as usize),
-            TerminalGridMetrics::size,
-        );
+        let size = metrics.map_or_else(|| layout_size, TerminalGridMetrics::size);
         let characters_changed = current_size.size().columns() != size.columns()
             || current_size.size().rows() != size.rows();
         if !characters_changed && metrics.is_none() {
+            if let Some(model) = terminal.terminal.as_mut() {
+                model.resize(columns as usize, rows as usize);
+            }
             return Ok(false);
         }
         if let Some(worker) = terminal.worker.as_ref() {
@@ -66,9 +67,10 @@ impl AppState {
             .terminal
             .as_mut()
             .context("terminal tab has no terminal model")?;
+        let resized = model.resize(columns as usize, rows as usize);
         let responses = metrics.map_or_else(Vec::new, |metrics| model.set_grid_metrics(metrics));
         let sent_protocol_response = !responses.is_empty();
-        if characters_changed && model.resize(size.columns() as usize, size.rows() as usize) {
+        if resized {
             terminal.discard_pending_terminal_snapshot();
             terminal.invalidate_selection();
         }

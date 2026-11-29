@@ -294,8 +294,10 @@ fn geometry_uses_exact_eighths_and_keeps_unimplemented_glyphs_on_the_font_path()
 
 fn snapshot(style: TerminalStyle) -> TerminalSnapshot {
     TerminalSnapshot {
+        fixed_columns: None,
         lines: vec![Arc::new(TerminalStyledLine {
             revision: 1,
+            size: Default::default(),
             runs: vec![TerminalStyledRun {
                 text: "x".into(),
                 column: 0,
@@ -423,7 +425,12 @@ fn sgr_underline_color_overrides_the_text_foreground_for_decorations() {
 
 fn snapshot_line(runs: Vec<TerminalStyledRun>) -> TerminalSnapshot {
     TerminalSnapshot {
-        lines: vec![Arc::new(TerminalStyledLine { revision: 1, runs })],
+        fixed_columns: None,
+        lines: vec![Arc::new(TerminalStyledLine {
+            revision: 1,
+            size: Default::default(),
+            runs,
+        })],
         dirty_rows: vec![0],
         full_refresh: true,
         max_columns: 128,
@@ -493,6 +500,7 @@ fn compact_spans_omit_default_backgrounds_and_merge_adjacent_decorations() {
         decoration_foreground: foreground,
         bold: false,
         italic: false,
+        blink: TerminalBlink::None,
         underline,
         underline_style: if underline {
             TerminalUnderlineStyle::Single
@@ -535,6 +543,7 @@ fn compact_spans_omit_default_backgrounds_and_merge_adjacent_decorations() {
                 foreground,
                 underline_style: TerminalUnderlineStyle::Single,
                 strikethrough: false,
+                blink: TerminalBlink::None,
             },
             RenderedTerminalDecorationRun {
                 column: 4,
@@ -542,7 +551,175 @@ fn compact_spans_omit_default_backgrounds_and_merge_adjacent_decorations() {
                 foreground,
                 underline_style: TerminalUnderlineStyle::None,
                 strikethrough: true,
+                blink: TerminalBlink::None,
             },
+        ]
+    );
+}
+
+#[test]
+fn blinking_spans_keep_separate_glyphs_and_decorations_but_merge_backgrounds() {
+    let mut terminal = ax_ssh::terminal::TerminalModel::new(20, 3, 10);
+    terminal.process("\x1b[41;4;5m┌\x1b[6m─\x1b[25m┐".as_bytes());
+    let rendered = render_terminal(terminal.snapshot(), settings());
+    let line = &rendered.lines[0];
+    assert_eq!(line.backgrounds.len(), 1);
+    assert_eq!(line.backgrounds[0].cells, 3);
+    assert_eq!(
+        line.decorations.len(),
+        3,
+        "different blink phases cannot merge"
+    );
+    for (index, blink) in [
+        TerminalBlink::Slow,
+        TerminalBlink::Rapid,
+        TerminalBlink::None,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(line.runs[index].blink, blink);
+        assert_eq!(line.runs[index].column, index);
+        assert!(!line.runs[index].geometry.is_empty());
+        assert_eq!(line.decorations[index].blink, blink);
+    }
+    assert_eq!(terminal.selection_text(0, 0, 0, 2), "┌─┐");
+}
+
+#[test]
+fn sixteen_color_pairs_resolve_to_the_declared_palette_after_attribute_resets() {
+    let palette = TerminalPalette::for_scheme(settings().color_scheme);
+    for foreground in 0..16_usize {
+        for background in 0..16_usize {
+            let mut terminal = ax_ssh::terminal::TerminalModel::new(10, 3, 10);
+            let fg = if foreground < 8 {
+                30 + foreground
+            } else {
+                90 + foreground - 8
+            };
+            let bg = if background < 8 {
+                40 + background
+            } else {
+                100 + background - 8
+            };
+            terminal.process(format!("\x1b[{fg};{bg}mA\x1b[7mB\x1b[27mC\x1b[39;49mD").as_bytes());
+            let rendered = render_terminal(terminal.snapshot(), settings());
+            let run_for = |text: &str| {
+                rendered.lines[0]
+                    .runs
+                    .iter()
+                    .find(|run| run.text.contains(text))
+                    .unwrap()
+            };
+            assert_eq!(run_for("A").foreground, palette.ansi[foreground]);
+            assert_eq!(run_for("A").background, palette.ansi[background]);
+            assert_eq!(run_for("B").foreground, palette.ansi[background]);
+            assert_eq!(run_for("B").background, palette.ansi[foreground]);
+            assert_eq!(run_for("C").foreground, palette.ansi[foreground]);
+            assert_eq!(run_for("D").foreground, settings().default_foreground);
+            assert_eq!(run_for("D").background, settings().default_background);
+        }
+    }
+}
+
+#[test]
+fn screen_reverse_colors_preserve_explicit_rgb_and_sgr_inverse() {
+    let mut terminal = ax_ssh::terminal::TerminalModel::new(20, 4, 10);
+    terminal.set_query_palette(TerminalRenderer::new(settings()).query_palette());
+    terminal.process(
+        b"A\x1b[7mB\x1b[27;30;47mC\x1b[90;107mD\x1b[31;44mE\x1b[38;2;1;2;3;48;2;4;5;6mF\x1b[0m",
+    );
+    let before = terminal.snapshot();
+    terminal.process(b"\x1b[?5h");
+    let reversed = render_terminal(terminal.snapshot(), settings());
+    assert_eq!(reversed.foreground, settings().default_background);
+    assert_eq!(reversed.background, settings().default_foreground);
+    assert!(
+        reversed.lines[1].runs.is_empty(),
+        "blank rows use the reversed canvas"
+    );
+    let palette = TerminalPalette::for_scheme(settings().color_scheme);
+    let run_for = |text: &str| {
+        reversed.lines[0]
+            .runs
+            .iter()
+            .find(|run| run.text.contains(text))
+            .unwrap()
+    };
+    for (text, foreground, background) in [
+        (
+            "A",
+            settings().default_background,
+            settings().default_foreground,
+        ),
+        (
+            "B",
+            settings().default_foreground,
+            settings().default_background,
+        ),
+        ("C", palette.ansi[7], palette.ansi[0]),
+        ("D", palette.ansi[15], palette.ansi[8]),
+        ("E", palette.ansi[1], palette.ansi[4]),
+        ("F", RgbColor::new(1, 2, 3), RgbColor::new(4, 5, 6)),
+    ] {
+        assert_eq!(
+            (run_for(text).foreground, run_for(text).background),
+            (foreground, background),
+            "{text}"
+        );
+    }
+    terminal.process(b"\x1b[?5l");
+    let restored = terminal.snapshot();
+    assert_eq!(restored.lines[0].runs, before.lines[0].runs);
+    assert_eq!(terminal.selection_text(0, 0, 0, 5), "ABCDEF");
+}
+
+#[test]
+fn reversed_screen_refreshes_existing_rows_after_theme_and_osc_changes() {
+    let mut terminal = ax_ssh::terminal::TerminalModel::new(20, 4, 10);
+    let mut palette = TerminalRenderer::new(settings()).query_palette();
+    terminal.set_query_palette(palette);
+    terminal.process(b"plain\x1b[?5h");
+    let before = terminal.snapshot();
+    palette.foreground = ax_ssh::terminal::TerminalQueryColor {
+        red: 180,
+        green: 160,
+        blue: 140,
+    };
+    palette.background = ax_ssh::terminal::TerminalQueryColor {
+        red: 20,
+        green: 30,
+        blue: 40,
+    };
+    terminal.set_query_palette(palette);
+    let changed = terminal.snapshot();
+    assert!(changed.dirty_rows.contains(&0));
+    assert_ne!(changed.lines[0].revision, before.lines[0].revision);
+    let rendered = render_terminal(changed, settings());
+    assert_eq!(rendered.foreground, RgbColor::new(20, 30, 40));
+    assert_eq!(rendered.background, RgbColor::new(180, 160, 140));
+    assert_eq!(rendered.lines[0].runs[0].foreground, rendered.foreground);
+
+    terminal.process(b"\x1b]10;#123456\x07\x1b]11;#654321\x07\x1b]12;#112233\x07");
+    let source = terminal.snapshot();
+    let renderer = TerminalRenderer::with_terminal_defaults(
+        settings(),
+        source.foreground_color,
+        source.background_color,
+    );
+    assert_eq!(
+        renderer.cursor_color(source.cursor_color),
+        RgbColor::new(17, 34, 51)
+    );
+    let rendered = render_terminal(source, settings());
+    assert_eq!(rendered.foreground, RgbColor::new(101, 67, 33));
+    assert_eq!(rendered.background, RgbColor::new(18, 52, 86));
+    assert_eq!(rendered.lines[0].runs[0].foreground, rendered.foreground);
+    assert_eq!(
+        terminal.process_with_responses(b"\x1b]10;?\x07\x1b]11;?\x07"),
+        [
+            b"\x1b]10;rgb:1212/3434/5656\x07".as_slice(),
+            b"\x1b]11;rgb:6565/4343/2121\x07",
         ]
     );
 }

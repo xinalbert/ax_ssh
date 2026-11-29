@@ -82,11 +82,13 @@ impl TerminalSize {
 }
 
 /// Measured terminal grid with independently rounded cell and text-area pixels.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TerminalGridMetrics {
     size: TerminalSize,
     cell_width: u32,
     cell_height: u32,
+    physical_cell_width: f64,
+    physical_cell_height: f64,
 }
 
 impl TerminalGridMetrics {
@@ -114,11 +116,25 @@ impl TerminalGridMetrics {
             size,
             cell_width: round_pixels(cell_width),
             cell_height: round_pixels(cell_height),
+            physical_cell_width: cell_width,
+            physical_cell_height: cell_height,
         })
     }
 
     pub const fn size(self) -> TerminalSize {
         self.size
+    }
+
+    /// Keep exact measured advances when the protocol changes the page width.
+    pub(crate) fn with_grid(self, columns: usize, rows: usize) -> Self {
+        let mut size = TerminalSize::model(columns, rows);
+        size.pixel_width = (f64::from(size.columns) * self.physical_cell_width)
+            .round()
+            .max(1.0) as u32;
+        size.pixel_height = (f64::from(size.rows) * self.physical_cell_height)
+            .round()
+            .max(1.0) as u32;
+        Self { size, ..self }
     }
 
     pub(crate) const fn cell_width(self) -> u32 {

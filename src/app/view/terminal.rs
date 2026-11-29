@@ -466,6 +466,7 @@ fn terminal_pane_shallow_eq(current: &TerminalPaneView, updated: &TerminalPaneVi
         && current_terminal.selection_revision == updated_terminal.selection_revision
         && current_terminal.notice == updated_terminal.notice
         && current_terminal.content_columns == updated_terminal.content_columns
+        && current_terminal.fixed_columns == updated_terminal.fixed_columns
         && current_terminal.font_family == updated_terminal.font_family
         && current_terminal.emoji_font_family == updated_terminal.emoji_font_family
         && current_terminal.shortcut_fonts == updated_terminal.shortcut_fonts
@@ -682,6 +683,7 @@ pub(super) fn terminal_view_from_snapshot(
         render_lines: ModelRc::new(VecModel::from(lines)),
         cursor_state: ModelRc::new(VecModel::from(vec![cursor_state])),
         content_columns: snapshot.max_columns.min(i32::MAX as usize) as i32,
+        fixed_columns: snapshot.fixed_columns.unwrap_or_default() as i32,
         font_family: ui.get_terminal_font_family(),
         emoji_font_family: font_bridge::terminal_emoji_font_family().into(),
         shortcut_fonts: terminal_shortcut_fonts(ui),
@@ -797,6 +799,7 @@ fn terminal_view_from_snapshot_incremental(
     terminal.selection_revision = selection_revision;
     terminal.notice = terminal_notice_view(notice);
     terminal.content_columns = snapshot.max_columns.min(i32::MAX as usize) as i32;
+    terminal.fixed_columns = snapshot.fixed_columns.unwrap_or_default() as i32;
     terminal.font_family = ui.get_terminal_font_family();
     terminal.emoji_font_family = font_bridge::terminal_emoji_font_family().into();
     terminal.shortcut_fonts = terminal_shortcut_fonts(ui);

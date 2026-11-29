@@ -73,6 +73,7 @@ export struct TerminalPointerInput {
 }
 
 export struct TerminalViewState {
+    fixed_columns: int,
     media_mode: string,
     media_status: string,
     transcript: string,
@@ -387,12 +388,16 @@ export component TerminalPane inherits Rectangle {
     private property <length> physical-pixel: 1phx;
     // grid-clip is the VerticalLayout's stretched content item, so this uses
     // the pane's actual inner width after its horizontal padding.
-    private property <int> terminal-columns:
+    private property <int> layout-columns:
         max(Theme.terminal-grid-min-columns,
             min(Theme.terminal-grid-max-columns, floor(grid-clip.width / root.cell-width)));
+    private property <int> terminal-columns:
+        root.view.fixed_columns > 0 ? root.view.fixed_columns : root.layout-columns;
     private property <int> terminal-rows:
         max(Theme.terminal-grid-min-rows,
-            min(Theme.terminal-grid-max-rows, floor(grid-clip.height / root.cell-height)));
+            min(Theme.terminal-grid-max-rows, floor((grid-scroll.visible-height
+                - (root.view.fixed_columns > 0 && root.terminal-columns * root.cell-width > grid-scroll.visible-width
+                    ? Theme.terminal-horizontal-scrollbar-reserve : 0px)) / root.cell-height)));
     // Terminal cells are anchored at the text area's top-left corner. Any
     // residual height belongs below the final complete row, matching VT grids.
     private property <length> grid-top-offset: 0px;
@@ -404,17 +409,22 @@ export component TerminalPane inherits Rectangle {
     private property <length> cursor-cell-y:
         root.grid-top-offset + root.cursor-row-in-grid * root.cell-height;
     private property <length> cursor-cell-x:
-        root.cursor-column-in-grid * root.cell-width;
+        root.cursor-column-in-grid * root.cell-width * root.cursor-width-scale;
+    private property <int> cursor-width-scale:
+        root.cursor-row-in-grid < root.render-lines.length
+            && root.render-lines[root.cursor-row-in-grid].line_size != 0 ? 2 : 1;
+    private property <int> cursor-line-columns:
+        max(1, floor(root.terminal-columns / root.cursor-width-scale));
     // Snapshot delivery and a pending resize can briefly describe different
     // grid sizes. Keep every cursor surface inside the current measured grid
     // until the next terminal snapshot catches up.
     private property <int> cursor-row-in-grid:
         max(0, min(root.terminal-rows - 1, root.cursor-row));
     private property <int> cursor-column-in-grid:
-        max(0, min(root.terminal-columns - 1, root.cursor-column));
+        max(0, min(root.cursor-line-columns - 1, root.cursor-column));
     private property <int> cursor-cells-in-grid:
         max(1, min(root.cursor-cells,
-            root.terminal-columns - root.cursor-column-in-grid));
+            root.cursor-line-columns - root.cursor-column-in-grid));
     private property <bool> terminal-resize-pending: false;
     private property <int> terminal-resize-settle-ticks: 0;
     private property <bool> geometry-report-pending: false;
@@ -541,9 +551,24 @@ export component TerminalPane inherits Rectangle {
 
     function update-terminal-size() {
         if !root.terminal-id.is-empty {
-            root.resized(root.terminal-columns, root.terminal-rows, root.cell-width, root.cell-height);
+            root.resized(root.layout-columns, root.terminal-rows, root.cell-width, root.cell-height);
         }
     }
+
+    function reveal-terminal-cursor() {
+        if root.view.fixed_columns <= 0 {
+            grid-scroll.content-x = 0px;
+        } else if root.cursor-visible || ime-input.preedit-text != "" {
+            let right = root.cursor-cell-x + root.cursor-cells-in-grid * root.cell-width * root.cursor-width-scale;
+            let next = root.cursor-cell-x + grid-scroll.content-x < 0px
+                ? -root.cursor-cell-x
+                : (right + grid-scroll.content-x > grid-scroll.visible-width
+                    ? grid-scroll.visible-width - right : grid-scroll.content-x);
+            grid-scroll.content-x = max(min(0px, grid-scroll.visible-width - grid-scroll.content-width), min(0px, next));
+        }
+    }
+
+    changed cursor-cell-x => { root.reveal-terminal-cursor(); }
 
     function update-geometry-report() {
         root.geometry(
@@ -754,7 +779,11 @@ export component TerminalPane inherits Rectangle {
         });
     }
 
-    changed terminal-columns => { root.schedule-terminal-size-update(); }
+    changed terminal-columns => {
+        root.schedule-terminal-size-update();
+        root.reveal-terminal-cursor();
+    }
+    changed layout-columns => { root.schedule-terminal-size-update(); }
     changed terminal-rows => { root.schedule-terminal-size-update(); }
     changed cell-width => { root.schedule-terminal-size-update(); }
     changed cell-height => { root.schedule-terminal-size-update(); }
@@ -965,6 +994,7 @@ export component TerminalPane inherits Rectangle {
                 } else {
                     root.terminal-resize-pending = false;
                     root.update-terminal-size();
+                    root.reveal-terminal-cursor();
                 }
             }
         }
@@ -1018,8 +1048,9 @@ export component TerminalPane inherits Rectangle {
     }
 
     ime-input := TextInput {
+        changed preedit-text => { root.reveal-terminal-cursor(); }
         x: grid-clip.x + max(0px, min(grid-clip.width - 1px,
-            root.cursor-cell-x));
+            root.cursor-cell-x + grid-scroll.content-x));
         y: grid-clip.y + root.cursor-cell-y;
         width: Theme.hairline;
         height: root.cell-height;
@@ -1198,9 +1229,18 @@ export component TerminalPane inherits Rectangle {
             background: root.terminal-background;
             clip: true;
 
-            TerminalGrid {
+            grid-scroll := ScrollView {
                 width: parent.width;
                 height: parent.height;
+                vertical-scrollbar-policy: always-off;
+                horizontal-scrollbar-policy: root.view.fixed_columns > 0 ? as-needed : always-off;
+                content-width: max(self.visible-width, root.terminal-columns * root.cell-width);
+                content-height: self.visible-height;
+                mouse-drag-pan-enabled: false;
+
+            TerminalGrid {
+                width: grid-scroll.content-width;
+                height: grid-scroll.visible-height;
                 view: root.grid-view;
                 selection: root.grid-selection;
                 cell-width: root.cell-width;
@@ -1211,6 +1251,8 @@ export component TerminalPane inherits Rectangle {
                 cursor-y: root.cursor-cell-y;
                 cursor-blink: root.cursor-blink;
                 cursor-blink-enabled: root.cursor-blink-enabled;
+                text-blink-active: root.connected && ime-input.has-focus
+                    && !root.selecting && !root.selection-active;
                 preedit-text: ime-input.preedit-text;
                 right-click-pastes:
                     root.right-click-copy-or-paste || root.copy-selection-on-select;
@@ -1349,6 +1391,11 @@ export component TerminalPane inherits Rectangle {
                     root.apply-line-selection(row, column);
                 }
                 scrolled(row, column, x, y, vertical-lines, horizontal-lines, shift, alt, control) => {
+                    if root.view.fixed_columns > 0 && horizontal-lines != 0
+                        && (!root.view.mouse_wheel_reporting || shift) {
+                        grid-scroll.content-x = max(grid-scroll.visible-width - grid-scroll.content-width,
+                            min(0px, grid-scroll.content-x + horizontal-lines * root.cell-width));
+                    }
                     if root.view.mouse_wheel_reporting && !shift {
                         if vertical-lines != 0 {
                             root.emit-terminal-pointer-input(
@@ -1386,6 +1433,7 @@ export component TerminalPane inherits Rectangle {
                 copy-request => { root.copy-selection(); }
                 paste-request => { root.paste-from-clipboard(); }
                 select-all-request => { root.select-all-visible(); }
+            }
             }
         }
     }

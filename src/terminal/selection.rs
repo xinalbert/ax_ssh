@@ -25,6 +25,10 @@ impl TerminalModel {
             return None;
         }
         let line = Line(row as i32 - grid.display_offset() as i32);
+        let columns = grid[line].line_size.columns(grid.columns());
+        if column >= columns {
+            return None;
+        }
         let cell = &grid[line][Column(column)];
         if is_wide_continuation(cell) {
             return None;
@@ -39,7 +43,7 @@ impl TerminalModel {
             start -= 1;
         }
         let mut end = column.saturating_add(1);
-        while end < grid.columns() && same_link(&grid[line][Column(end)]) {
+        while end < columns && same_link(&grid[line][Column(end)]) {
             end += 1;
         }
         Some((hyperlink.uri().to_owned(), start, end))
@@ -55,9 +59,12 @@ impl TerminalModel {
     ) -> String {
         let grid = self.term.grid();
         let last_row = grid.screen_lines().saturating_sub(1);
-        let last_column = grid.columns().saturating_sub(1);
-        let mut start = (anchor_row.min(last_row), anchor_column.min(last_column));
-        let mut end = (focus_row.min(last_row), focus_column.min(last_column));
+        let page_last_column = grid.columns().saturating_sub(1);
+        let mut start = (
+            anchor_row.min(last_row),
+            anchor_column.min(page_last_column),
+        );
+        let mut end = (focus_row.min(last_row), focus_column.min(page_last_column));
         if start > end {
             std::mem::swap(&mut start, &mut end);
         }
@@ -66,11 +73,23 @@ impl TerminalModel {
         let mut contents = String::new();
         for row in start.0..=end.0 {
             let line = Line(row as i32 - display_offset);
-            let start_column = if row == start.0 { start.1 } else { 0 };
-            let end_column = if row == end.0 { end.1 } else { last_column };
+            let last_column = grid[line]
+                .line_size
+                .columns(grid.columns())
+                .saturating_sub(1);
+            let start_column = if row == start.0 {
+                start.1.min(last_column)
+            } else {
+                0
+            };
+            let end_column = if row == end.0 {
+                end.1.min(last_column)
+            } else {
+                last_column
+            };
             append_occupied_cells(&mut contents, grid, line, start_column, end_column);
             if row != end.0
-                && !grid[line][Column(last_column)]
+                && !grid[line][Column(grid.columns() - 1)]
                     .flags
                     .contains(Flags::WRAPLINE)
             {
@@ -89,12 +108,16 @@ impl TerminalModel {
         let grid = self.term.grid();
         let rows = grid.screen_lines();
         let columns = grid.columns();
-        if rows == 0 || columns == 0 || row >= rows || column >= columns {
+        if rows == 0 || columns == 0 || row >= rows {
             return None;
         }
 
         let display_offset = grid.display_offset() as i32;
         let line = Line(row as i32 - display_offset);
+        let line_columns = grid[line].line_size.columns(columns);
+        if column >= line_columns {
+            return None;
+        }
         let point = Point::new(line, Column(column));
         let selection = Selection::new(selection_type, point, Side::Left);
         let range = selection.to_range(&self.term)?;
@@ -107,16 +130,28 @@ impl TerminalModel {
             return None;
         }
 
-        let last_column = columns - 1;
         let start_column = if range.start.line.0 < visible_top {
             0
         } else {
-            range.start.column.0.min(last_column)
+            range.start.column.0.min(
+                grid[Line(start_line)]
+                    .line_size
+                    .columns(columns)
+                    .saturating_sub(1),
+            )
         };
         let end_column = if range.end.line.0 > visible_bottom {
-            last_column
+            grid[Line(end_line)]
+                .line_size
+                .columns(columns)
+                .saturating_sub(1)
         } else {
-            range.end.column.0.min(last_column)
+            range.end.column.0.min(
+                grid[Line(end_line)]
+                    .line_size
+                    .columns(columns)
+                    .saturating_sub(1),
+            )
         };
 
         Some(TerminalSelectionRange {
@@ -165,7 +200,7 @@ impl TerminalModel {
         column: usize,
     ) -> Option<TerminalTargetContext> {
         let grid = self.term.grid();
-        if grid.columns() == 0 || row >= grid.screen_lines() || column >= grid.columns() {
+        if grid.columns() == 0 || row >= grid.screen_lines() {
             return None;
         }
         let (_, clicked_character) = self.visible_row_text_at_cell(row, column)?;
@@ -235,6 +270,9 @@ impl TerminalModel {
             return None;
         }
         let line = Line(row as i32 - grid.display_offset() as i32);
+        if column >= grid[line].line_size.columns(grid.columns()) {
+            return None;
+        }
         let last_column = occupied_end_column(grid, line, grid.columns().saturating_sub(1))?;
         if column > last_column {
             return None;

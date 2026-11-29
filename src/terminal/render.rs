@@ -4,8 +4,8 @@ use super::*;
 
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line, Point};
-use alacritty_terminal::term::TermDamage;
 use alacritty_terminal::term::cell::{Cell, Flags};
+use alacritty_terminal::term::{TermDamage, TermMode};
 use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor};
 
 impl TerminalModel {
@@ -35,6 +35,7 @@ impl TerminalModel {
             .unwrap_or_else(|| " ".to_owned());
 
         TerminalSnapshot {
+            fixed_columns: self.fixed_columns(),
             lines: self.snapshot_lines.clone(),
             dirty_rows: damage.dirty_rows,
             full_refresh: damage.full_refresh,
@@ -45,9 +46,21 @@ impl TerminalModel {
             cursor_visible,
             cursor_shape,
             cursor_blinking: self.term.cursor_style().blinking,
-            foreground_color: terminal_color(&self.term, Color::Named(NamedColor::Foreground)),
-            background_color: terminal_color(&self.term, Color::Named(NamedColor::Background)),
-            cursor_color: terminal_color(&self.term, Color::Named(NamedColor::Cursor)),
+            foreground_color: display_color(
+                &self.term,
+                &self.query_palette,
+                Color::Named(NamedColor::Foreground),
+            ),
+            background_color: display_color(
+                &self.term,
+                &self.query_palette,
+                Color::Named(NamedColor::Background),
+            ),
+            cursor_color: display_color(
+                &self.term,
+                &self.query_palette,
+                Color::Named(NamedColor::Cursor),
+            ),
             cursor_text,
             display_offset: content.display_offset,
             viewport_mode: self.viewport_mode(),
@@ -85,11 +98,11 @@ impl TerminalModel {
                 if row >= rows {
                     continue;
                 }
-                let mut line = styled_line(&self.term, row, columns);
+                let mut line = styled_line(&self.term, &self.query_palette, row, columns);
                 if self
                     .snapshot_lines
                     .get(row)
-                    .is_some_and(|current| current.runs == line.runs)
+                    .is_some_and(|current| current.runs == line.runs && current.size == line.size)
                 {
                     continue;
                 }
@@ -100,11 +113,11 @@ impl TerminalModel {
         } else {
             let mut lines = Vec::with_capacity(rows);
             for row in 0..rows {
-                let mut line = styled_line(&self.term, row, columns);
+                let mut line = styled_line(&self.term, &self.query_palette, row, columns);
                 if let Some(current) = self
                     .snapshot_lines
                     .get(row)
-                    .filter(|current| current.runs == line.runs)
+                    .filter(|current| current.runs == line.runs && current.size == line.size)
                 {
                     lines.push(Arc::clone(current));
                 } else {
@@ -188,6 +201,7 @@ pub(super) fn occupied_end_column(
     line: Line,
     maximum: usize,
 ) -> Option<usize> {
+    let maximum = maximum.min(grid[line].line_size.columns(grid.columns()) - 1);
     (0..=maximum)
         .rev()
         .find(|column| !is_default_blank(&grid[line][Column(*column)]))
@@ -230,18 +244,83 @@ fn terminal_color(term: &Term<TerminalEventListener>, color: Color) -> TerminalC
     }
 }
 
-fn terminal_style(term: &Term<TerminalEventListener>, cell: &Cell) -> TerminalStyle {
+/// DECSCNM projects logical colors; it never edits cells or the OSC palette.
+fn display_color(
+    term: &Term<TerminalEventListener>,
+    palette: &TerminalQueryPalette,
+    color: Color,
+) -> TerminalColor {
+    if !term.mode().contains(TermMode::REVERSE_VIDEO) {
+        return terminal_color(term, color);
+    }
+    let reversed_index = |index| match index {
+        0 => 7,
+        7 => 0,
+        8 => 15,
+        15 => 8,
+        index => index,
+    };
+    let default_color = |named: NamedColor, fallback: TerminalQueryColor| {
+        term.colors()[named as usize].map_or(
+            TerminalColor::Rgb {
+                red: fallback.red,
+                green: fallback.green,
+                blue: fallback.blue,
+            },
+            |rgb| TerminalColor::Rgb {
+                red: rgb.r,
+                green: rgb.g,
+                blue: rgb.b,
+            },
+        )
+    };
+    match color {
+        Color::Named(NamedColor::Foreground) => {
+            default_color(NamedColor::Background, palette.background)
+        }
+        Color::Named(NamedColor::Background) => {
+            default_color(NamedColor::Foreground, palette.foreground)
+        }
+        Color::Named(NamedColor::Cursor) => {
+            let foreground = term.colors()[NamedColor::Foreground].unwrap_or_else(|| {
+                super::protocol::default_query_color(NamedColor::Foreground as usize, *palette)
+            });
+            match term.colors()[NamedColor::Cursor] {
+                Some(cursor) if cursor != foreground => terminal_color(term, color),
+                _ => default_color(NamedColor::Background, palette.background),
+            }
+        }
+        Color::Indexed(index) => terminal_color(term, Color::Indexed(reversed_index(index))),
+        Color::Named(named) if (named as usize) < 16 => {
+            terminal_color(term, Color::Indexed(reversed_index(named as u8)))
+        }
+        _ => terminal_color(term, color),
+    }
+}
+
+fn terminal_style(
+    term: &Term<TerminalEventListener>,
+    palette: &TerminalQueryPalette,
+    cell: &Cell,
+) -> TerminalStyle {
     TerminalStyle {
-        foreground: terminal_color(term, cell.fg),
-        background: terminal_color(term, cell.bg),
+        foreground: display_color(term, palette, cell.fg),
+        background: display_color(term, palette, cell.bg),
         bold: cell.flags.contains(Flags::BOLD),
         dim: cell.flags.contains(Flags::DIM),
         italic: cell.flags.contains(Flags::ITALIC),
+        blink: if cell.flags.contains(Flags::RAPID_BLINK) {
+            TerminalBlink::Rapid
+        } else if cell.flags.contains(Flags::SLOW_BLINK) {
+            TerminalBlink::Slow
+        } else {
+            TerminalBlink::None
+        },
         underline: cell.flags.intersects(Flags::ALL_UNDERLINES),
         underline_style: terminal_underline_style(cell.flags),
         underline_color: cell
             .underline_color()
-            .map(|color| terminal_color(term, color)),
+            .map(|color| display_color(term, palette, color)),
         strikethrough: cell.flags.contains(Flags::STRIKEOUT),
         inverse: cell.flags.contains(Flags::INVERSE),
         hidden: cell.flags.contains(Flags::HIDDEN),
@@ -359,11 +438,28 @@ fn text_batch_kind(cell: &Cell) -> Option<TextBatchKind> {
 
 pub(super) fn styled_line(
     term: &Term<TerminalEventListener>,
+    palette: &TerminalQueryPalette,
     row: usize,
     columns: usize,
 ) -> TerminalStyledLine {
     let grid = term.grid();
     let line = Line(row as i32 - grid.display_offset() as i32);
+    let size = match grid[line].line_size {
+        alacritty_terminal::vte::ansi::LineSize::Normal => TerminalLineSize::Normal,
+        alacritty_terminal::vte::ansi::LineSize::DoubleWidth => TerminalLineSize::DoubleWidth,
+        alacritty_terminal::vte::ansi::LineSize::DoubleHeightTop => {
+            TerminalLineSize::DoubleHeightTop
+        }
+        alacritty_terminal::vte::ansi::LineSize::DoubleHeightBottom => {
+            TerminalLineSize::DoubleHeightBottom
+        }
+    };
+    let columns = grid[line].line_size.columns(columns);
+    let canvas_background = if term.mode().contains(TermMode::REVERSE_VIDEO) {
+        display_color(term, palette, Color::Named(NamedColor::Background))
+    } else {
+        TerminalColor::Default
+    };
     let mut runs = Vec::new();
     let mut column = 0;
     while column < columns {
@@ -372,7 +468,7 @@ pub(super) fn styled_line(
             column += 1;
             continue;
         }
-        let style = terminal_style(term, cell);
+        let style = terminal_style(term, palette, cell);
         let hyperlink = cell.hyperlink();
         let start_column = column;
         let is_wide = cell.flags.contains(Flags::WIDE_CHAR);
@@ -387,7 +483,7 @@ pub(super) fn styled_line(
                 let next = &grid[line][Column(column)];
                 if next.flags.contains(Flags::WIDE_CHAR)
                     || is_wide_continuation(next)
-                    || terminal_style(term, next) != style
+                    || terminal_style(term, palette, next) != style
                     || next.hyperlink() != hyperlink
                     || batch_kind.is_none()
                     || text_batch_kind(next) != batch_kind
@@ -401,7 +497,7 @@ pub(super) fn styled_line(
         }
 
         let invisible_default = text.chars().all(|character| character == ' ')
-            && style.background == TerminalColor::Default
+            && style.background == canvas_background
             // Inverse spaces paint the foreground as a visible background.
             && !style.inverse
             && !style.underline
@@ -416,5 +512,9 @@ pub(super) fn styled_line(
             });
         }
     }
-    TerminalStyledLine { revision: 0, runs }
+    TerminalStyledLine {
+        revision: 0,
+        size,
+        runs,
+    }
 }

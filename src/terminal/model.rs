@@ -32,6 +32,8 @@ impl TerminalModel {
             protocol_listener,
             query_palette: TerminalQueryPalette::default(),
             grid_metrics: None,
+            layout_size: TerminalSize::model(columns, rows),
+            selection_invalidation_revision: 0,
             pending_grid_queries: Vec::new(),
             scrollback_lines,
             snapshot_lines: Vec::new(),
@@ -80,6 +82,9 @@ impl TerminalModel {
             events: &self.protocol_listener,
             mouse_modes: &mut self.extended_mouse_modes,
             query_palette: &self.query_palette,
+            grid_metrics: &mut self.grid_metrics,
+            layout_size: self.layout_size,
+            selection_invalidation_revision: &mut self.selection_invalidation_revision,
         };
         handle(&mut self.processor, &mut handler);
     }
@@ -141,6 +146,8 @@ impl TerminalModel {
     /// bounded `CSI 14 t` and `CSI 16 t` requests deferred until the first
     /// layout completed.
     pub fn set_grid_metrics(&mut self, metrics: TerminalGridMetrics) -> Vec<Vec<u8>> {
+        let metrics =
+            metrics.with_grid(self.size().columns() as usize, self.size().rows() as usize);
         if self.grid_metrics == Some(metrics) {
             return Vec::new();
         }
@@ -155,6 +162,11 @@ impl TerminalModel {
     /// Explicit colors set by the terminal application continue to take
     /// precedence through Alacritty's dynamic color table.
     pub fn set_query_palette(&mut self, palette: TerminalQueryPalette) {
+        if self.query_palette != palette && self.term.mode().contains(TermMode::REVERSE_VIDEO) {
+            // Reverse-video defaults are concrete colors in the snapshot.
+            // Theme/palette changes must refresh existing rows as well.
+            self.snapshot_columns = 0;
+        }
         self.query_palette = palette;
     }
 
@@ -408,7 +420,8 @@ impl TerminalModel {
     }
 
     pub fn resize(&mut self, columns: usize, rows: usize) -> bool {
-        let dimensions = TerminalDimensions::from_size(TerminalSize::model(columns, rows));
+        self.layout_size = TerminalSize::model(columns, rows);
+        let dimensions = TerminalDimensions::from_size(self.size_for_layout(columns, rows));
         let grid = self.term.grid();
         if grid.columns() == dimensions.columns && grid.screen_lines() == dimensions.rows {
             return false;
@@ -417,6 +430,9 @@ impl TerminalModel {
         let preserve_viewport =
             !self.is_alternate_screen() && (self.viewport_detached || previous_display_offset > 0);
         self.term.resize(dimensions);
+        if let Some(metrics) = self.grid_metrics.as_mut() {
+            *metrics = metrics.with_grid(dimensions.columns, dimensions.rows);
+        }
         if preserve_viewport {
             let grid = self.term.grid();
             let target_display_offset =
@@ -438,6 +454,35 @@ impl TerminalModel {
     pub fn size(&self) -> TerminalSize {
         let grid = self.term.grid();
         TerminalSize::model(grid.columns(), grid.screen_lines())
+    }
+
+    /// Fixed protocol columns override only the measured pane's column count.
+    pub fn size_for_layout(&self, columns: usize, rows: usize) -> TerminalSize {
+        TerminalSize::model(
+            self.fixed_columns().map_or(columns, |value| value as usize),
+            rows,
+        )
+    }
+
+    pub fn fixed_columns(&self) -> Option<u32> {
+        self.term.mode().contains(TermMode::FIXED_COLUMNS).then(|| {
+            if self.term.mode().contains(TermMode::COLUMNS_132) {
+                132
+            } else {
+                80
+            }
+        })
+    }
+
+    /// Page replacement invalidates local selections even at the same dimensions.
+    pub fn selection_invalidation_revision(&self) -> u64 {
+        self.selection_invalidation_revision
+    }
+
+    /// The current page plus measured physical pixels for the same transport.
+    pub fn backend_size(&self) -> TerminalSize {
+        self.grid_metrics
+            .map_or_else(|| self.size(), TerminalGridMetrics::size)
     }
 
     pub fn set_scrollback_lines(&mut self, scrollback_lines: usize) {
@@ -583,7 +628,7 @@ impl TerminalModel {
 }
 
 #[derive(Clone, Copy)]
-struct TerminalDimensions {
+pub(super) struct TerminalDimensions {
     columns: usize,
     rows: usize,
 }
@@ -593,7 +638,7 @@ impl TerminalDimensions {
         Self::from_size(TerminalSize::model(columns, rows))
     }
 
-    fn from_size(size: TerminalSize) -> Self {
+    pub(super) fn from_size(size: TerminalSize) -> Self {
         Self {
             columns: size.columns() as usize,
             rows: size.rows() as usize,
@@ -632,7 +677,7 @@ fn protocol_response(response: Vec<u8>) -> Option<Vec<u8>> {
 }
 
 impl GridSizeQuery {
-    fn response(&self, metrics: TerminalGridMetrics) -> Vec<u8> {
+    pub(super) fn response(&self, metrics: TerminalGridMetrics) -> Vec<u8> {
         match self {
             Self::TextArea => {
                 let size = metrics.size();

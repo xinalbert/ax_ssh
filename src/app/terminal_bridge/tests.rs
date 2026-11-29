@@ -274,6 +274,50 @@ fn terminal_output_preserves_local_selection_revision() {
 
 #[cfg(not(windows))]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn protocol_columns_reach_the_live_local_pty_before_later_output() {
+    let mut app = AppState::new(
+        ConfigStore::new(
+            std::env::temp_dir().join(format!("axssh-column-pty-{}.json", Uuid::new_v4())),
+        ),
+        SessionStore::default(),
+    );
+    let id = app.open_local_shell_tab();
+    app.resize_terminal_with_metrics(id, 96, 24, 9.4, 18.6)
+        .unwrap();
+    let (worker, mut events) =
+        LocalShellHandle::spawn(ax_ssh::local_shell::SYSTEM_SHELL.into(), 96, 24);
+    app.terminal_mut(id).unwrap().worker = Some(TerminalWorker::Local(worker));
+    for (bytes, expected) in [
+        (b"\x1b[?3h".as_slice(), (132, 24)),
+        (b"\x1b[?3l", (80, 24)),
+        (b"\x1bc", (96, 24)),
+    ] {
+        process_terminal_output(app.terminal_mut(id).unwrap(), bytes).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                match events.recv().await.expect("PTY remains alive") {
+                    LocalShellEvent::Resized { columns, rows } => {
+                        assert_eq!((columns, rows), expected);
+                        break;
+                    }
+                    LocalShellEvent::Failed(error) => panic!("PTY failed: {error}"),
+                    LocalShellEvent::Exited { status } => panic!("PTY exited early: {status}"),
+                    _ => {}
+                }
+            }
+        })
+        .await
+        .expect("bounded platform resize acknowledgement");
+    }
+    let worker = app.terminal_mut(id).unwrap().worker.take().unwrap();
+    assert!(matches!(worker, TerminalWorker::Local(_)));
+    if let TerminalWorker::Local(worker) = worker {
+        worker.shutdown().await.unwrap();
+    }
+}
+
+#[cfg(not(windows))]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn finishing_local_terminal_registers_cleanup_before_releasing_state() {
     let state = Arc::new(Mutex::new(AppState::new(
         ConfigStore::new(

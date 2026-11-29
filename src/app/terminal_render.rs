@@ -6,8 +6,8 @@ use ax_ssh::config::TerminalColorScheme;
 #[cfg(test)]
 use ax_ssh::terminal::TerminalSnapshot;
 use ax_ssh::terminal::{
-    TerminalColor, TerminalQueryColor, TerminalQueryPalette, TerminalStyle, TerminalStyledLine,
-    TerminalStyledRun, TerminalUnderlineStyle,
+    TerminalBlink, TerminalColor, TerminalQueryColor, TerminalQueryPalette, TerminalStyle,
+    TerminalStyledLine, TerminalStyledRun, TerminalUnderlineStyle,
 };
 
 mod geometry;
@@ -113,6 +113,7 @@ pub(super) struct RenderedTerminal {
 }
 
 pub(super) struct RenderedTerminalLine {
+    pub(super) size: ax_ssh::terminal::TerminalLineSize,
     pub(super) source_revision: u64,
     pub(super) render_cache_key: u64,
     pub(super) backgrounds: Vec<RenderedTerminalBackgroundRun>,
@@ -134,6 +135,7 @@ pub(super) struct RenderedTerminalDecorationRun {
     pub(super) foreground: RgbColor,
     pub(super) underline_style: TerminalUnderlineStyle,
     pub(super) strikethrough: bool,
+    pub(super) blink: TerminalBlink,
 }
 
 #[derive(Clone)]
@@ -147,6 +149,7 @@ pub(super) struct RenderedTerminalRun {
     pub(super) decoration_foreground: RgbColor,
     pub(super) bold: bool,
     pub(super) italic: bool,
+    pub(super) blink: TerminalBlink,
     pub(super) underline: bool,
     pub(super) underline_style: TerminalUnderlineStyle,
     pub(super) strikethrough: bool,
@@ -274,6 +277,7 @@ fn render_line(
     let backgrounds = merged_background_runs(&runs, palette.background);
     let decorations = compact_decoration_runs(&runs);
     RenderedTerminalLine {
+        size: line.size,
         source_revision: line.revision,
         render_cache_key,
         backgrounds,
@@ -305,6 +309,7 @@ fn push_decoration_run(
         && previous.strikethrough == strikethrough
         && previous.underline_style == underline_style
         && previous.foreground == run.decoration_foreground
+        && previous.blink == run.blink
         && previous.column.saturating_add(previous.cells) == run.column
     {
         previous.cells = previous.cells.saturating_add(run.cells);
@@ -316,6 +321,7 @@ fn push_decoration_run(
         foreground: run.decoration_foreground,
         underline_style,
         strikethrough,
+        blink: run.blink,
     });
 }
 
@@ -376,6 +382,7 @@ fn render_run(
         decoration_foreground,
         bold: style.bold,
         italic: style.italic,
+        blink: style.blink,
         underline: style.underline || hyperlink_underline,
         underline_style: if hyperlink_underline {
             TerminalUnderlineStyle::Single
@@ -505,6 +512,7 @@ fn split_semantic_run(
         decoration_foreground: run.decoration_foreground,
         bold: run.bold,
         italic: run.italic,
+        blink: run.blink,
         underline: run.underline,
         underline_style: run.underline_style,
         strikethrough: run.strikethrough,

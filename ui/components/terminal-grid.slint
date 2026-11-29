@@ -10,6 +10,7 @@ export struct TerminalRenderRun {
     foreground: color,
     bold: bool,
     italic: bool,
+    blink: int,
     font_role: int,
     fixed_spacing: bool,
     fill_path: string,
@@ -30,9 +31,13 @@ export struct TerminalDecorationRun {
     foreground: color,
     underline_style: int,
     strikethrough: bool,
+    blink: int,
 }
 
 export struct TerminalRenderLine {
+    // 0 normal, 1 double-width, 2/3 double-height top/bottom half.
+    line_size: int,
+    blinking: bool,
     source_revision_low: int,
     source_revision_high: int,
     render_cache_key_low: int,
@@ -115,6 +120,7 @@ export component TerminalGrid inherits Rectangle {
     in property <length> cursor-y;
     in property <bool> cursor-blink;
     in property <bool> cursor-blink-enabled: true;
+    in property <bool> text-blink-active: false;
     in property <string> preedit-text;
     in property <bool> right-click-pastes;
     in property <bool> mouse-local-selection-priority;
@@ -134,6 +140,25 @@ export component TerminalGrid inherits Rectangle {
     callback copy-request();
     callback paste-request();
     callback select-all-request();
+
+    function line-size(row: int) -> int {
+        return row >= 0 && row < root.view.render_lines.length
+            ? root.view.render_lines[row].line_size : 0;
+    }
+    function width-scale(row: int) -> int {
+        return root.line-size(row) == 0 ? 1 : 2;
+    }
+    function line-columns(row: int) -> int {
+        return max(1, floor(root.view.content_columns / root.width-scale(row)));
+    }
+    function pointer-column(row: int, x: length) -> int {
+        return max(0, min(root.line-columns(row) - 1,
+            floor(x / (root.cell-width * root.width-scale(row)))));
+    }
+    function pointer-boundary(row: int, x: length) -> int {
+        return max(0, min(root.line-columns(row),
+            round(x / (root.cell-width * root.width-scale(row)))));
+    }
 
     // Runtime font registration can replace a cached fallback face without
     // changing the requested family or weight. Keep the generation in this
@@ -188,15 +213,35 @@ export component TerminalGrid inherits Rectangle {
     // Keep the terminal grid as one bounded row model. Selection remains
     // cell-accurate per-row geometry, while the other interaction overlays
     // below stay outside the row cache with stable item identity.
-    for line[line-index] in root.view.render_lines : Rectangle {
+    for line[line-index] in root.view.render_lines : line-row := Rectangle {
+        private property <int> width-scale: line.line_size == 0 ? 1 : 2;
+        private property <int> height-scale: line.line_size >= 2 ? 2 : 1;
+        private property <int> blink-tick: 0;
+        private property <bool> blink-running: root.text-blink-active && line.blinking;
+        function blink-visible(mode: int) -> bool {
+            return !line-row.blink-running || mode == 0
+                || (mode == 1 ? line-row.blink-tick < 2 : Math.mod(line-row.blink-tick, 2) == 0);
+        }
+        changed blink-running => { line-row.blink-tick = 0; }
+        Timer {
+            running: line-row.blink-running;
+            interval: 250ms;
+            triggered => { line-row.blink-tick = Math.mod(line-row.blink-tick + 1, 4); }
+        }
         x: 0px;
         y: root.top-offset + line-index * root.cell-height;
         width: parent.width;
         height: root.cell-height;
         background: transparent;
+        clip: line.line_size != 0;
         static-content := Rectangle {
-            width: parent.width;
-            height: parent.height;
+            width: line-row.width-scale == 1 ? parent.width
+                : floor(root.view.content_columns / line-row.width-scale) * root.cell-width;
+            height: root.cell-height;
+            y: line.line_size == 3 ? -root.cell-height : 0px;
+            transform-origin: { x: 0px, y: 0px };
+            transform-scale-x: line-row.width-scale * 100%;
+            transform-scale-y: line-row.height-scale * 100%;
             background: transparent;
             cache-rendering-hint: root.view.row_render_cache;
 
@@ -223,7 +268,7 @@ export component TerminalGrid inherits Rectangle {
                 light-path: run.light_path;
                 heavy-path: run.heavy_path;
                 glyph-color: run.foreground;
-                opacity: run.glyph_opacity;
+                opacity: line-row.blink-visible(run.blink) ? run.glyph_opacity : 0;
                 visible: run.fill_path != "" || run.light_path != "" || run.heavy_path != "";
             }
 
@@ -240,7 +285,8 @@ export component TerminalGrid inherits Rectangle {
                 // directly, so non-compact rendering has no transparent
                 // per-run wrapper node.
                 for run in line.runs : Text {
-                    visible: run.fill_path == "" && run.light_path == "" && run.heavy_path == "";
+                    visible: line-row.blink-visible(run.blink)
+                        && run.fill_path == "" && run.light_path == "" && run.heavy_path == "";
                     x: run.column * root.cell-width;
                     y: (root.cell-height - root.font-cell-height) / 2;
                     // Cell coordinates belong to the terminal protocol;
@@ -270,7 +316,8 @@ export component TerminalGrid inherits Rectangle {
                 background: transparent;
 
                 for run in line.runs : Text {
-                    visible: run.fill_path == "" && run.light_path == "" && run.heavy_path == "";
+                    visible: line-row.blink-visible(run.blink)
+                        && run.fill_path == "" && run.light_path == "" && run.heavy_path == "";
                     x: run.column * root.cell-width;
                     y: (root.cell-height - root.font-cell-height) / 2;
                     width: min(max(0px, parent.width - self.x),
@@ -295,8 +342,8 @@ export component TerminalGrid inherits Rectangle {
             // Each underline variant keeps its terminal cell geometry and the
             // original text-then-decoration draw order.
             for run in line.decorations : Rectangle {
-                visible: run.strikethrough || run.underline_style == 1
-                    || run.underline_style == 2;
+                visible: line-row.blink-visible(run.blink)
+                    && (run.strikethrough || run.underline_style == 1 || run.underline_style == 2);
                 x: run.column * root.cell-width;
                 y: run.strikethrough ? parent.height / 2
                     : run.underline_style == 2
@@ -307,7 +354,7 @@ export component TerminalGrid inherits Rectangle {
                 background: run.foreground;
             }
             for run in line.decorations : Rectangle {
-                visible: !run.strikethrough && run.underline_style == 2;
+                visible: line-row.blink-visible(run.blink) && !run.strikethrough && run.underline_style == 2;
                 x: run.column * root.cell-width;
                 y: parent.height - Theme.terminal-underline-offset;
                 width: run.cells * root.cell-width;
@@ -315,7 +362,7 @@ export component TerminalGrid inherits Rectangle {
                 background: run.foreground;
             }
             for run in line.decorations : Rectangle {
-                visible: !run.strikethrough && run.underline_style == 3;
+                visible: line-row.blink-visible(run.blink) && !run.strikethrough && run.underline_style == 3;
                 x: run.column * root.cell-width;
                 y: 0px;
                 width: run.cells * root.cell-width;
@@ -332,7 +379,7 @@ export component TerminalGrid inherits Rectangle {
                 }
             }
             for run in line.decorations : Rectangle {
-                visible: !run.strikethrough && run.underline_style == 4;
+                visible: line-row.blink-visible(run.blink) && !run.strikethrough && run.underline_style == 4;
                 x: run.column * root.cell-width;
                 y: parent.height - Theme.terminal-underline-offset;
                 width: run.cells * root.cell-width;
@@ -346,7 +393,7 @@ export component TerminalGrid inherits Rectangle {
                 }
             }
             for run in line.decorations : Rectangle {
-                visible: !run.strikethrough && run.underline_style == 5;
+                visible: line-row.blink-visible(run.blink) && !run.strikethrough && run.underline_style == 5;
                 x: run.column * root.cell-width;
                 y: parent.height - Theme.terminal-underline-offset;
                 width: run.cells * root.cell-width;
@@ -371,11 +418,15 @@ export component TerminalGrid inherits Rectangle {
                 line-index == root.selection.first_row
                     ? root.selection.first_column : 0;
             property <int> last-column:
-                line-index == root.selection.last_row
-                    ? root.selection.last_column : root.view.content_columns - 1;
-            width: parent.width;
+                min(root.line-columns(line-index) - 1,
+                    line-index == root.selection.last_row
+                    ? root.selection.last_column : root.view.content_columns - 1);
+            width: line-row.width-scale == 1 ? parent.width
+                : floor(root.view.content_columns / line-row.width-scale) * root.cell-width;
             height: root.cell-height;
             background: transparent;
+            transform-origin: { x: 0px, y: 0px };
+            transform-scale-x: line-row.width-scale * 100%;
 
             for _[selection-column] in max(
                 0, selection-overlay.last-column - selection-overlay.first-column + 1
@@ -398,13 +449,13 @@ export component TerminalGrid inherits Rectangle {
         height: parent.height;
         background: transparent;
         for segment in root.target-highlight.segments : Rectangle {
-            x: max(0, segment.start_column) * root.cell-width;
+            x: max(0, segment.start_column) * root.cell-width * root.width-scale(segment.row);
             y: root.top-offset + segment.row * root.cell-height
                 + root.cell-height - Theme.terminal-underline-offset;
             width: max(
                 1,
                 segment.end_column - segment.start_column,
-            ) * root.cell-width;
+            ) * root.cell-width * root.width-scale(segment.row);
             height: Theme.hairline;
             visible: root.target-highlight.active;
             background: Theme.accent;
@@ -418,19 +469,25 @@ export component TerminalGrid inherits Rectangle {
             : root.cursor-y;
         width: root.view.cursor_shape == 2
             ? max(Theme.hairline, min(2px, root.cell-width))
-            : max(1, root.view.cursor_cells) * root.cell-width;
+            : max(1, root.view.cursor_cells) * root.cell-width * root.width-scale(root.view.cursor_row);
         height: root.view.cursor_shape == 1 ? Theme.hairline : root.cell-height;
         visible: root.view.connected && root.view.cursor_visible
             && (!root.cursor-blink-enabled || !root.view.cursor_blinking || root.cursor-blink);
         background: root.view.cursor_shape == 3 ? transparent : root.view.cursor_color;
         border-color: root.view.cursor_color;
         border-width: root.view.cursor_shape == 3 ? Theme.hairline : 0px;
+        clip: root.line-size(root.view.cursor_row) != 0;
         Text {
             visible: root.view.cursor_shape == 0;
-            y: (parent.height - root.font-cell-height) / 2;
+            y: (root.cell-height - root.font-cell-height) / 2
+                * (root.line-size(root.view.cursor_row) >= 2 ? 2 : 1)
+                - (root.line-size(root.view.cursor_row) == 3 ? root.cell-height : 0px);
+            transform-origin: { x: 0px, y: 0px };
+            transform-scale-x: root.width-scale(root.view.cursor_row) * 100%;
+            transform-scale-y: root.line-size(root.view.cursor_row) >= 2 ? 200% : 100%;
             width: root.view.cursor_font_role == 3
                 ? min(max(0px, root.width - root.cursor-x), max(parent.width, self.preferred-width))
-                : parent.width;
+                : parent.width / root.width-scale(root.view.cursor_row);
             height: root.font-cell-height;
             text: root.view.cursor_text;
             color: root.view.background;
@@ -485,10 +542,8 @@ export component TerminalGrid inherits Rectangle {
             if event.kind == PointerEventKind.down {
                 let row = max(0, min(root.view.row_count - 1,
                     floor((self.mouse-y - root.top-offset) / root.cell-height)));
-                let column = max(0, min(root.view.content_columns - 1,
-                    floor(self.mouse-x / root.cell-width)));
-                let boundary-column = max(0, min(root.view.content_columns,
-                    round(self.mouse-x / root.cell-width)));
+                let column = root.pointer-column(row, self.mouse-x);
+                let boundary-column = root.pointer-boundary(row, self.mouse-x);
                 if event.button == PointerEventButton.left {
                     root.click-pressed = true;
                     if root.click-sequence > 0
@@ -531,10 +586,8 @@ export component TerminalGrid inherits Rectangle {
             } else if event.kind == PointerEventKind.up {
                 let row = max(0, min(root.view.row_count - 1,
                     floor((self.mouse-y - root.top-offset) / root.cell-height)));
-                let column = max(0, min(root.view.content_columns - 1,
-                    floor(self.mouse-x / root.cell-width)));
-                let boundary-column = max(0, min(root.view.content_columns,
-                    round(self.mouse-x / root.cell-width)));
+                let column = root.pointer-column(row, self.mouse-x);
+                let boundary-column = root.pointer-boundary(row, self.mouse-x);
                 root.pointer-up(
                     row,
                     column,
@@ -555,10 +608,8 @@ export component TerminalGrid inherits Rectangle {
             } else if event.kind == PointerEventKind.move {
                 let row = max(0, min(root.view.row_count - 1,
                     floor((self.mouse-y - root.top-offset) / root.cell-height)));
-                let column = max(0, min(root.view.content_columns - 1,
-                    floor(self.mouse-x / root.cell-width)));
-                let boundary-column = max(0, min(root.view.content_columns,
-                    round(self.mouse-x / root.cell-width)));
+                let column = root.pointer-column(row, self.mouse-x);
+                let boundary-column = root.pointer-boundary(row, self.mouse-x);
                 if root.click-pressed
                     && (root.click-cell-row != row
                         || root.click-cell-column != column
@@ -597,11 +648,11 @@ export component TerminalGrid inherits Rectangle {
         }
         double-clicked => {
             if root.click-sequence == 2 {
+                let row = max(0, min(root.view.row_count - 1,
+                    floor((self.mouse-y - root.top-offset) / root.cell-height)));
                 root.semantic-selection-request(
-                    max(0, min(root.view.row_count - 1,
-                        floor((self.mouse-y - root.top-offset) / root.cell-height))),
-                    max(0, min(root.view.content_columns - 1,
-                        floor(self.mouse-x / root.cell-width))),
+                    row,
+                    root.pointer-column(row, self.mouse-x),
                 );
             }
         }
@@ -623,8 +674,8 @@ export component TerminalGrid inherits Rectangle {
             root.scrolled(
                 max(0, min(root.view.row_count - 1,
                     floor((self.mouse-y - root.top-offset) / root.cell-height))),
-                max(0, min(root.view.content_columns - 1,
-                    floor(self.mouse-x / root.cell-width))),
+                root.pointer-column(max(0, min(root.view.row_count - 1,
+                    floor((self.mouse-y - root.top-offset) / root.cell-height))), self.mouse-x),
                 max(0px, self.mouse-x),
                 max(0px, self.mouse-y - root.top-offset),
                 vertical-lines,

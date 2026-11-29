@@ -5,7 +5,7 @@ use ax_ssh::terminal::TerminalModel;
 use i_slint_core::input::{InternalKeyEvent, KeyEventType};
 use i_slint_core::item_tree::ItemRc;
 use i_slint_core::items::{
-    BasicBorderRectangle, BorderRectangle, ComplexText, KeyEvent, TextInput,
+    BasicBorderRectangle, BorderRectangle, ComplexText, KeyEvent, TextInput, Transform,
 };
 use i_slint_core::window::WindowInner;
 use slint::platform::WindowEvent;
@@ -45,6 +45,344 @@ fn mount(harness: &LayoutTestHarness, detached: bool, id: Uuid, terminal: &mut T
     ui.show().expect("terminal cursor window");
     harness.window.set_size(slint::PhysicalSize::new(900, 600));
     harness.settle();
+}
+
+#[test]
+fn line_size_keeps_cursor_pointer_and_transforms_aligned_in_both_windows_and_modes() {
+    for detached in [false, true] {
+        for compact in [false, true] {
+            std::thread::spawn(move || {
+                let harness = LayoutTestHarness::new();
+                let ui = &harness.ui;
+                let id = Uuid::from_u128(43);
+                let color = slint::Color::from_rgb_u8(0x12, 0x78, 0x9a);
+                let mut terminal = TerminalModel::new(80, 24, 10);
+                terminal.process(b"\x1b]12;#12789a\x07\x1b[?12l\x1b[?1000h\x1b[1;3HX\x1b[1;3H");
+                mount(&harness, detached, id, &mut terminal);
+                ui.set_terminal_compact_rendering(compact);
+                apply_terminal_panes(ui, vec![window_pane(id, &mut terminal)], vec![]);
+                harness.settle();
+                let cursor = cursor_item(&harness, color);
+                let normal_width = cursor.geometry().size.width;
+                let normal_position = cursor.map_to_window(cursor.geometry().origin);
+                let lines = ui
+                    .get_terminal_panes()
+                    .row_data(0)
+                    .unwrap()
+                    .terminal
+                    .render_lines;
+                let runs = lines.row_data(0).unwrap().runs;
+                for (sequence, mode) in [(b"\x1b#6".as_slice(), 1), (b"\x1b#3", 2), (b"\x1b#4", 3)]
+                {
+                    terminal.process(sequence);
+                    apply_terminal_panes(ui, vec![window_pane(id, &mut terminal)], vec![]);
+                    harness.settle();
+                    let view = ui.get_terminal_panes().row_data(0).unwrap().terminal;
+                    assert_eq!(view.render_lines, lines);
+                    assert_eq!(lines.row_data(0).unwrap().runs, runs);
+                    assert_eq!(lines.row_data(0).unwrap().line_size, mode);
+                    let cursor = cursor_item(&harness, color);
+                    let position = cursor.map_to_window(cursor.geometry().origin);
+                    assert!((cursor.geometry().size.width - normal_width * 2.0).abs() < 0.1);
+                    assert!((position.x - normal_position.x - normal_width * 2.0).abs() < 0.1);
+                    assert!((position.y - normal_position.y).abs() < 0.1);
+                    let has_transform =
+                        ItemRc::new_root(WindowInner::from_pub(ui.window()).component())
+                            .visit_descendants(|item| {
+                                let Some(transform) = item.downcast::<Transform>() else {
+                                    return ControlFlow::Continue(());
+                                };
+                                let transform = transform.as_pin_ref();
+                                let x = Transform::FIELD_OFFSETS
+                                    .transform_scale_x()
+                                    .apply_pin(transform)
+                                    .get();
+                                let y = Transform::FIELD_OFFSETS
+                                    .transform_scale_y()
+                                    .apply_pin(transform)
+                                    .get();
+                                if x == 2.0 && y == if mode == 1 { 1.0 } else { 2.0 } {
+                                    ControlFlow::Break(())
+                                } else {
+                                    ControlFlow::Continue(())
+                                }
+                            })
+                            .is_some();
+                    assert!(
+                        has_transform,
+                        "line mode {mode} must transform glyph geometry"
+                    );
+                    let inputs = Rc::new(RefCell::new(Vec::new()));
+                    let captured = inputs.clone();
+                    ui.on_terminal_pointer_input(move |_, event| captured.borrow_mut().push(event));
+                    let point = slint::LogicalPosition::new(
+                        position.x + cursor.geometry().size.width / 2.0,
+                        position.y + cursor.geometry().size.height / 2.0,
+                    );
+                    ui.window()
+                        .dispatch_event(WindowEvent::PointerMoved { position: point });
+                    ui.window().dispatch_event(WindowEvent::PointerPressed {
+                        position: point,
+                        button: slint::platform::PointerEventButton::Left,
+                    });
+                    ui.window().dispatch_event(WindowEvent::PointerReleased {
+                        position: point,
+                        button: slint::platform::PointerEventButton::Left,
+                    });
+                    assert!(
+                        inputs
+                            .borrow()
+                            .iter()
+                            .any(|event| event.row == 0 && event.column == 2)
+                    );
+                    preedit(ui, "拼");
+                    harness.settle();
+                    assert!(visible_text(ui, "拼"));
+                    preedit(ui, "");
+                }
+                terminal.process(b"\x1b#5");
+                apply_terminal_panes(ui, vec![window_pane(id, &mut terminal)], vec![]);
+                harness.settle();
+                assert!(
+                    (cursor_item(&harness, color).geometry().size.width - normal_width).abs() < 0.1
+                );
+                assert_eq!(terminal.selection_text(0, 2, 0, 2), "X");
+                ui.hide().unwrap();
+            })
+            .join()
+            .expect("DEC line size geometry regression");
+        }
+    }
+}
+
+#[test]
+fn fixed_columns_keep_last_cell_cursor_visible_in_both_windows_and_render_modes() {
+    for detached in [false, true] {
+        for compact in [false, true] {
+            std::thread::spawn(move || {
+                let harness = LayoutTestHarness::new();
+                let ui = &harness.ui;
+                let id = Uuid::from_u128(42);
+                let mut terminal = TerminalModel::new(96, 24, 10);
+                terminal.process(b"\x1b[?3h\x1b[?12l\x1b[?1000h\x1b[1;132HX");
+                mount(&harness, detached, id, &mut terminal);
+                ui.set_terminal_compact_rendering(compact);
+                apply_terminal_panes(ui, vec![window_pane(id, &mut terminal)], vec![]);
+                harness.settle();
+                let view = ui.get_terminal_panes().row_data(0).unwrap().terminal;
+                assert_eq!((view.content_columns, view.fixed_columns), (132, 132));
+                assert_eq!(view.cursor_state.row_data(0).unwrap().column, 131);
+                let cursor = cursor_item(&harness, slint::Color::from_rgb_u8(0xcc, 0xcc, 0xcc));
+                let right_position = cursor.map_to_window(cursor.geometry().origin);
+                assert!(
+                    right_position.x > 0.0
+                        && right_position.x + cursor.geometry().size.width <= 900.0,
+                    "{right_position:?}"
+                );
+                assert_eq!(terminal.selection_text(0, 131, 0, 131), "X");
+                let pointer_inputs = Rc::new(RefCell::new(Vec::new()));
+                let captured = pointer_inputs.clone();
+                ui.on_terminal_pointer_input(move |_, event| captured.borrow_mut().push(event));
+                let position = slint::LogicalPosition::new(
+                    right_position.x + cursor.geometry().size.width / 2.0,
+                    right_position.y + cursor.geometry().size.height / 2.0,
+                );
+                ui.window()
+                    .dispatch_event(WindowEvent::PointerMoved { position });
+                ui.window().dispatch_event(WindowEvent::PointerPressed {
+                    position,
+                    button: slint::platform::PointerEventButton::Left,
+                });
+                ui.window().dispatch_event(WindowEvent::PointerReleased {
+                    position,
+                    button: slint::platform::PointerEventButton::Left,
+                });
+                assert!(
+                    pointer_inputs
+                        .borrow()
+                        .iter()
+                        .any(|event| event.column == 131 && event.row == 0),
+                    "scrolled pointer must use page coordinates"
+                );
+
+                terminal.process(b"\rY");
+                apply_terminal_panes(ui, vec![window_pane(id, &mut terminal)], vec![]);
+                harness.settle();
+                let left_cursor =
+                    cursor_item(&harness, slint::Color::from_rgb_u8(0xcc, 0xcc, 0xcc));
+                let left_position = left_cursor.map_to_window(left_cursor.geometry().origin);
+                assert!(left_position.x < right_position.x);
+                terminal.process(b"\x1b[?25l\x1b[1;132H");
+                apply_terminal_panes(ui, vec![window_pane(id, &mut terminal)], vec![]);
+                harness.settle();
+                preedit(ui, "拼");
+                harness.settle();
+                let focused = WindowInner::from_pub(ui.window())
+                    .focus_item
+                    .borrow()
+                    .upgrade()
+                    .expect("terminal input focus");
+                assert!(focused.downcast::<TextInput>().is_some());
+                let ime_position = focused.map_to_window(focused.geometry().origin);
+                assert!(ime_position.x > 0.0 && ime_position.x < 900.0);
+                assert!(visible_text(ui, "拼"));
+                preedit(ui, "");
+                terminal.process(b"\x1b[?25h");
+                terminal.process(b"\x1b[?3l\x1b[1;80HZ");
+                apply_terminal_panes(ui, vec![window_pane(id, &mut terminal)], vec![]);
+                harness.settle();
+                let view = ui.get_terminal_panes().row_data(0).unwrap().terminal;
+                assert_eq!((view.content_columns, view.fixed_columns), (80, 80));
+                terminal.process(b"\x1bc");
+                apply_terminal_panes(ui, vec![window_pane(id, &mut terminal)], vec![]);
+                harness.settle();
+                assert_eq!(
+                    ui.get_terminal_panes()
+                        .row_data(0)
+                        .unwrap()
+                        .terminal
+                        .fixed_columns,
+                    0
+                );
+                ui.hide().unwrap();
+            })
+            .join()
+            .expect("fixed column geometry regression");
+        }
+    }
+}
+
+#[test]
+fn text_blink_ticks_without_replacing_models_or_hiding_backgrounds_and_copy() {
+    for detached in [false, true] {
+        for compact in [false, true] {
+            std::thread::spawn(move || {
+                let harness = LayoutTestHarness::new();
+                let ui = &harness.ui;
+                let id = Uuid::from_u128(20);
+                let mut terminal = TerminalModel::new(80, 24, 10);
+                terminal.process(b"\x1b[41;4;5mslow\x1b[6mfast\x1b[25msteady\x1b[0m\x1b[?25l");
+                mount(&harness, detached, id, &mut terminal);
+                ui.set_terminal_compact_rendering(compact);
+                apply_terminal_panes(ui, vec![window_pane(id, &mut terminal)], vec![]);
+                harness.settle();
+
+                let panes = ui.get_terminal_panes();
+                let view = panes.row_data(0).unwrap().terminal;
+                let lines = view.render_lines.clone();
+                let line = lines.row_data(0).unwrap();
+                let original_runs = line.runs.clone();
+                let original_backgrounds = line.backgrounds.clone();
+                let count_visible = |expected: &str| {
+                    let mut count = 0;
+                    ItemRc::new_root(WindowInner::from_pub(ui.window()).component())
+                        .visit_descendants(|item| {
+                            if item.is_visible()
+                                && let Some(text) = item.downcast::<ComplexText>()
+                                && ComplexText::FIELD_OFFSETS
+                                    .text()
+                                    .apply_pin(text.as_pin_ref())
+                                    .get()
+                                    .trim_end()
+                                    == expected
+                            {
+                                count += 1;
+                            }
+                            ControlFlow::<()>::Continue(())
+                        });
+                    count
+                };
+                let mut phases = Vec::new();
+                for _ in 0..8 {
+                    harness
+                        .time
+                        .set(harness.time.get() + Duration::from_millis(250));
+                    slint::platform::update_timers_and_animations();
+                    phases.push((count_visible("slow"), count_visible("fast")));
+                    assert_eq!(count_visible("steady"), 1);
+                }
+                assert!(phases.iter().any(|&(slow, _)| slow == 0), "{phases:?}");
+                assert!(phases.iter().any(|&(slow, _)| slow == 1), "{phases:?}");
+                for pair in phases.windows(2) {
+                    assert_ne!(pair[0].1, pair[1].1, "rapid blink switches every tick");
+                }
+                assert_eq!(phases.iter().filter(|phase| phase.0 == 1).count(), 4);
+                let updated = ui.get_terminal_panes().row_data(0).unwrap().terminal;
+                assert_eq!(updated.render_lines, lines);
+                let updated_line = updated.render_lines.row_data(0).unwrap();
+                assert_eq!(updated_line.runs, original_runs);
+                assert_eq!(updated_line.backgrounds, original_backgrounds);
+                assert_eq!(updated_line.backgrounds.row_count(), 1);
+                assert_eq!(updated_line.backgrounds.row_data(0).unwrap().cells, 14);
+                assert_eq!(terminal.selection_text(0, 0, 0, 13), "slowfaststeady");
+
+                let mut disconnected = window_pane(id, &mut terminal);
+                disconnected.snapshot.connected = false;
+                apply_terminal_panes(ui, vec![disconnected], vec![]);
+                harness.settle();
+                for _ in 0..4 {
+                    harness
+                        .time
+                        .set(harness.time.get() + Duration::from_millis(500));
+                    slint::platform::update_timers_and_animations();
+                    assert_eq!((count_visible("slow"), count_visible("fast")), (1, 1));
+                }
+                ui.hide().unwrap();
+            })
+            .join()
+            .expect("text blink lifecycle regression");
+        }
+    }
+}
+
+#[test]
+fn screen_reverse_and_soft_reset_refresh_both_windows_with_stable_models() {
+    for detached in [false, true] {
+        std::thread::spawn(move || {
+            let harness = LayoutTestHarness::new();
+            let ui = &harness.ui;
+            let id = Uuid::from_u128(30);
+            let mut terminal = TerminalModel::new(80, 24, 10);
+            terminal.process(b"plain\x1b[?25l");
+            mount(&harness, detached, id, &mut terminal);
+            terminal.set_query_palette(super::super::terminal::terminal_query_palette(ui));
+            for compact in [false, true] {
+                ui.set_terminal_compact_rendering(compact);
+                terminal.process(b"\x1b[?5l\x1b[?25l");
+                apply_terminal_panes(ui, vec![window_pane(id, &mut terminal)], vec![]);
+                harness.settle();
+                let panes = ui.get_terminal_panes();
+                let before = panes.row_data(0).unwrap().terminal;
+                let rows = before.render_lines.clone();
+                let runs = rows.row_data(0).unwrap().runs;
+                terminal.process(b"\x1b[?5h\x1b[!p");
+                apply_terminal_panes(ui, vec![window_pane(id, &mut terminal)], vec![]);
+                harness.settle();
+                let after = ui.get_terminal_panes().row_data(0).unwrap().terminal;
+                assert_eq!(after.background, before.foreground);
+                assert_eq!(after.foreground, before.background);
+                assert!(after.cursor_state.row_data(0).unwrap().visible);
+                assert_eq!(after.render_lines, rows);
+                assert_eq!(after.render_lines.row_data(0).unwrap().runs, runs);
+                assert_eq!(runs.row_data(0).unwrap().foreground, before.background);
+                assert_eq!(terminal.selection_text(0, 0, 0, 4), "plain");
+                terminal.process(b"\x1b[?5l");
+                apply_terminal_panes(ui, vec![window_pane(id, &mut terminal)], vec![]);
+                harness.settle();
+                assert_eq!(
+                    ui.get_terminal_panes()
+                        .row_data(0)
+                        .unwrap()
+                        .terminal
+                        .background,
+                    before.background
+                );
+            }
+            ui.hide().unwrap();
+        })
+        .join()
+        .expect("screen mode refresh regression");
+    }
 }
 
 fn cursor_item(harness: &LayoutTestHarness, color: slint::Color) -> ItemRc {

@@ -262,12 +262,21 @@ pub enum TerminalCursorShape {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TerminalBlink {
+    #[default]
+    None,
+    Slow,
+    Rapid,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TerminalStyle {
     pub foreground: TerminalColor,
     pub background: TerminalColor,
     pub bold: bool,
     pub dim: bool,
     pub italic: bool,
+    pub blink: TerminalBlink,
     pub underline: bool,
     pub underline_style: TerminalUnderlineStyle,
     pub underline_color: Option<TerminalColor>,
@@ -290,7 +299,18 @@ pub struct TerminalStyledRun {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TerminalStyledLine {
     pub revision: u64,
+    pub size: TerminalLineSize,
     pub runs: Vec<TerminalStyledRun>,
+}
+
+/// Physical-row presentation, independent of Unicode character cell width.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TerminalLineSize {
+    #[default]
+    Normal,
+    DoubleWidth,
+    DoubleHeightTop,
+    DoubleHeightBottom,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -303,6 +323,8 @@ pub enum TerminalViewportMode {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TerminalSnapshot {
+    /// Protocol-selected page width; None means the measured pane owns width.
+    pub fixed_columns: Option<u32>,
     pub lines: Vec<Arc<TerminalStyledLine>>,
     /// Rows whose styled content changed since the previous snapshot. The UI
     /// uses this bounded list for incremental model updates; the full `lines`
@@ -422,6 +444,8 @@ pub struct TerminalModel {
     protocol_listener: TerminalEventListener,
     query_palette: TerminalQueryPalette,
     grid_metrics: Option<TerminalGridMetrics>,
+    layout_size: TerminalSize,
+    selection_invalidation_revision: u64,
     pending_grid_queries: Vec<GridSizeQuery>,
     scrollback_lines: usize,
     snapshot_lines: Vec<Arc<TerminalStyledLine>>,

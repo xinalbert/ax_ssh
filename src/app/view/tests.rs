@@ -1014,6 +1014,8 @@ fn terminal_render_lines_reuse_existing_rows_when_output_is_unchanged() {
     assert!(update_terminal_render_lines(
         &current,
         &[TerminalRenderLine {
+            line_size: 0,
+            blinking: false,
             source_revision_low: 0,
             source_revision_high: 0,
             render_cache_key_low: 0,
@@ -1067,6 +1069,8 @@ fn terminal_pane_snapshots_reset_existing_nested_models_when_row_counts_change()
     let mut updated_pane = terminal_pane_view(tab_id, 0.0, 1.0);
     updated_pane.terminal.render_lines = ModelRc::new(VecModel::from(vec![
         TerminalRenderLine {
+            line_size: 0,
+            blinking: false,
             source_revision_low: 0,
             source_revision_high: 0,
             render_cache_key_low: 0,
@@ -1230,8 +1234,10 @@ fn terminal_pane_snapshot_reuses_unchanged_rows_when_one_row_changes() {
 #[test]
 fn terminal_render_cache_reuses_only_matching_line_and_settings_revisions() {
     let snapshot = TerminalSnapshot {
+        fixed_columns: None,
         lines: vec![Arc::new(ax_ssh::terminal::TerminalStyledLine {
             revision: 7,
+            size: Default::default(),
             runs: vec![ax_ssh::terminal::TerminalStyledRun {
                 text: "ready".to_owned(),
                 column: 0,
@@ -1288,6 +1294,7 @@ fn terminal_render_cache_reuses_only_matching_line_and_settings_revisions() {
     let mut changed_line = snapshot.lines[0].as_ref().clone();
     changed_line.revision = u64::from(u32::MAX) + 8;
     let changed_snapshot = TerminalSnapshot {
+        fixed_columns: None,
         lines: vec![Arc::new(changed_line)],
         ..snapshot
     };
@@ -1305,6 +1312,8 @@ fn terminal_render_line_with_revision(
     render_cache_key: u64,
 ) -> TerminalRenderLine {
     TerminalRenderLine {
+        line_size: 0,
+        blinking: false,
         source_revision_low: source_revision as u32 as i32,
         source_revision_high: (source_revision >> 32) as u32 as i32,
         render_cache_key_low: render_cache_key as u32 as i32,
