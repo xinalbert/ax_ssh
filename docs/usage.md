@@ -793,6 +793,10 @@ rectangle and retains its existing text attributes. Copy page arguments of
 0 or 1 refer to the active page.
 The terminal answers `CSI 14 t` and `CSI 16 t` from measured text-area and
 cell metrics. `CSI 18 t` uses the current row and column counts.
+`CSI Ps b` repeats the preceding printable Unicode scalar. Zero-width suffixes
+do not replace the repeat source. Control and escape sequences, and REP itself,
+end the repeat chain. A multi-codepoint emoji repeats only its final printable
+scalar, not the full grapheme.
 OSC color queries use the palette at the point of the query, including when a
 single output batch contains several palette changes. OSC 8 links accept URIs
 up to 2 KiB and open HTTP(S) targets only after explicit user action.
@@ -1102,13 +1106,27 @@ change colors without becoming a color emoji. Explicit emoji sequences and
 default emoji keep emoji presentation. Restored and retried terminals initialize
 the same font fallbacks automatically.
 
-The grid uses per-code-point widths and treats ambiguous East Asian characters
-as narrow. Joined emoji can occupy several cells. Selection and copying use
-logical cell order and preserve the original Unicode text.
+Joined emoji such as `👩‍💻`, `👋🏽`, and `🇨🇳` occupy two cells and are copied as
+one glyph. Keycaps and emoji presentation selectors can expand a glyph to
+two cells. If it grows at the right edge, automatic wrapping moves the
+whole glyph to the next row when there is room. Otherwise it keeps its
+existing span. Ambiguous East Asian characters use narrow width.
+For bidirectional text such as Hebrew or Arabic mixed with Latin or numbers,
+the terminal resolves paragraph direction from the text and places each glyph
+in its visual cell. The cursor and pointer follow the displayed positions.
+Copying follows logical cell order and preserves the retained Unicode text,
+even when a selection highlights separate visual spans.
+Adjacent Arabic, Bengali, Devanagari, Gujarati, or Gurmukhi cells with matching
+font attributes and blink mode can shape together across ANSI foreground color
+changes. Terminal punctuation is preserved literally in these styled spans.
+A block cursor inside a shaped span preserves the joined letterforms and
+recolors only the part inside the cursor cells.
+Devanagari, Bengali, and Gujarati virama conjuncts remain one copied grapheme
+when a selection intersects either occupied cell.
 Basic box lines, block elements, and Powerline separators use cell geometry to
 join at grid boundaries. Ordinary text uses the font's measured shaping width
 for its paint area, so wide fallback glyphs are not clipped to a narrow logical
-cell. Terminal column positions and copying retain the original cell model.
+cell. Terminal applications continue to address the original logical grid.
 
 **Settings > X11** controls the platform-local X server provider, first-X11-
 application startup behavior, and the explicit loopback-only no-auth

@@ -20,11 +20,13 @@
 - 是否需要联网：是，已完成
 - 多 agent：未使用
 - P1 键盘协议和 Unix Raw Mode 已接通并通过本机自动化。Windows ConPTY、跨平台原生键盘和后端真实呈现验收待补。 [P1 验证记录](notes/p1/verification.md)
+- CI #183 的 Clippy 与 RustSec 失败原因已在本地复现和修复，等待新提交的 CI 矩阵复验。
 
 ## 活动计划
 
 | Step | Status | Deliverable | Verification | Notes |
 | --- | --- | --- | --- | --- |
+| V1 | blocked | 恢复 RustSec 审计与严格 Clippy | 同版工具链、公告库快照、锁文件与平台验证 | 本机门禁和已验证交叉目标通过，待新提交的原生 CI |
 | B0 | completed | base 参考、来源与入口归档 | 文档/tracker/skill/diff 检查 | 文档完成不代表能力补齐 |
 | B1 | completed | 最小复现样本与支持范围决定 | 分片/同批时序/逐字节应答，冻结期望和政策 | 本机字节样本完成 |
 | B2 | completed | CSI/SGR 子集方案 | G14/G08/C14/C20，解析到呈现/输入/回写 | 不预先决定升级或修改上游 |
@@ -42,7 +44,7 @@
 | P0F | completed | 屏幕控制和模式范围 | 主/备用屏/历史/重置及缺项 | 选定屏幕控制子集已实现，本机与交叉构建验证通过。外部验收见 P0J |
 | P0G | pending | 16 色端到端验收 | 全部前背景索引、属性和恢复 | 256 组合模型/呈现通过；原生视觉待验收 |
 | P0H | completed | 滚动和重排组合验收 | 区域外不变/历史/选区/宽字符 | 区域外保护、新增场景与 B8 全量回归通过 |
-| P0I | pending | UTF-8/Unicode 范围与一致性 | 编码/字素/宽度/Bidi 与官方数据 | 不将按码点计列视作完整 Unicode |
+| P0I | in_progress | UTF-8/Unicode 范围与一致性 | 编码/字素/宽度/Bidi 与官方数据 | 字素跨行扩宽、Bidi 映射、阿拉伯文/孟加拉文/天城文/古吉拉特文/古木基文跨 ANSI 前景色成形已接通。原生呈现及其他复杂文字待验收 |
 | P0J | pending | P0 汇总和关闭报告 | vttest/真实 SSH/原生平台/用户 GUI | 继承 B7 待办，外部验收分别留证 |
 | P1A | completed | Kitty 键盘协商和状态 | flags 查询、栈边界、切屏和会话隔离 | 模式查询、栈容量、独立屏与 RIS 字节用例通过 |
 | P1B | blocked | Kitty / CSI-u 和高级事件 | press/repeat/release、IME、修饰键和平台输入 | 桌面事件接入与字节回归通过，待真实布局、小键盘、IME 和独立窗口原生复测 |
@@ -71,7 +73,13 @@
 - P0F 已实现 D14 的 VT100 兼容 VT52 模式。方向移动、绝对地址、擦除、图形字符、反向换行、身份应答和方向键/PF 输入均有回归，ANSI 状态在退出时恢复。
 - P0F 已实现 D20 的 DECCRA、DECFRA、DECERA 与 DECSERA。复制通过逐行暂存处理重叠，选择性擦除保留保护字符与视觉属性，宽字符裁切按整字处理。
 - 本批 base 改动已按核心与接入拆分为本地提交：`994a17c`（vendored parser/core 和备用屏基线回归）、`ec75b5b`（应用/Slint 接入与新增回归）；双语文档和实施记录随本记录单独提交。
-- P0G 原生视觉、P0I 完整字素与 Bidi、P0J 外部验收仍待推进。
+- P0I 已实现跨字节分片的组合字素续接、同行宽度增长、光标与重排联动和双格整字复制。
+- P0I 已接通行尾扩宽时的整簇换行。无法换行、目标行放不下两格或 VS15 请求缩窄时保留原占格。REP 重复前一个可打印码点，零宽后缀不会替换候选，控制边界和 REP 本身结束重复链。
+- P0I 已接通有界 Bidi 段落及终端视觉列映射。快照与两类窗口共用光标、指针、选区/链接高亮的格映射，复制以逻辑顺序保留原文。
+- P0I 在应用排版层合并同脚本、同方向且相邻的强 RTL 文字段或从左向右的孟加拉文、天城文、古吉拉特文、古木基文段。Slint `StyledText` 保留 ANSI 前景色，终端原文标点会安全转义，终端模型继续管理格坐标、选区和复制。
+- P0I 块光标按视觉列复用完整成形段，沿用字体属性和行变换，在光标格内重绘。DEC 尺寸行的文字和选区以网格左缘为起点。
+- P0I 新增天城文、孟加拉文和古吉拉特文 virama 连字回归，覆盖任意 UTF-8 分片、跨 ANSI 前景色、格宽和双格任一半复制。
+- Unicode 18.0 隔离探针通过 770,241 个类别/方向用例、91,707 个字符用例及 130 个配对括号检查。运行路径使用 `unicode-bidi 0.3.18` 与 ICU4X `icu_properties 2.4.0` 的 Unicode 18 数据。
 
 ## 验证
 
@@ -83,11 +91,26 @@
 - 已完成：D14 的 7 项专项、174 项终端回归和 1,183 项全量测试通过。macOS ARM64 fmt、locked/offline check、严格 Clippy 和构建通过。ARM64/Intel 的 CI 同款目标 check/Clippy 与 Intel 交叉构建通过。隔离 VTE 55 项和无默认特性的 34 项测试、Alacritty 132 项单元和 1 项 doctest 通过。
 - 已完成：D20 的 9 项专项、183 项终端回归、1,192 项全量测试（591 library、594 binary、7 integration）、macOS ARM64 fmt、locked/offline check、严格 all-target Clippy 和构建通过。两个 macOS 目标的 CI 同款 check/Clippy 与 Intel 交叉构建通过。隔离 VTE 55 项及 Alacritty 132 项单元和 1 项 doctest 通过。
 - 已完成：P1 在 macOS ARM64 的 1,198 项测试通过（597 library、594 binary、7 integration）。同一机器用 SSH TCP loopback 和真正的 Unix PTY 验证 Raw Mode 正常恢复、停止和新连接。
+- 已完成：CI #183 本地修复通过 16 色专项、1,198 项全量测试、fmt、locked/offline check、严格 Clippy 与 macOS ARM64 构建链接。Rust 1.100.1 的 macOS ARM64/Intel target check 与严格 Clippy、Windows x64 cargo-xwin 严格 Clippy，以及 Rust 1.92 本机 MSRV check 均通过。RustSec 官方快照审计通过，报告 7 条停止维护警告。
+- 已完成：本轮 macOS ARM64 fmt、locked/offline check、严格 all-target Clippy、build/link 和 1,207 项 Cargo 测试（605 library、595 binary、7 integration）通过；24 项 protocol_base 与独立 VTE 55 项单元测试通过。
+- 已完成：Bidi 运行路径通过 6 项模型和 1 项无窗口交互专项，macOS ARM64 的 1,214 项全量、fmt、locked/offline check、严格 Clippy 与 build/link 通过。Rust 1.100.1 的 Intel macOS 目标 check 与严格 Clippy 通过。隔离 Alacritty 132 项单元和 1 项 doctest 通过。仓库 Markdown/入口及 skill 校验通过，tracker 校验器报告 HEAD 已有的 36 条日期格式错误。
+- 已完成：行尾扩宽的 5 项新增模型回归、12 项字素专项和 29 项 protocol_base 通过。macOS ARM64 的 1,219 项全量、fmt、locked/offline check、严格 Clippy 与 build/link 通过。隔离 Alacritty 132 项单元与 1 项 doctest 通过。
+- 已完成：阿拉伯文跨 ANSI 前景色的 2 项成形/字体隔离专项、1 项 Slint 行模型专项和 1 项实际 Parley 字宽对照通过。macOS ARM64 fmt、locked/offline check、严格 all-target Clippy、完整 Cargo 测试（616 library、600 binary、7 integration）和 build/link 通过。仓库检查器检查 59 个 Markdown 文件及 Rust/Slint 入口通过；其 4 项单测和 diff 检查通过。跟踪器保留 36 条 HEAD 历史日期格式错误，本轮记录通过。
+- 已完成：天城文 `कर्म` 换色、逻辑复制、希伯来文混排、方向覆盖及 Bidi 超限回归通过。阿拉伯文和天城文的单色及跨色 Parley advance 在主/独立窗口、普通/紧凑两种文字模式下相符。macOS ARM64 的 fmt、locked/offline check、严格 all-target Clippy、1,225 项测试和构建通过。
+- 已完成：复杂脚本文字字体/字形和颜色刷回归确认阿拉伯文、天城文跨色排字实际使用非 JetBrains 回退字体，FontData/glyph ID 连续、glyph 非零且各 ANSI 颜色 brush 有区别；终端文本进入 StyledText 前转义 Markdown 标点并往返保留原文。最终 macOS ARM64 fmt、locked/offline check、严格 all-target Clippy、1,226 项测试和 build/link 通过。59 个 Markdown/入口检查、4 项检查器测试、项目 skill 校验和 diff 通过。
+- 已完成：孟加拉文 `কর্ম` 跨 ANSI 颜色成形模型回归和实际 Parley 字体回退/advance 对照通过，覆盖主/独立窗口及两种文字模式。
+- 已完成：孟加拉文换色文字确认实际 FontData/glyph ID 无变化且字形覆盖有效。macOS ARM64 fmt、locked/offline check、严格 all-target Clippy、1,227 项测试及 build/link 通过。
+- 已完成：古木基文 `ਕ੍ਰਮ` 跨三段 ANSI 前景色的格跨度和逻辑复制回归通过。主/独立窗口及两种文字模式的 Parley advance 对照通过，macOS ARM64 同时通过回退字体、非零字形与不同颜色 brush 检查。本机 1,228 项测试、fmt、locked/offline check、严格 Clippy 与 build/link 通过。macOS ARM64/Intel 的 CI 同款 check 与严格 Clippy、Intel 交叉构建通过。
+- 已完成：古吉拉特文 `કર્મ` 的三格跨度、光标列及逻辑复制回归通过。五种复杂文字样本在主/独立窗口及两种文字模式均通过 Slint 真彩色范围和 Parley advance 对照，macOS ARM64 同时通过字形、回退字体及颜色 brush 检查。本机全量 1,229 项测试和构建通过，macOS ARM64/Intel 与 Windows x64 目标 check 和严格 Clippy 通过，Intel macOS 与 Windows x64 交叉构建通过。
+- 已完成：复杂文字块光标的裁剪和位置对照通过。10 项光标专项、本机全量 1,230 项测试及构建通过。macOS ARM64/Intel 与 Windows x64 目标 check 和严格 Clippy、Intel macOS 与 Windows x64 交叉构建通过。 [12 月实施记录](changes/2026/12.md)
+- 已完成：天城文、孟加拉文、古吉拉特文 virama 连字的任意 UTF-8 分片、快照续接、双格复制及 ANSI 跨色成形回归通过。macOS ARM64 1,231 项全量测试、CI 可用的 macOS ARM64/Intel 与 Windows x64 target Clippy/check/build 通过。
+- 已完成：StyledText 转义回归扩展为完整 ASCII 标点集，解析后保留原始 Unicode。最终 fmt、locked/offline check、严格 all-target Clippy、1,226 项测试及 build/link 再次通过。
+- 已完成：Arabic 与 Devanagari 单色及逐色排字的 FontData/glyph ID 一致性通过；终端标点经 StyledText Markdown 转义后可无损还原。
 - 未完成：外部真实 SSH 服务器、vttest/UAX 全套、用户原生 GUI 和其它 CI 原生平台。本轮结果不能用旧 Windows 交叉编译记录替代。
 
 ## 风险与阻塞
 
-- 完整字素与 Bidi 仍待处理。D20 覆盖活动页复制、填充和擦除，矩形属性变更、校验和及多页编辑留作扩展评估。外部验收见 P0J。
+- 其他复杂脚本的跨样式成形、原生字体回退和原生呈现仍待验收。Bidi 上下文上限为 64 个物理行或 64 KiB，超限按逻辑格显示。外部验收见 P0J。
 - B7 人工验收需要用户确认原生界面，并需要对应原生 runner 和 SSH 服务器。
 - P0 整体未完成。P0G/I/J 和 B7 保留实现或验收缺项。
 
@@ -95,7 +118,7 @@
 
 - P1B/E/F 等待对应平台的原生输入、ConPTY 和软件/Skia 呈现记录，以及用户 GUI 确认。
 
-- P0I 核定字素、Emoji 格宽与 Bidi 的数据版本和范围。P0G 补用户原生视觉确认，P0J 汇总外部验收。
+- P0I 核对复杂文字字形连接、原生字体回退和真实 TUI 的位置及选区。P0G 补用户原生视觉确认，P0J 汇总外部验收。 [P0I 数据与验收](notes/base/plan.md#2026-11-30-p0i-字素与格宽基线)
 - 完成 B7 的对应平台原生运行、真实 SSH 服务器和用户 GUI 验收。
 - 前序 SFTP 的 R3 进度保留在[月度记录](changes/2026/11.md)。
 
@@ -104,3 +127,14 @@
 - 2026-11-29：D20 活动页矩形编辑及 9 项回归完成，P0F 选定范围收口。已同步 Base 矩阵、双语说明和项目地图。
 - 2026-11-30：P1 实施计划归档，活动表加入 P1A–P1F。
 - 2026-11-30：实施 P1 键盘协商和输入，补 Raw Mode、Windows ConPTY 与差分模型验证记录。
+- 2026-11-30：修复 CI #183 的 Clippy 和 RustSec 问题，核定 P0I 的分段与格宽基线。
+- 2026-11-30：接通组合字素、同行扩宽和主/备用屏续接边界。
+- 2026-11-30：验证占格缩窄与 REP 标量策略，P0I 保持进行中并转向 Bidi/复杂文字验收。
+- 2026-11-30：接通 Bidi 视觉列、指针逆映射和逻辑复制，补 Unicode 18 括号数据与专项回归。
+- 2026-11-30：接通行尾扩宽的整簇换行，验证光标应答、复制、重排及无法换行时的回退。
+- 2026-11-30：接通阿拉伯文跨 ANSI 前景色的连续成形与字体属性隔离回归。
+- 2026-11-30：接通天城文跨 ANSI 前景色的连续成形，核对 Bidi 混排、方向覆盖与超限行为。
+- 2026-11-30：接通古木基文跨 ANSI 前景色成形，验证选区复制和 macOS 字体回退。
+- 2026-11-30：接通古吉拉特文跨 ANSI 前景色成形，五种复杂文字补齐 Slint 真彩色范围断言。
+- 2026-12-01：接通复杂文字块光标的整段成形与格内裁剪，修正 DEC 尺寸行的左缘对齐。
+- 2026-12-01：补充 Indic virama 连字的跨分片、ANSI 成形和逻辑复制回归。

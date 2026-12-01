@@ -1,5 +1,15 @@
 # 项目研究记录
 
+## 2026-11-30 REP 与字素边界
+
+- 时间：2026-11-30 07:22 +0800
+- 检索问题：CSI REP 在零宽附标、控制序列和多码点字素之后应重复什么内容？
+- 检索原因：P0I 新增网格字素续接后，VTE 现有 REP 状态会把最后一个零宽码点当作重复源，且重复结果不应意外续接原字素。
+- 来源列表：[XTerm Control Sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html) 的 REP 定义；[ECMA-48 与 VTE REP 行为讨论](https://bugzilla.gnome.org/show_bug.cgi?id=787701)，其中 VTE 维护者记录 xterm 忽略组合附标并重放基础字符的既有行为。
+- 关键结论：REP 指向前一个图形字符。VTE 按 xterm 兼容方式忽略零宽组合附标，控制和其他控制序列结束候选，REP 本身也不形成可继续重复的新候选。多码点字素整体重放需要将输入流历史与屏幕格状态分离，本项目继续采用前一个可打印正宽标量的有限行为。
+- 对实施计划的影响：锁定宽度表用于区分可打印正宽标量和零宽后缀；每次 REP 都结束网格字素续接。增加附标、控制边界、重复链和 ZWJ 字素测试，不改屏幕状态所有权或 SSH 边界。
+- 未解决问题：本轮不实现完整字素 REP，也没有真实终端/TUI 对照；跨行搬移既有主格以容纳晚到的宽度增长仍待单独设计和验收。
+
 ## 2026-11-29 DECSCA 与选择性擦除
 
 - 时间：2026-11-29
@@ -1146,3 +1156,43 @@
 - 关键结论：Kitty 直接设置更新当前栈顶，主屏和备用屏分别维护状态。已经没有已知物理键的提交使用键码 0。xterm 通过 CSI ? 4 m 查询 modifyOtherKeys，传统按键格式为 CSI 27 ; modifiers ; code ~。
 - 对实施计划的影响：按当前生效状态返回 Kitty flags，xterm 状态后备，使用当前会话已有的有界请求与应答通路。
 - 未解决问题：独立窗口、键盘布局、输入法与软件/Skia 实际平台表现仍需要各原生平台验收。
+
+## 2026-11-30 CI 严格 Clippy 与 RustSec 审计
+
+- 时间：2026-11-30 06:44 +0800
+- 检索问题：CI #183 的严格 Clippy 和 RustSec 审计失败是否可在本机复现。
+- 检索原因：跨平台测试步骤被跳过，阻塞 P0/P1 原生验收。
+- 来源列表：[CI #183](https://github.com/xinalbert/ax_ssh/actions/runs/46318472245)、[Rust 1.100.1 发布说明](https://doc.rust-lang.org/stable/releases.html#version-11001-2026-11-27)、[RustSec 公告库快照](https://github.com/RustSec/advisory-db/blob/05e4504a7e156a2c313ce29dd5b4c15cd76ce1dc/crates/curve25519-dalek/RUSTSEC-2026-0620.md)、[Curve25519-dalek Cargo 索引](https://index.crates.io/cu/rv/curve25519-dalek)。
+- 关键结论：Rust 1.100.1 的严格 Clippy 在 macOS ARM64 复现 16 色断言的两处 `needless_range_loop`。公告库快照 `05e4504a7e156a2c313ce29dd5b4c15cd76ce1dc` 报告 `curve25519-dalek 5.0.0` 命中 RUSTSEC-2026-0620。`5.1.0` 提供修复且声明 Rust 1.85.0，满足项目 MSRV 1.92。
+- 对实施计划的影响：按切片枚举保留 256 项颜色组合断言。SSH 传递依赖只调整 `curve25519-dalek` 的锁定版本。
+- 未解决问题：目标平台 CI 与用户现场验收仍需要新构建的运行记录。
+
+## 2026-11-30 P0I 分段与宽度数据复核
+
+- 时间：2026-11-30 06:44 +0800
+- 检索问题：现有锁定 Unicode 库能覆盖哪个官方分段版本，字符串格宽和码点累加有哪些差异。
+- 检索原因：为 P0I 的网格实现冻结测试基线和样本。
+- 来源列表：[UAX #29 Unicode 17](https://www.unicode.org/reports/tr29/tr29-47.html)、[分段样本 17.0.0](https://www.unicode.org/Public/17.0.0/ucd/auxiliary/GraphemeBreakTest.txt)、[分段样本 18.0.0](https://www.unicode.org/Public/18.0.0/ucd/auxiliary/GraphemeBreakTest.txt)、[UAX #11 Unicode 18](https://www.unicode.org/reports/tr11/tr11-46.html)、[UAX #9](https://www.unicode.org/reports/tr9/)，以及锁定两个 Unicode crate 的源码和数据表。
+- 关键结论：`unicode-segmentation 1.13.3` 的 17.0.0 分段表通过 766/766 条官方 17.0.0 样本，在 18.0.0 样本上通过 843/853。文件 SHA-256 分别为 `e2d134d2c52919bace503ebb6a551c1855fe1a1faec18478c78fff254a1793ec` 和 `b0cf047ee94485bbdc846de2b902f5f8a815f6b674f9d04223cddadd91c9df31`。`unicode-width 0.2.3` 的表为 18.0.0，字符串接口在 ZWJ、肤色、键帽和 VS16 样本上的格宽与当前逐码点累加不同。
+- 对实施计划的影响：分开记录分段和格宽的数据版本。先验证网格续接、编辑、重排与复制，再验证 Bidi 的视觉映射。
+- 未解决问题：库级分段样本已核对，终端网格行为、Bidi 和原生呈现仍待验证。
+
+## 2026-11-30 P0I Unicode 18 双向算法探针
+
+- 时间：2026-11-30 08:14 +0800
+- 检索问题：锁定的 Bidi 算法能否配合 Unicode 18.0 字符属性通过官方 UAX #9 一致性集，终端需要怎样定义逻辑/视觉坐标。
+- 检索原因：P0I 已接入字素和格宽策略，Bidi 仍缺官方数据证据及供后续终端映射实现遵循的坐标契约。
+- 来源列表：[UAX #9 rev. 52](https://www.unicode.org/reports/tr9/tr9-52.html)、[Unicode 18.0 BidiTest](https://www.unicode.org/Public/18.0.0/ucd/BidiTest.txt)、[Unicode 18.0 BidiCharacterTest](https://www.unicode.org/Public/18.0.0/ucd/BidiCharacterTest.txt)、[BidiBrackets](https://www.unicode.org/Public/18.0.0/ucd/BidiBrackets.txt)、[BidiMirroring](https://www.unicode.org/Public/18.0.0/ucd/BidiMirroring.txt)、Terminal Working Group 草案的[段落](https://terminal-wg.pages.freedesktop.org/bidi/recommendation/paragraphs.html)与[显示映射](https://terminal-wg.pages.freedesktop.org/bidi/recommendation/display-only.html)，以及锁定 crate 源码。
+- 关键结论：Unicode 18 官方 BidiTest 的 770,241 个方向用例和 BidiCharacterTest 的 91,707 个码点用例均通过。后者使用应用的 ICU4X 适配器。Unicode 18 新增 U+2E62、U+2E63 配对。对照官方属性表，130 个配对字符的镜像字形均对应其配对字符，适配器对所有 Unicode 标量逐项核对括号类型与配对结果通过。
+- 对实施计划的影响：`unicode-bidi 0.3.18` 执行 UBA，ICU4X `icu_properties 2.4.0` 提供 Unicode 18 类别、括号与镜像数据。UAX #9 先按段落解析，再逐行重排。采用草案的软换行续段与显示映射设计，显示光标和鼠标坐标经映射，编辑与复制沿用逻辑列。
+- 未解决问题：官方测试集覆盖到 L2。Slint 原生字体成形、样式边界上的复杂文字连续排字、真实 TUI 与其他平台呈现仍待验收。
+
+## 2026-12-01 P0I Unicode 18 字素边界差异核对
+
+- 时间：2026-12-01 06:54 +0800
+- 检索问题：Unicode 18 GraphemeBreakTest 中相对锁定 segmentation 版本的 10 条失败属于哪些字素边界规则。
+- 检索原因：为当前 Unicode 17 网格续接策略补充版本差异分类，并挑选实际 Indic 连字进入 TerminalModel 回归。
+- 来源列表：[Unicode 17 GraphemeBreakTest](https://www.unicode.org/Public/17.0.0/ucd/auxiliary/GraphemeBreakTest.txt)、[Unicode 18 GraphemeBreakTest](https://www.unicode.org/Public/18.0.0/ucd/auxiliary/GraphemeBreakTest.txt)、[UAX #29 rev. 47](https://www.unicode.org/reports/tr29/tr29-47.html)、[UAX #29 rev. 52](https://www.unicode.org/reports/tr29/tr29-52.html) 和锁定的 `unicode-segmentation 1.13.3` 源码。Unicode 18 文件 SHA-256 为 `b0cf047ee94485bbdc846de2b902f5f8a815f6b674f9d04223cddadd91c9df31`。
+- 关键结论：使用锁定库直接执行官方 18.0.0 用例得到 843/853。10 条差异均为 Unicode 18 新增 GB9c 类 Indic conjunct linker 连接边界，涉及 U+094D、U+1CF5/U+1CF6、U+1B44、U+17D2 和 U+11A3A。库与官方 Unicode 17.0.0 的 766 条均一致。`unicode-segmentation 1.13.3` 将 Gurmukhi `ਕ੍ਕ` 分为两个字素，故本轮 UAX17 EGC 交叉样本限定在 Devanagari、Bengali、Gujarati；Gurmukhi ANSI 成形仍由现有跨格排版回归覆盖。
+- 对实施计划的影响：终端分段目标仍明确为 Unicode 17，不将 10 条 Unicode 18 扩展静默算作当前兼容承诺。新增 Devanagari、Bengali、Gujarati 端到端样本验证字节分片、ANSI 模型边界、Unicode 18 字符串格宽及整簇复制；样式分割后的应用成形单独验证。
+- 未解决问题：Unicode 18 GB9c 全量网格语义未纳入当前 segmentation 数据版本。其他 Indic 脚本、真实 TUI 与用户原生呈现继续待验收。

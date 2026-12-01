@@ -3,23 +3,23 @@
 ## 项目类型
 
 - 根目录：`<repo-root>`；独立 Rust 2024/Slint 桌面应用，Cargo package 为 `ax_ssh`。
-- 当前范围：终端协议 base。终端网格和解析器使用锁定版本的本地补丁。
+- 当前范围：终端协议 base 与 P1 的 CI 修复。终端网格和解析器使用锁定版本的本地补丁。
 
 ## 运行环境
 
 - MSRV 为 Rust 1.92.0，edition 2024；Cargo.lock 是可复现依赖来源。
-- 锁定 Slint 1.18.1、Tokio 1.54.1、russh 0.65.4、RSA 0.10.0、russh-sftp 3.0.1、notify 8.2.2、rubato 5.1.0、rand 0.10.4 和 uuid 1.29.3。CPAL 0.17.3 支持 macOS 11。
+- 锁定 Slint 1.18.1、Tokio 1.54.1、russh 0.65.4、RSA 0.10.0、curve25519-dalek 5.1.0、russh-sftp 3.0.1、notify 8.2.2、rubato 5.1.0、rand 0.10.4 和 uuid 1.29.3。CPAL 0.17.3 支持 macOS 11。
 - Alacritty 0.26.0 和 VTE 0.15.0 经 `[patch.crates-io]` 解析到 `vendor/alacritty_terminal/` 与 `vendor/vte/`，Unicode 宽度库锁定 0.2.3。
+- 终端双向布局直接使用锁文件中已有的 `unicode-bidi 0.3.18` 与 `icu_properties 2.4.0`，后者启用 `unicode_bidi` 适配并提供 Unicode 18 数据。
 - `build.rs` 编译 `ui/app.slint`，生成类型只在 `src/app.rs` 声明。
-- 2026-11-29 本机 macOS ARM64，默认 rustc/Cargo 1.97.1、Python 3.10.20；另有 Rust 1.92.0 和 1.99.0。此前 1.99/Python 3.14 记录不能代表本次默认环境。
-- 默认 toolchain 安装 `aarch64-apple-darwin`、`x86_64-apple-darwin`；本机没有 Windows/Linux 原生 runner，当前默认工具链未安装对应 Rust target。
-- Windows x86_64 的既往交叉结果仅作历史证据，本轮以实际可用 SDK/target 为准。
+- 2026-11-30 本机 macOS ARM64，默认 Rust/Cargo 1.99.0、Python 3.14.6。另装 Rust 1.100.1 以复现 CI 的稳定版诊断，并保留 Rust 1.92.0 供 MSRV 检查。
+- 默认工具链安装 `aarch64-apple-darwin`、`aarch64-unknown-linux-gnu` 和 `x86_64-pc-windows-msvc`。Rust 1.100.1 安装 macOS ARM64、Intel 与 Windows x64 target。Windows 交叉编译使用本机缓存的 SDK/CRT 与 cargo-xwin。
 
 ## 测试环境
 
 - Rust 内置测试，SSH/SFTP 使用显式信任的隔离 loopback peer、注入凭据和临时目录；不连接用户服务器或真实 keyring。
 - CI 对 Windows x86_64/ARM64、Linux x86_64/ARM64、macOS ARM64/Intel 执行 target check、严格 all-target Clippy 和 build；仅原生 target 运行测试。
-- 终端协议 base 的本机验证详见[实施记录](../project-implementation-tracker/current.md)。本轮 macOS ARM64 fmt、locked/offline check、严格 all-target Clippy、1,166 项测试（565 library、594 binary、7 integration）和 build/link 通过；Windows x86_64 cargo-xwin 结果仅为历史证据，本轮未重跑。
+- 终端协议与平台验证结果见[实施记录](../project-implementation-tracker/current.md)。Windows 原生输入与 ConPTY、Linux 原生呈现及真实 SSH 需要对应运行环境。
 
 ## 关键命令
 
@@ -37,10 +37,9 @@ git diff --check
 
 ## 外部依赖
 
-- macOS 编译需 Apple SDK；Windows/Linux 验证需相应 SDK、C 工具链和系统库；本轮不安装或变更工具链。
+- macOS 编译需 Apple SDK；Windows/Linux 验证需相应 SDK、C 工具链和系统库。
 - Linux 使用 Fontconfig、XKB、ALSA 开发包，具体安装命令由 CI 和开发说明维护。
-- RustSec 公告库快照 `8b75c83c3c9142dd18e93d75b8d895a13d285861` 的无豁免审计未发现漏洞，报告 7 条停止维护警告。新增警告为直接依赖 chrono 0.4.45。
-- Skia 二进制归档下载失败后，本机验证临时使用 `SKIA_BINARIES_URL` 指向已校验的 Skia 0.153.3 ARM64 归档。
+- RustSec 公告库快照 `05e4504a7e156a2c313ce29dd5b4c15cd76ce1dc` 在 `curve25519-dalek 5.1.0` 的锁文件上审计通过，报告 7 条停止维护警告。
 - [历史环境快照](history-before-2026-10-20.md)仅用于追溯；环境变化追加到 [changes.md](changes.md)。
 
 ## 证据文件
@@ -49,4 +48,4 @@ git diff --check
 
 ## 最后确认时间
 
-- 2026-11-29：复核默认 Rust 1.97.1、Python 3.10.20 和已装 macOS 两个 target；D16/D17 本机 fmt/check/严格 Clippy、1,166 项测试和 build/link 通过；其他原生平台、真实 SSH 和 GUI 待验收。
+- 2026-11-30：复核默认工具链和 CI 复现工具链、锁文件与公告库快照。

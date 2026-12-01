@@ -2648,10 +2648,57 @@ and Braille patterns U+2800–U+28FF to Iosevka Term. This includes spinner
 frames and the blank U+2800 frame, so they use the bundled glyphs even when the
 primary family lacks Braille coverage. VS15 requests text presentation; VS16,
 keycap sequences, default emoji, and joined pictographs retain emoji presentation using the
-platform's resolved Emoji generic family, cached once per UI thread. Adjacent
-same-style ZWJ, skin-tone, and flag components stay together, retaining their original total
-protocol cell span. The block cursor uses the same font role as its source glyph. Neither
-classification nor geometry rewrites copied text.
+platform's resolved Emoji generic family, cached once per UI thread. The block
+cursor uses the same font role as its source glyph.
+
+The Rust terminal grid owns grapheme continuation across output chunks. Unicode
+17 segmentation and Unicode 18 string widths let ZWJ, skin-tone, and flag
+sequences share a leading cell and its two-cell span. A one-cell glyph can grow
+into the next cell within the current logical row, including in insert mode.
+At the right edge the grid moves the complete grapheme when automatic wrap
+can advance to a row with two available cells. Full-width soft wraps leave a
+wide-character spacer in the old cell for reflow and logical copying. The grid
+preserves the glyph's style, protection and hyperlink at the destination.
+Width contraction or blocked growth retains the existing span.
+Escape and C0/C1 controls end continuation, as do resize and buffer changes.
+Each leading cell retains at most 63 extra scalars. The renderer and logical
+selection consume the same grid span. Copying either half of a wide glyph
+includes its retained source scalars once.
+Devanagari, Bengali, and Gujarati virama conjuncts retain their Unicode 17
+grapheme boundary across byte chunks, occupy the span from the Unicode 18
+string-width table, and copy once when either cell is selected. ANSI style
+boundaries preserve the grid cells while the shaping layer rejoins their text.
+
+The terminal snapshot resolves bidirectional positions with Unicode 18
+properties from ICU4X and the UAX #9 algorithm. Soft-wrapped rows share a
+paragraph, including adjacent scrollback, and each physical row is reordered
+within its occupied cell span. Paragraphs beyond 64 rows or 64 KiB use
+logical display order. A base character and its attached scalars move together.
+Directional marks at the left margin wait for the next printable cell across
+output chunks. A terminal control boundary clears a pending prefix.
+
+The owned row snapshots carry visual-to-logical and logical-to-visual columns
+and directional parity for reordered rows. The application uses these
+columns for the displayed cursor and Slint uses them for mouse hit testing,
+selection, link feedback, and reporting cell and pixel coordinates. Editing,
+cursor queries, and copied text use the grid's logical order. Adjacent strong
+RTL runs and left-to-right Bengali, Devanagari, Gujarati, and Gurmukhi runs can
+share a shaping item when their script, font attributes, and blink mode match. The
+application checks that their logical order and text direction agree with the
+resolved visual cells. The shared item preserves ANSI foreground colors as
+styled spans and replaces the corresponding segmented text items. Terminal
+punctuation is escaped before it enters the Markdown-based rich-text parser.
+Mirrored punctuation uses ICU4X data. For a block cursor inside one of these
+items, the application selects the existing shaped run by visual column.
+Slint repaints the full run at its row origin with the cursor text color and
+clips the result to the cursor cells, preserving the run's font attributes
+and the row's DEC size transform. DEC-sized rows anchor text and selection
+at the grid's left edge, which also anchors the cursor and pointer.
+
+REP repeats the preceding printable Unicode scalar. Zero-width suffixes do not
+replace the candidate, while C0 controls, escape/control sequences, and REP
+itself clear it. Repeating a multi-scalar grapheme therefore repeats only its
+last printable scalar.
 
 The Hermes nested-output regression checks U+23BF `⎿` through the actual
 Slint window font context: although Iosevka does not contain it, Fontique
@@ -2696,14 +2743,14 @@ Paths and text share the existing stable run models and optional static row
 cache; selection, cursor, target highlighting, and preedit stay outside it.
 `TerminalPaneGroup` binds its view through a tracked pane-row lookup so a
 Settings update advances scalar typography together with those nested models.
-The grid starts every run at its protocol-defined column. This shared cell
+The grid starts every run at its visual cell column. This shared cell
 width and the configured
 line-height percentage drive rendering, selection, cursor, and floor-based PTY
 dimensions. Cursor snapshots normalize a cursor that lands on a wide-character
 spacer back to the leading cell and carry a one- or two-cell cursor span, so a
 Chinese glyph is not clipped by a one-cell overlay. Selection backgrounds are
-published as fixed one-cell rectangles for the selected logical columns, rather
-than deriving one span from mixed Unicode run widths. `TerminalPane` computes one
+published as fixed one-cell rectangles at the visual positions of selected
+logical columns. `TerminalPane` computes one
 content-space cursor-cell y position; the grid, pre-edit overlay, and native
 IME proxy all consume it, while the pane clip is the only vertical overflow
 boundary. Every pane bottom-aligns its complete terminal rows: partial height

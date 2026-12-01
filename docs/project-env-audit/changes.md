@@ -1414,3 +1414,17 @@
 - 受影响文件：`docs/project-env-audit/current.md`。
 - 更新后的命令或环境：默认 Rust 1.97.1 / macOS ARM64；fmt/check/严格 all-target Clippy/test/build，依赖保持 locked/offline。
 - 验证结果：1122 项项目测试与可执行文件链接通过；Alacritty 132、VTE 54 项单元通过；其它原生平台、真实 SSH 和 GUI 仍待验收。
+
+## 2026-11-30 CI #183 工具链与公告库复现
+
+- 变化摘要：本机默认 Rust/Cargo 为 1.99.0、Python 3.14.6。另装 Rust 1.100.1 复现最新稳定版 Clippy，项目 MSRV 仍为 1.92.0。
+- 受影响文件：`Cargo.lock`、`docs/project-env-audit/current.md` 和本机工具链缓存。
+- 环境变化：用官方公告库快照 `05e4504a7e156a2c313ce29dd5b4c15cd76ce1dc` 复核锁文件。`curve25519-dalek` 升到 5.1.0 后无漏洞命中，保留 7 条停止维护警告。
+- 验证边界：macOS ARM64 可原生运行，Intel macOS 与 Windows x64 的交叉编译结果单独记录。真实输入与渲染仍需原生平台验收。
+
+## 2026-11-30 P0I 双向布局依赖
+
+- 变化摘要：将锁文件中已有的 `unicode-bidi 0.3.18` 和 ICU4X `icu_properties 2.4.0` 接为终端直接依赖，启用 ICU4X 的 `unicode_bidi` feature。
+- 受影响文件：`Cargo.toml`、`Cargo.lock`、`docs/project-env-audit/current.md`。
+- 环境变化：Unicode 18 类别、括号和镜像属性来自锁定的 `icu_properties_data 2.4.0`。专项数据探针使用 `target/bidi-probe/` 的独立锁文件。
+- 验证结果：macOS ARM64 Rust 1.99.0 全量 1,214 项及 check/严格 Clippy/build 通过。macOS Intel 目标在 Rust 1.100.1 下通过 check 和严格 Clippy。
