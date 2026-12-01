@@ -177,9 +177,9 @@ fn all_sixteen_foreground_background_indices_and_resets_are_distinct() {
     }
     terminal.process(b"\x1b[17;1H\x1b[39;49mA\x1b[1;2;3;4;7;8;9mB\x1b[0mC");
     let snapshot = terminal.snapshot();
-    for background in 0..16 {
-        for foreground in 0..16 {
-            let run = &snapshot.lines[background].runs[foreground];
+    let (palette_lines, style_lines) = snapshot.lines.split_at(16);
+    for (background, line) in palette_lines.iter().enumerate() {
+        for (foreground, run) in line.runs[..16].iter().enumerate() {
             assert_eq!(run.column, foreground);
             assert_eq!(
                 run.style.foreground,
@@ -191,7 +191,7 @@ fn all_sixteen_foreground_background_indices_and_resets_are_distinct() {
             );
         }
     }
-    let runs = &snapshot.lines[16].runs;
+    let runs = &style_lines[0].runs;
     assert_eq!(runs[0].style, TerminalStyle::default());
     assert!(runs[1].style.bold && runs[1].style.dim && runs[1].style.italic);
     assert!(runs[1].style.underline && runs[1].style.inverse && runs[1].style.hidden);
