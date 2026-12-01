@@ -289,7 +289,7 @@ impl TerminalModel {
                 continue;
             }
             if cell_column == column {
-                target_character = Some(character);
+                target_character = Some(character + cell.bidi_prefix().len());
             }
             append_cell_text(&mut contents, cell);
             character = character.saturating_add(cell_character_count(cell));
@@ -352,7 +352,7 @@ impl TerminalModel {
     }
 }
 
-fn line_wraps_to_next(
+pub(super) fn line_wraps_to_next(
     grid: &alacritty_terminal::Grid<alacritty_terminal::term::cell::Cell>,
     line: Line,
 ) -> bool {

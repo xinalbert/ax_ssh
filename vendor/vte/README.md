@@ -35,6 +35,8 @@ The source is based on the crates.io VTE 0.15.0 package with SHA-256
 - Dispatch DECSCA and DECSED/DECSEL through separate protection/selective-erase
   callbacks. Accept their single scalar parameters and ignore malformed or
   unsupported values without routing them to ordinary ED/EL.
+- End printable runs at control boundaries and implement REP using the last
+  printable scalar. Zero-width suffixes do not replace its source character.
 - Limit OSC payload and parameter counts, require complete BEL or ST
   termination, and discard canceled or overlong sequences.
 - Pass the full OSC 52 target to the handler and keep raw OSC data out of

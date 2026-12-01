@@ -219,16 +219,286 @@ fn hyperlink_hit_spans_use_ids_and_reject_oversized_uris() {
 }
 
 #[test]
-fn unicode_sequences_preserve_scalar_columns_and_source_text_through_reflow() {
+fn unicode_graphemes_share_grid_cells_across_every_byte_split() {
+    let text = "A👩\u{200d}💻👋🏽🇨🇳🇺🇸1\u{fe0f}\u{20e3}♥\u{fe0f}♥\u{fe0e}Z";
+    let expected = [
+        "👩\u{200d}💻",
+        "👋🏽",
+        "🇨🇳",
+        "🇺🇸",
+        "1\u{fe0f}\u{20e3}",
+        "♥\u{fe0f}",
+    ];
+    for split in 0..=text.len() {
+        let mut terminal = TerminalModel::new(20, 3, 10);
+        terminal.process(&text.as_bytes()[..split]);
+        terminal.snapshot();
+        terminal.process(&text.as_bytes()[split..]);
+        let snapshot = terminal.snapshot();
+        for (index, grapheme) in expected.iter().enumerate() {
+            let column = 1 + index * 2;
+            let run = snapshot.lines[0]
+                .runs
+                .iter()
+                .find(|run| run.column == column)
+                .unwrap();
+            assert_eq!(
+                (run.text.as_str(), run.cells),
+                (*grapheme, 2),
+                "split {split}"
+            );
+            assert_eq!(terminal.selection_text(0, column, 0, column + 1), *grapheme);
+            assert_eq!(
+                terminal.selection_text(0, column + 1, 0, column + 1),
+                *grapheme
+            );
+        }
+        assert_eq!(snapshot.cursor_column, 15, "split {split}");
+        assert_eq!(terminal.contents(), text, "split {split}");
+        assert_eq!(
+            terminal.process_with_responses(b"\x1b[6n"),
+            [b"\x1b[1;16R".to_vec()]
+        );
+    }
+}
+
+#[test]
+fn unicode_graphemes_keep_pending_wrap_when_they_already_occupy_two_cells() {
+    let mut terminal = TerminalModel::new(10, 3, 10);
+    terminal.process("12345678👩\u{200d}".as_bytes());
+    terminal.snapshot();
+    terminal.process("💻".as_bytes());
+    assert_eq!(
+        terminal.process_with_responses(b"\x1b[6n"),
+        [b"\x1b[1;10R".to_vec()]
+    );
+    assert_eq!(terminal.selection_text(0, 8, 0, 9), "👩\u{200d}💻");
+    terminal.process(b"X");
+    assert_eq!(terminal.contents(), "12345678👩\u{200d}💻X");
+    assert_eq!(terminal.snapshot().cursor_row, 1);
+}
+
+#[test]
+fn unicode_graphemes_wrap_growth_across_every_input_split() {
+    let text = "123456789♥\u{fe0f}\u{301}";
+    for split in 0..=text.len() {
+        let mut terminal = TerminalModel::new(10, 3, 10);
+        terminal.process("\x1b[2;1H中D\x1b[1;1H".as_bytes());
+        terminal.process(&text.as_bytes()[..split]);
+        terminal.snapshot();
+        terminal.process(&text.as_bytes()[split..]);
+
+        let frame = terminal.snapshot();
+        assert_eq!(
+            (frame.cursor_row, frame.cursor_column),
+            (1, 2),
+            "split {split}"
+        );
+        assert_eq!(terminal.selection_text(0, 9, 0, 9), "");
+        assert_eq!(terminal.selection_text(1, 1, 1, 1), "♥\u{fe0f}\u{301}");
+        assert_eq!(terminal.contents(), format!("{text}D"), "split {split}");
+        assert_eq!(
+            terminal.process_with_responses(b"\x1b[6n"),
+            [b"\x1b[2;3R".to_vec()]
+        );
+    }
+}
+
+#[test]
+fn unicode_graphemes_wrap_growth_through_scrollback_and_reflow() {
+    let mut terminal = TerminalModel::new(10, 3, 10);
+    terminal.process("top\r\nmiddle\r\n1234567891\u{fe0f}\u{20e3}".as_bytes());
+    assert_eq!(terminal.contents(), "middle\n1234567891\u{fe0f}\u{20e3}");
+    assert_eq!(
+        terminal.process_with_responses(b"\x1b[6n"),
+        [b"\x1b[3;3R".to_vec()]
+    );
+    assert!(terminal.scroll(1));
+    assert_eq!(terminal.contents(), "top\nmiddle\n123456789");
+    assert!(terminal.scroll(-1));
+    terminal.resize(12, 3);
+    terminal.process(b"X");
+    assert!(terminal.contents().ends_with("1234567891\u{fe0f}\u{20e3}X"));
+}
+
+#[test]
+fn unicode_graphemes_wrap_growth_in_insert_mode_with_margins_and_style() {
+    let mut terminal = TerminalModel::new(12, 3, 10);
+    terminal.process(
+        b"AAabcdefZZZZ\r\nBB012345YYYY\x1b[?69h\x1b[3;8s\x1b[1;8H\x1b[4h\x1b[31m\x1b[1\"q",
+    );
+    terminal.process(b"\x1b]8;;https://example.test/emoji\x07");
+    terminal.process("♥\u{fe0f}".as_bytes());
+
+    assert_eq!(terminal.contents(), "AAabcde ZZZZ\nBB♥\u{fe0f}0123YYYY");
+    let snapshot = terminal.snapshot();
+    let glyph = snapshot.lines[1]
+        .runs
+        .iter()
+        .find(|run| run.column == 2)
+        .unwrap();
+    assert_eq!(
+        (glyph.cells, glyph.style.foreground),
+        (2, TerminalColor::Indexed(1))
+    );
+    assert_eq!(
+        terminal.hyperlink_at_cell(1, 2),
+        Some(("https://example.test/emoji".into(), 2, 4))
+    );
+    terminal.process(b"\x1b[2;4H\x1b[?1K");
+    assert_eq!(terminal.selection_text(1, 2, 1, 3), "♥\u{fe0f}");
+}
+
+#[test]
+fn unicode_graphemes_wrap_growth_in_the_alternate_screen_onto_a_sized_row() {
+    let mut terminal = TerminalModel::new(10, 3, 10);
+    terminal.process(b"primary\x1b[?1049h\x1b[2;1H\x1b#6\x1b[1;1H");
+    terminal.process("123456789♥\u{fe0f}X".as_bytes());
+    assert_eq!(terminal.contents(), "123456789\n♥\u{fe0f}X");
+    assert_eq!(terminal.selection_text(1, 1, 1, 1), "♥\u{fe0f}");
+    assert_eq!(
+        terminal.process_with_responses(b"\x1b[6n"),
+        [b"\x1b[2;4R".to_vec()]
+    );
+    terminal.process(b"\x1b[?1049l");
+    assert_eq!(terminal.contents(), "primary");
+}
+
+#[test]
+fn unicode_graphemes_keep_growth_at_the_edge_when_wrap_cannot_advance() {
+    for (prefix, row) in [(b"\x1b[?7l".as_slice(), 0), (b"\x1b[1;2r\x1b[3;1H", 2)] {
+        let mut terminal = TerminalModel::new(10, 3, 10);
+        terminal.process(prefix);
+        terminal.process("123456789♥\u{fe0f}".as_bytes());
+        let frame = terminal.snapshot();
+        assert_eq!((frame.cursor_row, frame.cursor_column), (row, 9));
+        assert_eq!(frame.lines[row].runs.last().unwrap().cells, 1);
+        assert_eq!(terminal.selection_text(row, 9, row, 9), "♥\u{fe0f}");
+    }
+}
+
+#[test]
+fn unicode_graphemes_keep_their_width_when_a_selector_requests_contraction() {
+    let mut terminal = TerminalModel::new(10, 3, 10);
+    terminal.process("♈\u{fe0e}X".as_bytes());
+
+    let snapshot = terminal.snapshot();
+    assert_eq!(snapshot.lines[0].runs[0].text, "♈\u{fe0e}");
+    assert_eq!(snapshot.lines[0].runs[0].cells, 2);
+    assert_eq!(snapshot.cursor_column, 3);
+    assert_eq!(terminal.contents(), "♈\u{fe0e}X");
+    assert_eq!(terminal.selection_text(0, 0, 0, 0), "♈\u{fe0e}");
+    assert_eq!(terminal.selection_text(0, 1, 0, 1), "♈\u{fe0e}");
+}
+
+#[test]
+fn repeat_preceding_character_ignores_zero_width_suffixes_and_resets_at_controls() {
+    let mut terminal = TerminalModel::new(20, 3, 10);
+    terminal.process("e\u{301}\x1b[2b".as_bytes());
+    assert_eq!(terminal.contents(), "e\u{301}ee");
+    assert_eq!(terminal.snapshot().cursor_column, 3);
+
+    let mut terminal = TerminalModel::new(20, 3, 10);
+    terminal.process("A\x1b[31m\x1b[2b".as_bytes());
+    assert_eq!(terminal.contents(), "A");
+
+    let mut terminal = TerminalModel::new(20, 3, 10);
+    terminal.process("A\x07\x1b[2b".as_bytes());
+    assert_eq!(terminal.contents(), "A");
+
+    let mut terminal = TerminalModel::new(20, 3, 10);
+    terminal.process("👩\u{200d}💻\x1b[2b".as_bytes());
+    assert_eq!(terminal.contents(), "👩\u{200d}💻💻💻");
+}
+
+#[test]
+fn unicode_graphemes_stop_at_control_and_grid_boundaries() {
+    for control in ["\x1b[31m", "\x1b_ignore\x1b\\", "\x07", "\x1b[1;3H"] {
+        let mut terminal = TerminalModel::new(20, 3, 10);
+        terminal.process(format!("👩\u{200d}{control}💻").as_bytes());
+        assert_eq!(terminal.snapshot().cursor_column, 4, "{control:?}");
+    }
+
+    let mut terminal = TerminalModel::new(20, 3, 10);
+    terminal.process("👩\u{200d}".as_bytes());
+    terminal.resize(18, 3);
+    terminal.process("💻".as_bytes());
+    assert_eq!(terminal.snapshot().cursor_column, 4);
+
+    let mut terminal = TerminalModel::new(20, 3, 10);
+    terminal.process("👩\u{200d}\x1b[?1049h💻".as_bytes());
+    assert_eq!(terminal.contents(), "  💻");
+    terminal.process("\x1b[?1049l👋🏽".as_bytes());
+    assert_eq!(terminal.contents(), "👩\u{200d}👋🏽");
+    assert_eq!(terminal.snapshot().cursor_column, 4);
+}
+
+#[test]
+fn unicode_graphemes_bound_cell_suffixes_and_resume_printing() {
+    let mut terminal = TerminalModel::new(20, 3, 10);
+    terminal.process(format!("e{}X", "\u{301}".repeat(200)).as_bytes());
+    assert_eq!(
+        terminal.selection_text(0, 0, 0, 0),
+        format!("e{}", "\u{301}".repeat(63))
+    );
+    assert_eq!(terminal.selection_text(0, 1, 0, 1), "X");
+    assert_eq!(terminal.snapshot().cursor_column, 2);
+}
+
+#[test]
+fn unicode_graphemes_grow_in_insert_mode_and_erase_as_one_glyph() {
+    let mut terminal = TerminalModel::new(12, 3, 10);
+    terminal.process(b"ABCD\x1b[1;2H\x1b[4h\x1b[31m\x1b[1\"q");
+    terminal.process("♥".as_bytes());
+    terminal.snapshot();
+    terminal.process("\u{fe0f}".as_bytes());
+    assert_eq!(terminal.contents(), "A♥\u{fe0f}BCD");
+    let snapshot = terminal.snapshot();
+    assert_eq!(snapshot.cursor_column, 3);
+    assert_eq!(
+        snapshot.lines[0].runs[1].style.foreground,
+        TerminalColor::Indexed(1)
+    );
+
+    terminal.process(b"\x1b[1;3H\x1b[?1K");
+    assert_eq!(terminal.selection_text(0, 2, 0, 2), "♥\u{fe0f}");
+    terminal.process(b"\x1b[X");
+    assert_eq!(terminal.contents(), "   BCD");
+}
+
+#[test]
+fn unicode_graphemes_grow_within_margins_and_double_width_rows() {
+    let mut terminal = TerminalModel::new(12, 3, 10);
+    terminal.process(b"abcdefghOUT!\x1b[?69h\x1b[3;8s\x1b[1;7H");
+    terminal.process("♥\u{fe0f}".as_bytes());
+    assert_eq!(terminal.contents(), "abcdef♥\u{fe0f}OUT!");
+    assert_eq!(
+        terminal.process_with_responses(b"\x1b[6n"),
+        [b"\x1b[1;8R".to_vec()]
+    );
+
+    let mut terminal = TerminalModel::new(12, 3, 10);
+    terminal.process("\x1b#61234♥\u{fe0f}".as_bytes());
+    assert_eq!(terminal.contents(), "1234♥\u{fe0f}");
+    assert_eq!(
+        terminal.process_with_responses(b"\x1b[6n"),
+        [b"\x1b[1;6R".to_vec()]
+    );
+    terminal.process(b"X");
+    assert_eq!(terminal.contents(), "1234♥\u{fe0f}\nX");
+}
+
+#[test]
+fn unicode_sequences_preserve_grid_columns_and_source_text_through_reflow() {
     let samples = [
         ("A", 1),
         ("中\u{301}", 2),
-        ("👩\u{200d}💻", 4),
+        ("👩\u{200d}💻", 2),
         ("♥\u{fe0e}", 1),
-        ("♥\u{fe0f}", 1),
-        ("👋🏽", 4),
+        ("♥\u{fe0f}", 2),
+        ("👋🏽", 2),
         ("🇨🇳", 2),
-        ("1\u{fe0f}\u{20e3}", 1),
+        ("1\u{fe0f}\u{20e3}", 2),
         ("·", 1),
         ("الع", 3),
         ("कि", 2),
@@ -261,8 +531,11 @@ fn unicode_sequences_preserve_scalar_columns_and_source_text_through_reflow() {
             })
             .unwrap();
         assert!(narrow.cursor_row > first_row);
+        let pending_wrap = terminal.term.grid().cursor.input_needs_wrap;
+        assert_eq!(pending_wrap, columns == 11, "{columns} columns");
+        let last_column = narrow.cursor_column - usize::from(!pending_wrap);
         assert_eq!(
-            terminal.selection_text(first_row, 0, narrow.cursor_row, narrow.cursor_column - 1),
+            terminal.selection_text(first_row, 0, narrow.cursor_row, last_column),
             text,
             "{columns} columns"
         );

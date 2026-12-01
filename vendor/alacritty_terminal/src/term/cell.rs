@@ -128,8 +128,16 @@ impl ResetDiscriminant<Color> for Cell {
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct CellExtra {
     zerowidth: Vec<char>,
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Vec::is_empty"))]
+    bidi_prefix: Vec<char>,
     underline_color: Option<Color>,
     hyperlink: Option<Hyperlink>,
+}
+
+impl CellExtra {
+    fn has_text(&self) -> bool {
+        !self.bidi_prefix.is_empty() || !self.zerowidth.is_empty()
+    }
 }
 
 /// Content and attributes of a single cell in the terminal grid.
@@ -157,13 +165,23 @@ impl Default for Cell {
 }
 
 impl Cell {
-    /// Zerowidth characters stored in this cell.
+    /// Directional formatting scalars before this cell's base character.
+    pub fn bidi_prefix(&self) -> &[char] {
+        self.extra.as_ref().map_or(&[], |extra| extra.bidi_prefix.as_slice())
+    }
+
+    pub(super) fn set_bidi_prefix(&mut self, prefix: Vec<char>) {
+        let extra = self.extra.get_or_insert(Default::default());
+        Arc::make_mut(extra).bidi_prefix = prefix;
+    }
+
+    /// Trailing scalars stored in this cell without separate grid columns.
     #[inline]
     pub fn zerowidth(&self) -> Option<&[char]> {
         self.extra.as_ref().map(|extra| extra.zerowidth.as_slice())
     }
 
-    /// Write a new zerowidth character to this cell.
+    /// Append a scalar to this cell's text without assigning it another column.
     #[inline]
     pub fn push_zerowidth(&mut self, character: char) {
         let extra = self.extra.get_or_insert(Default::default());
@@ -175,7 +193,9 @@ impl Cell {
     pub fn clear_wide(&mut self) {
         self.flags.remove(Flags::WIDE_CHAR);
         if let Some(extra) = self.extra.as_mut() {
-            Arc::make_mut(extra).zerowidth = Vec::new();
+            let extra = Arc::make_mut(extra);
+            extra.zerowidth = Vec::new();
+            extra.bidi_prefix = Vec::new();
         }
         self.c = ' ';
     }
@@ -184,10 +204,9 @@ impl Cell {
     pub fn set_underline_color(&mut self, color: Option<Color>) {
         // If we reset color and we don't have zerowidth we should drop extra storage.
         if color.is_none()
-            && self
-                .extra
-                .as_ref()
-                .is_none_or(|extra| extra.zerowidth.is_empty() && extra.hyperlink.is_none())
+            && self.extra.as_ref().is_none_or(|extra| {
+                !extra.has_text() && extra.hyperlink.is_none()
+            })
         {
             self.extra = None;
         } else {
@@ -205,10 +224,9 @@ impl Cell {
     /// Set hyperlink.
     pub fn set_hyperlink(&mut self, hyperlink: Option<Hyperlink>) {
         let should_drop = hyperlink.is_none()
-            && self
-                .extra
-                .as_ref()
-                .is_none_or(|extra| extra.zerowidth.is_empty() && extra.underline_color.is_none());
+            && self.extra.as_ref().is_none_or(|extra| {
+                !extra.has_text() && extra.underline_color.is_none()
+            });
 
         if should_drop {
             self.extra = None;
@@ -240,7 +258,7 @@ impl GridCell for Cell {
                     | Flags::WIDE_CHAR_SPACER
                     | Flags::LEADING_WIDE_CHAR_SPACER,
             )
-            && self.extra.as_ref().map(|extra| extra.zerowidth.is_empty()) != Some(false)
+            && !self.extra.as_ref().is_some_and(|extra| extra.has_text())
     }
 
     #[inline]
@@ -283,7 +301,7 @@ impl LineLength for grid::Row<Cell> {
         for (index, cell) in self[..].iter().rev().enumerate() {
             if cell.c != ' '
                 || cell.flags.contains(Flags::PROTECTED)
-                || cell.extra.as_ref().map(|extra| extra.zerowidth.is_empty()) == Some(false)
+                || cell.extra.as_ref().is_some_and(|extra| extra.has_text())
             {
                 length = Column(self.len() - index);
                 break;

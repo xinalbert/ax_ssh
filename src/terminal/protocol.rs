@@ -151,6 +151,7 @@ impl Handler for ProtocolHandler<'_> {
         fn set_cursor_style(style: Option<CursorStyle>);
         fn set_cursor_shape(shape: CursorShape);
         fn input(character: char);
+        fn input_boundary();
         fn goto(line: i32, column: usize);
         fn goto_line(line: i32);
         fn goto_col(column: usize);

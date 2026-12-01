@@ -4,6 +4,7 @@ pub use self::input::{
     TerminalKey, TerminalKeyEvent, TerminalKeyPhase, TerminalModifiers, encode_key,
 };
 
+mod bidi;
 mod input;
 mod model;
 mod protocol;
@@ -302,6 +303,10 @@ pub struct TerminalStyledRun {
 pub struct TerminalStyledLine {
     pub revision: u64,
     pub size: TerminalLineSize,
+    /// Empty maps denote identity. Unmapped trailing cells keep their columns.
+    pub visual_to_logical: Vec<usize>,
+    pub logical_to_visual: Vec<usize>,
+    pub visual_rtl: Vec<bool>,
     pub runs: Vec<TerminalStyledRun>,
 }
 

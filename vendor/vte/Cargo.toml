@@ -85,3 +85,7 @@ default-features = false
 version = "1.0.160"
 features = ["derive"]
 optional = true
+
+[dependencies.unicode-width]
+version = "0.2.3"
+default-features = false

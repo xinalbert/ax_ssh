@@ -101,6 +101,7 @@ dependencies = [
  "rustix-openpty",
  "serde",
  "signal-hook",
+ "unicode-segmentation",
  "unicode-width",
  "vte",
  "windows-sys 0.59.0",
@@ -481,6 +482,7 @@ dependencies = [
  "hmac",
  "hound",
  "i-slint-core",
+ "icu_properties",
  "image",
  "keyring",
  "libc",
@@ -515,6 +517,7 @@ dependencies = [
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
+ "unicode-bidi",
  "url",
  "uuid",
  "windows-sys 0.61.2",
@@ -2845,6 +2848,7 @@ dependencies = [
  "icu_locale_core",
  "icu_properties_data",
  "icu_provider",
+ "unicode-bidi",
  "zerotrie",
  "zerovec",
 ]
@@ -6996,6 +7000,7 @@ dependencies = [
  "log",
  "memchr",
  "serde",
+ "unicode-width",
 ]
 
 [[package]]

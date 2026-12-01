@@ -4,6 +4,7 @@ use base64::Engine as _;
 
 use super::*;
 
+mod bidi;
 mod protocol_base;
 mod protocol_columns;
 mod protocol_core;

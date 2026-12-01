@@ -22,6 +22,7 @@ directories = "6"
 fontdb = "0.24.0"
 hmac = "0.13.0"
 hound = "3.5.1"
+icu_properties = { version = "=2.4.0", features = ["unicode_bidi"] }
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "tiff"] }
 i-slint-core = "=1.18.1"
 keyring = "4.1.5"
@@ -47,6 +48,7 @@ tokio-serial = "5.5.0"
 tracing = "0.1"
 tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+unicode-bidi = "=0.3.18"
 url = "2.5.9"
 uuid = { version = "1.29.3", features = ["serde", "v4"] }
 zeroize = "1.9.2"

@@ -2,11 +2,13 @@
 
 use super::*;
 
+use super::selection::line_wraps_to_next as line_wraps;
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line, Point};
 use alacritty_terminal::term::cell::{Cell, Flags};
 use alacritty_terminal::term::{TermDamage, TermMode};
 use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor};
+use std::ops::Range;
 
 impl TerminalModel {
     pub fn snapshot(&mut self) -> TerminalSnapshot {
@@ -30,7 +32,23 @@ impl TerminalModel {
         let cursor_text = cursor_visible
             .then(|| &grid[cursor])
             .filter(|cell| !is_wide_continuation(cell))
-            .map(cell_text)
+            .map(|cell| {
+                let text = cell_text(cell);
+                let rtl = self
+                    .snapshot_lines
+                    .get(cursor_row)
+                    .and_then(|line| {
+                        let &visual = line.logical_to_visual.get(cursor_column)?;
+                        line.visual_rtl.get(visual)
+                    })
+                    .copied()
+                    .unwrap_or(false);
+                if rtl {
+                    bidi::mirrored_text(&text)
+                } else {
+                    text
+                }
+            })
             .filter(|text| !text.is_empty())
             .unwrap_or_else(|| " ".to_owned());
 
@@ -76,72 +94,96 @@ impl TerminalModel {
         let rows = grid.screen_lines();
         let columns = grid.columns();
         let display_offset = grid.display_offset();
-        let row_count_changed = self.snapshot_lines.len() != rows;
-        let dimensions_changed = row_count_changed
+        let dimensions_changed = self.snapshot_lines.len() != rows
             || self.snapshot_columns != columns
             || self.snapshot_display_offset != display_offset;
-        let (damaged_rows, full_damage) = if dimensions_changed {
-            (None, true)
+        let (mut damaged, full_refresh) = if dimensions_changed {
+            (vec![true; rows], true)
         } else {
             match self.term.damage() {
-                TermDamage::Full => (None, true),
-                TermDamage::Partial(damage) => (
-                    Some(damage.map(|bounds| bounds.line).collect::<Vec<_>>()),
-                    false,
-                ),
+                TermDamage::Full => (vec![true; rows], true),
+                TermDamage::Partial(damage) => {
+                    let mut damaged = vec![false; rows];
+                    for bounds in damage.filter(|bounds| bounds.line < rows) {
+                        // A changed wrap flag can also split the previous paragraph.
+                        let first = bounds.line.saturating_sub(1);
+                        let last = (bounds.line + 1).min(rows - 1);
+                        damaged[first..=last].fill(true);
+                    }
+                    (damaged, false)
+                }
             }
         };
 
-        let mut dirty_rows = Vec::new();
-        if let Some(damaged_rows) = damaged_rows {
-            for row in damaged_rows {
-                if row >= rows {
-                    continue;
-                }
-                let mut line = styled_line(&self.term, &self.query_palette, row, columns);
-                if self
-                    .snapshot_lines
-                    .get(row)
-                    .is_some_and(|current| current.runs == line.runs && current.size == line.size)
-                {
-                    continue;
-                }
-                line.revision = self.take_line_revision();
-                self.snapshot_lines[row] = Arc::new(line);
-                dirty_rows.push(row);
-            }
-        } else {
-            let mut lines = Vec::with_capacity(rows);
-            for row in 0..rows {
-                let mut line = styled_line(&self.term, &self.query_palette, row, columns);
-                if let Some(current) = self
-                    .snapshot_lines
-                    .get(row)
-                    .filter(|current| current.runs == line.runs && current.size == line.size)
-                {
-                    lines.push(Arc::clone(current));
-                } else {
-                    line.revision = self.take_line_revision();
-                    lines.push(Arc::new(line));
-                    dirty_rows.push(row);
-                }
-            }
-            self.snapshot_lines = lines;
+        let grid = self.term.grid();
+        let top = -(display_offset as i32);
+        let bottom = top + rows as i32;
+        if display_offset > 0
+            && bottom < grid.screen_lines() as i32
+            && line_wraps(grid, Line(bottom - 1))
+        {
+            // A live edit beyond the viewport can change visible Bidi levels.
+            damaged[rows - 1] = true;
         }
+        let mut replacements = Vec::new();
+        for row in 0..rows {
+            if !damaged[row] {
+                continue;
+            }
+            let line = top + row as i32;
+            let (paragraph, visual) = if let Some(paragraph) = paragraph_lines(grid, line) {
+                let visual = paragraph_columns(grid, paragraph.clone());
+                (paragraph, visual)
+            } else {
+                // Clear old mappings across the visible portion when a
+                // paragraph grows past the context limit.
+                let mut start = line;
+                let mut end = line + 1;
+                while start > top && line_wraps(grid, Line(start - 1)) {
+                    start -= 1;
+                }
+                while end < bottom && line_wraps(grid, Line(end - 1)) {
+                    end += 1;
+                }
+                (start..end, Vec::new())
+            };
+            let start = paragraph.start.max(top);
+            let end = paragraph.end.min(bottom);
+            for physical in start..end {
+                let row = (physical - top) as usize;
+                let columns = visual.get((physical - paragraph.start) as usize);
+                let line = styled_line(&self.term, &self.query_palette, Line(physical), columns);
+                replacements.push((row, line));
+                damaged[row] = false;
+            }
+        }
+
+        let mut dirty_rows = Vec::new();
+        self.snapshot_lines
+            .resize_with(rows, || Arc::new(TerminalStyledLine::default()));
+        for (row, mut line) in replacements {
+            let current = &self.snapshot_lines[row];
+            if current.revision != 0
+                && current.runs == line.runs
+                && current.size == line.size
+                && current.visual_to_logical == line.visual_to_logical
+                && current.visual_rtl == line.visual_rtl
+            {
+                continue;
+            }
+            self.next_line_revision = self.next_line_revision.wrapping_add(1).max(1);
+            line.revision = self.next_line_revision;
+            self.snapshot_lines[row] = Arc::new(line);
+            dirty_rows.push(row);
+        }
+        dirty_rows.sort_unstable();
         self.snapshot_columns = columns;
         self.snapshot_display_offset = display_offset;
         self.term.reset_damage();
-        dirty_rows.sort_unstable();
-        dirty_rows.dedup();
         SnapshotDamage {
             dirty_rows,
-            full_refresh: dimensions_changed || full_damage,
+            full_refresh,
         }
-    }
-
-    fn take_line_revision(&mut self) -> u64 {
-        self.next_line_revision = self.next_line_revision.wrapping_add(1).max(1);
-        self.next_line_revision
     }
 }
 
@@ -187,6 +229,18 @@ pub(super) fn append_occupied_cells(
     if start_column > last_column {
         return;
     }
+    let start_column = if start_column > 0
+        && grid[line][Column(start_column)]
+            .flags
+            .contains(Flags::WIDE_CHAR_SPACER)
+        && grid[line][Column(start_column - 1)]
+            .flags
+            .contains(Flags::WIDE_CHAR)
+    {
+        start_column - 1
+    } else {
+        start_column
+    };
     for column in start_column..=last_column {
         let cell = &grid[line][Column(column)];
         if is_wide_continuation(cell) {
@@ -209,6 +263,7 @@ pub(super) fn occupied_end_column(
 
 fn is_default_blank(cell: &Cell) -> bool {
     cell.c == ' '
+        && cell.bidi_prefix().is_empty()
         && cell
             .zerowidth()
             .is_none_or(|characters| characters.is_empty())
@@ -382,13 +437,24 @@ pub(super) fn append_cell_text(text: &mut String, cell: &Cell) {
 }
 
 fn append_display_cell_text(text: &mut String, cell: &Cell) {
-    append_cell_text_with_tab(text, cell, ' ');
+    if is_wide_continuation(cell) {
+        return;
+    }
+    text.push(if cell.c == '\t' { ' ' } else { cell.c });
+    text.extend(
+        cell.zerowidth()
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(|&ch| !bidi::is_directional_control(ch)),
+    );
 }
 
 fn append_cell_text_with_tab(text: &mut String, cell: &Cell, tab_character: char) {
     if is_wide_continuation(cell) {
         return;
     }
+    text.extend(cell.bidi_prefix());
     text.push(if cell.c == '\t' {
         tab_character
     } else {
@@ -403,7 +469,179 @@ pub(super) fn cell_character_count(cell: &Cell) -> usize {
     if is_wide_continuation(cell) {
         return 0;
     }
-    1usize.saturating_add(cell.zerowidth().map_or(0, |characters| characters.len()))
+    1 + cell.bidi_prefix().len() + cell.zerowidth().map_or(0, <[char]>::len)
+}
+
+fn paragraph_lines(grid: &alacritty_terminal::Grid<Cell>, line: i32) -> Option<Range<i32>> {
+    let mut start = line;
+    let mut end = line + 1;
+    while start > grid.topmost_line().0 && line_wraps(grid, Line(start - 1)) {
+        start -= 1;
+        if end - start > bidi::MAX_PARAGRAPH_ROWS {
+            return None;
+        }
+    }
+    while end <= grid.bottommost_line().0 && line_wraps(grid, Line(end - 1)) {
+        end += 1;
+        if end - start > bidi::MAX_PARAGRAPH_ROWS {
+            return None;
+        }
+    }
+    Some(start..end)
+}
+
+fn paragraph_columns(
+    grid: &alacritty_terminal::Grid<Cell>,
+    lines: Range<i32>,
+) -> Vec<bidi::VisualColumns> {
+    let extents = lines
+        .map(|line| {
+            let line = Line(line);
+            let end =
+                occupied_end_column(grid, line, grid.columns() - 1).map_or(0, |column| column + 1);
+            (line, end)
+        })
+        .collect::<Vec<_>>();
+    let needs_bidi = extents.iter().any(|&(line, end)| {
+        (0..end).any(|column| {
+            let cell = &grid[line][Column(column)];
+            bidi::needs_bidi(cell.c)
+                || !cell.bidi_prefix().is_empty()
+                || cell
+                    .zerowidth()
+                    .into_iter()
+                    .flatten()
+                    .copied()
+                    .any(bidi::needs_bidi)
+        })
+    });
+    if !needs_bidi {
+        return Vec::new();
+    }
+
+    let mut text = String::new();
+    let mut rows = Vec::with_capacity(extents.len());
+    for (line, end) in extents {
+        let start = text.len();
+        let mut cells = Vec::with_capacity(end);
+        let mut column = 0;
+        while column < end {
+            let cell = &grid[line][Column(column)];
+            if cell.flags.contains(Flags::LEADING_WIDE_CHAR_SPACER) && column + 1 == end {
+                break;
+            }
+            let offset = text.len()
+                + cell
+                    .bidi_prefix()
+                    .iter()
+                    .map(|ch| ch.len_utf8())
+                    .sum::<usize>();
+            let width = 1 + usize::from(cell.flags.contains(Flags::WIDE_CHAR) && column + 1 < end);
+            if is_wide_continuation(cell) {
+                text.push(' ');
+            } else {
+                append_cell_text_with_tab(&mut text, cell, ' ');
+            }
+            if text.len() > bidi::MAX_PARAGRAPH_BYTES {
+                return Vec::new();
+            }
+            cells.push((offset, column..column + width));
+            column += width;
+        }
+        rows.push(bidi::Row {
+            bytes: start..text.len(),
+            cells,
+        });
+    }
+    bidi::resolve(&text, &rows)
+}
+
+fn bidi_runs(
+    term: &Term<TerminalEventListener>,
+    palette: &TerminalQueryPalette,
+    line: Line,
+    columns: usize,
+    canvas_background: TerminalColor,
+    visual: &bidi::VisualColumns,
+) -> Vec<TerminalStyledRun> {
+    use unicode_bidi::BidiClass;
+
+    let grid = term.grid();
+    let mut runs = Vec::<TerminalStyledRun>::new();
+    let mut previous = None;
+    for column in 0..columns {
+        let logical = visual.to_logical.get(column).copied().unwrap_or(column);
+        let cell = &grid[line][Column(logical)];
+        if is_wide_continuation(cell) {
+            continue;
+        }
+        let width = 1 + usize::from(cell.flags.contains(Flags::WIDE_CHAR) && logical + 1 < columns);
+        let rtl = visual.rtl.get(column).copied().unwrap_or(false);
+        let column = if width == 2 && rtl {
+            column.saturating_sub(1)
+        } else {
+            column
+        };
+        let style = terminal_style(term, palette, cell);
+        let mut text = cell_text(cell);
+        if rtl {
+            text = bidi::mirrored_text(&text);
+        }
+        let hyperlink = cell.hyperlink().map(|link| link.uri().to_owned());
+        // Adjacent strong RTL letters share a logical-order shaping run.
+        // Other cells use their resolved positions and any mirrored glyph.
+        let class = bidi::bidi_class(cell.c);
+        let shaping_rtl = rtl && matches!(class, BidiClass::R | BidiClass::AL);
+        if width == 1
+            && let Some(run) = runs.last_mut()
+            && run.column + run.cells == column
+            && run.style == style
+            && run.hyperlink == hyperlink
+            && previous.is_some_and(
+                |(previous_logical, previous_class, previous_rtl, previous_ascii)| {
+                    (shaping_rtl
+                        && previous_rtl
+                        && previous_class == class
+                        && previous_logical == logical + 1)
+                        || (!rtl
+                            && previous_ascii
+                            && text.is_ascii()
+                            && previous_logical + 1 == logical)
+                },
+            )
+        {
+            if shaping_rtl {
+                run.text.insert_str(0, &text);
+            } else {
+                run.text.push_str(&text);
+            }
+            run.cells += 1;
+        } else {
+            runs.push(TerminalStyledRun {
+                text,
+                column,
+                cells: width,
+                style,
+                hyperlink,
+            });
+        }
+        previous = (width == 1).then_some((
+            logical,
+            class,
+            shaping_rtl,
+            !rtl && cell.c.is_ascii() && cell.zerowidth().is_none_or(|suffix| suffix.is_empty()),
+        ));
+    }
+    runs.retain(|run| !invisible_run(&run.text, run.style, canvas_background));
+    runs
+}
+
+fn invisible_run(text: &str, style: TerminalStyle, canvas_background: TerminalColor) -> bool {
+    text.chars().all(|character| character == ' ')
+        && style.background == canvas_background
+        && !style.inverse
+        && !style.underline
+        && !style.strikethrough
 }
 
 fn cell_contains_non_ascii(cell: &Cell) -> bool {
@@ -436,14 +674,13 @@ fn text_batch_kind(cell: &Cell) -> Option<TextBatchKind> {
     .then_some(TextBatchKind::BoxDrawing)
 }
 
-pub(super) fn styled_line(
+fn styled_line(
     term: &Term<TerminalEventListener>,
     palette: &TerminalQueryPalette,
-    row: usize,
-    columns: usize,
+    line: Line,
+    visual: Option<&bidi::VisualColumns>,
 ) -> TerminalStyledLine {
     let grid = term.grid();
-    let line = Line(row as i32 - grid.display_offset() as i32);
     let size = match grid[line].line_size {
         alacritty_terminal::vte::ansi::LineSize::Normal => TerminalLineSize::Normal,
         alacritty_terminal::vte::ansi::LineSize::DoubleWidth => TerminalLineSize::DoubleWidth,
@@ -454,12 +691,22 @@ pub(super) fn styled_line(
             TerminalLineSize::DoubleHeightBottom
         }
     };
-    let columns = grid[line].line_size.columns(columns);
+    let columns = grid[line].line_size.columns(grid.columns());
     let canvas_background = if term.mode().contains(TermMode::REVERSE_VIDEO) {
         display_color(term, palette, Color::Named(NamedColor::Background))
     } else {
         TerminalColor::Default
     };
+    if let Some(visual) = visual.filter(|visual| !visual.is_empty()) {
+        return TerminalStyledLine {
+            revision: 0,
+            size,
+            runs: bidi_runs(term, palette, line, columns, canvas_background, visual),
+            visual_to_logical: visual.to_logical.clone(),
+            logical_to_visual: visual.to_visual.clone(),
+            visual_rtl: visual.rtl.clone(),
+        };
+    }
     let mut runs = Vec::new();
     let mut column = 0;
     while column < columns {
@@ -496,13 +743,7 @@ pub(super) fn styled_line(
             }
         }
 
-        let invisible_default = text.chars().all(|character| character == ' ')
-            && style.background == canvas_background
-            // Inverse spaces paint the foreground as a visible background.
-            && !style.inverse
-            && !style.underline
-            && !style.strikethrough;
-        if !invisible_default {
+        if !invisible_run(&text, style, canvas_background) {
             runs.push(TerminalStyledRun {
                 text,
                 column: start_column,
@@ -516,5 +757,6 @@ pub(super) fn styled_line(
         revision: 0,
         size,
         runs,
+        ..Default::default()
     }
 }

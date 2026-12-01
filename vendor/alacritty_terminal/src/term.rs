@@ -29,6 +29,7 @@ use crate::vte::ansi::{
 
 pub mod cell;
 pub mod color;
+mod graphemes;
 mod margins;
 mod line_size;
 mod rectangles;
@@ -305,6 +306,10 @@ pub struct Term<T> {
     /// this will be the alternate grid. Otherwise it is the primary screen buffer.
     grid: Grid<Cell>,
 
+    /// Lead cell of the last printable cluster on the active grid.
+    printed_grapheme: Option<Point>,
+    pending_bidi_prefix: Vec<char>,
+
     /// Currently inactive grid.
     ///
     /// Opposite of the active grid. While the alternate screen buffer is active, this will be the
@@ -463,6 +468,8 @@ impl<T> Term<T> {
             damage,
             config,
             grid,
+            printed_grapheme: None,
+            pending_bidi_prefix: Vec::new(),
             tabs,
             inactive_keyboard_mode_stack: Default::default(),
             keyboard_mode_stack: Default::default(),
@@ -640,6 +647,7 @@ impl<T> Term<T> {
             }
 
             if !cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
+                text.extend(cell.bidi_prefix());
                 // Push cells primary character.
                 text.push(cell.c);
 
@@ -685,7 +693,13 @@ impl<T> Term<T> {
 
     /// Mutable access to the raw grid data structure.
     pub fn grid_mut(&mut self) -> &mut Grid<Cell> {
+        self.reset_print_context();
         &mut self.grid
+    }
+
+    fn reset_print_context(&mut self) {
+        self.printed_grapheme = None;
+        self.pending_bidi_prefix.clear();
     }
 
     /// Resize terminal to new dimensions.
@@ -702,6 +716,7 @@ impl<T> Term<T> {
         }
 
         debug!("New num_cols is {num_cols} and num_lines is {num_lines}");
+        self.reset_print_context();
 
         // Move vi mode cursor with the content.
         let history_size = self.history_size();
@@ -775,6 +790,7 @@ impl<T> Term<T> {
     }
 
     fn swap_alt_buffers(&mut self) {
+        self.reset_print_context();
         mem::swap(&mut self.keyboard_mode_stack, &mut self.inactive_keyboard_mode_stack);
         self.apply_active_keyboard_mode();
 
@@ -1122,12 +1138,13 @@ impl<T> Term<T> {
     /// Write `c` to the cell at the cursor position.
     #[inline(always)]
     fn write_at_cursor(&mut self, c: char) {
-        let c = self.grid.cursor.charsets[self.active_charset].map(c);
-        let fg = self.grid.cursor.template.fg;
-        let bg = self.grid.cursor.template.bg;
-        let flags = self.grid.cursor.template.flags;
-        let extra = self.grid.cursor.template.extra.clone();
+        let mut cell = self.grid.cursor.template.clone();
+        cell.c = self.grid.cursor.charsets[self.active_charset].map(c);
+        self.write_cell_at_cursor(cell);
+    }
 
+    #[inline]
+    fn write_cell_at_cursor(&mut self, cell: Cell) {
         let mut cursor_cell = self.grid.cursor_cell();
 
         // Clear all related cells when overwriting a fullwidth cell.
@@ -1150,11 +1167,21 @@ impl<T> Term<T> {
             cursor_cell = self.grid.cursor_cell();
         }
 
-        cursor_cell.c = c;
-        cursor_cell.fg = fg;
-        cursor_cell.bg = bg;
-        cursor_cell.flags = flags;
-        cursor_cell.extra = extra;
+        *cursor_cell = cell;
+    }
+
+    fn write_wide_spacer(&mut self) {
+        self.grid.cursor.template.flags.insert(Flags::WIDE_CHAR_SPACER);
+        self.write_at_cursor(' ');
+        self.grid.cursor.template.flags.remove(Flags::WIDE_CHAR_SPACER);
+    }
+
+    fn advance_print_cursor(&mut self, columns: usize) {
+        if self.grid.cursor.point.column + 1 < columns {
+            self.grid.cursor.point.column += 1;
+        } else {
+            self.grid.cursor.input_needs_wrap = true;
+        }
     }
 
     #[inline]
@@ -1237,11 +1264,29 @@ impl<T: EventListener> Handler for Term<T> {
         // Number of cells the char will occupy.
         let width = match c.width() {
             Some(width) => width,
-            None => return,
+            None => {
+                self.reset_print_context();
+                return;
+            },
         };
 
-        // Handle zero-width characters.
+        if !c.is_ascii() && self.extend_printed_grapheme(c) {
+            return;
+        }
+        self.printed_grapheme = None;
+
+        // Preserve traditional zero-width attachment after a control or when
+        // the preceding cell is not a candidate for extending a cluster.
         if width == 0 {
+            if !self.grid.cursor.input_needs_wrap
+                && self.grid.cursor.point.column == self.left_margin()
+                && graphemes::is_bidi_format_control(c)
+            {
+                if self.pending_bidi_prefix.len() < graphemes::MAX_CELL_SCALARS - 1 {
+                    self.pending_bidi_prefix.push(c);
+                }
+                return;
+            }
             // Get previous column.
             let mut column = self.grid.cursor.point.column;
             if !self.grid.cursor.input_needs_wrap {
@@ -1254,7 +1299,7 @@ impl<T: EventListener> Handler for Term<T> {
                 column.0 = column.saturating_sub(1);
             }
 
-            self.grid[line][column].push_zerowidth(c);
+            self.append_cell_suffix(Point::new(line, column), c);
             return;
         }
 
@@ -1269,9 +1314,7 @@ impl<T: EventListener> Handler for Term<T> {
             self.insert_blank(width);
         }
 
-        if width == 1 {
-            self.write_at_cursor(c);
-        } else {
+        if width > 1 {
             // A double-sized row can have just one logical cell on tiny pages.
             if columns < width {
                 return;
@@ -1297,24 +1340,29 @@ impl<T: EventListener> Handler for Term<T> {
                     return;
                 }
             }
+        }
 
-            // Write full width glyph to current cursor cell.
+        let lead = self.grid.cursor.point;
+        if width == 1 {
+            self.write_at_cursor(c);
+        } else {
             self.grid.cursor.template.flags.insert(Flags::WIDE_CHAR);
             self.write_at_cursor(c);
             self.grid.cursor.template.flags.remove(Flags::WIDE_CHAR);
 
-            // Write spacer to cell following the wide glyph.
             self.grid.cursor.point.column += 1;
-            self.grid.cursor.template.flags.insert(Flags::WIDE_CHAR_SPACER);
-            self.write_at_cursor(' ');
-            self.grid.cursor.template.flags.remove(Flags::WIDE_CHAR_SPACER);
+            self.write_wide_spacer();
         }
 
-        if self.grid.cursor.point.column + 1 < columns {
-            self.grid.cursor.point.column += 1;
-        } else {
-            self.grid.cursor.input_needs_wrap = true;
+        self.printed_grapheme = Some(lead);
+        if !self.pending_bidi_prefix.is_empty() {
+            self.grid[lead].set_bidi_prefix(mem::take(&mut self.pending_bidi_prefix));
         }
+        self.advance_print_cursor(columns);
+    }
+
+    fn input_boundary(&mut self) {
+        self.reset_print_context();
     }
 
     #[inline]
@@ -2117,6 +2165,7 @@ impl<T: EventListener> Handler for Term<T> {
     /// Reset all important fields in the term struct.
     #[inline]
     fn reset_state(&mut self) {
+        self.reset_print_context();
         if self.mode.contains(TermMode::ALT_SCREEN) {
             mem::swap(&mut self.grid, &mut self.inactive_grid);
         }

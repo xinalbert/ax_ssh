@@ -29,6 +29,7 @@ use cursor_icon::CursorIcon;
 use log::debug;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
+use unicode_width::UnicodeWidthChar;
 
 use crate::{Params, ParamsIter};
 
@@ -556,6 +557,9 @@ pub trait Handler {
 
     /// A character to be displayed.
     fn input(&mut self, _c: char) {}
+
+    /// End a run of printable scalars before interpreting a control.
+    fn input_boundary(&mut self) {}
 
     /// Set cursor to position.
     fn goto(&mut self, _line: i32, _col: usize) {}
@@ -1415,11 +1419,20 @@ where
     #[inline]
     fn print(&mut self, c: char) {
         self.handler.input(c);
-        self.state.preceding_char = Some(c);
+        if c.width().is_some_and(|width| width > 0) {
+            self.state.preceding_char = Some(c);
+        }
+    }
+
+    #[inline]
+    fn escape_start(&mut self) {
+        self.handler.input_boundary();
     }
 
     #[inline]
     fn execute(&mut self, byte: u8) {
+        self.handler.input_boundary();
+        self.state.preceding_char = None;
         match byte {
             C0::HT => self.handler.put_tab(1),
             C0::BS => self.handler.backspace(),
@@ -1435,6 +1448,7 @@ where
 
     #[inline]
     fn hook(&mut self, params: &Params, intermediates: &[u8], ignore: bool, action: char) {
+        self.state.preceding_char = None;
         debug!(
             "[unhandled hook] params={:?}, ints: {:?}, ignore: {:?}, action: {:?}",
             params, intermediates, ignore, action
@@ -1453,6 +1467,7 @@ where
 
     #[inline]
     fn osc_dispatch(&mut self, params: &[&[u8]], bell_terminated: bool) {
+        self.state.preceding_char = None;
         let terminator = if bell_terminated { "\x07" } else { "\x1b\\" };
 
         fn unhandled(params: &[&[u8]]) {
@@ -1653,6 +1668,8 @@ where
         has_ignored_intermediates: bool,
         action: char,
     ) {
+        let preceding_char = self.state.preceding_char.take();
+
         macro_rules! unhandled {
             () => {{
                 debug!(
@@ -1680,10 +1697,12 @@ where
             ('A', []) => handler.move_up(next_param_or(1) as usize),
             ('B', []) | ('e', []) => handler.move_down(next_param_or(1) as usize),
             ('b', []) => {
-                if let Some(c) = self.state.preceding_char {
+                if let Some(c) = preceding_char {
                     for _ in 0..next_param_or(1) {
+                        handler.input_boundary();
                         handler.input(c);
                     }
+                    handler.input_boundary();
                 } else {
                     debug!("tried to repeat with no preceding char");
                 }
@@ -2009,6 +2028,7 @@ where
 
     #[inline]
     fn esc_dispatch(&mut self, intermediates: &[u8], _ignore: bool, byte: u8) {
+        self.state.preceding_char = None;
         if self.state.vt52_mode {
             match byte {
                 b'A' => self.handler.move_up(1),

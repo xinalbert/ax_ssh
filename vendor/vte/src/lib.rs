@@ -191,7 +191,10 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
 
     fn advance_vt52<P: Perform>(&mut self, performer: &mut P, state: Vt52State, byte: u8) {
         let next = match (state, byte) {
-            (_, 0x1b) => Vt52State::Escape,
+            (_, 0x1b) => {
+                performer.escape_start();
+                Vt52State::Escape
+            },
             (_, 0x18 | 0x1a) => Vt52State::Ground,
             (_, 0x00..=0x1f) => {
                 performer.execute(byte);
@@ -654,6 +657,7 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
 
         // If the next character is ESC, just process it and short-circuit.
         if plain_chars == 0 {
+            performer.escape_start();
             self.state = State::Escape;
             self.reset_params();
             return 1;
@@ -666,6 +670,7 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
 
                 // If there's another character, it must be escape so process it directly.
                 if processed < num_bytes {
+                    performer.escape_start();
                     self.state = State::Escape;
                     self.reset_params();
                     processed += 1;
@@ -700,6 +705,7 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
                         if plain_chars < num_bytes {
                             // Process bytes cut off by escape.
                             performer.print('�');
+                            performer.escape_start();
                             self.state = State::Escape;
                             self.reset_params();
                             plain_chars + 1
@@ -824,6 +830,9 @@ enum Vt52State {
 pub trait Perform {
     /// Draw a character to the screen and update states.
     fn print(&mut self, _c: char) {}
+
+    /// An ESC byte has ended a run of printable input.
+    fn escape_start(&mut self) {}
 
     /// Execute a C0 or C1 control function.
     fn execute(&mut self, _byte: u8) {}
