@@ -443,9 +443,9 @@ fn callbacks_select_and_sort_sftp_rows_and_reject_stale_rename_and_workerless_na
 }
 
 #[test]
-fn terminal_callbacks_connect_to_a_real_worker_and_forward_keys_paste_focus_and_resize() {
+fn terminal_callbacks_forward_keys_mouse_and_focus_during_synchronized_output() {
     isolated(
-        "terminal_callbacks_connect_to_a_real_worker_and_forward_keys_paste_focus_and_resize",
+        "terminal_callbacks_forward_keys_mouse_and_focus_during_synchronized_output",
         || {
             use tokio::io::{AsyncReadExt, AsyncWriteExt};
             let harness = Harness::new();
@@ -461,6 +461,7 @@ fn terminal_callbacks_connect_to_a_real_worker_and_forward_keys_paste_focus_and_
                 config.port = listener.local_addr().expect("listener address").port();
             }
             harness.state.lock().expect("state").sessions.sessions = vec![profile.clone()];
+            let (begin_sync, sync_started) = oneshot::channel();
             let (received, bytes_received) = oneshot::channel();
             let peer = harness._runtime.spawn(async move {
                 let (mut stream, _) = listener.accept().await.expect("worker connects");
@@ -470,11 +471,14 @@ fn terminal_callbacks_connect_to_a_real_worker_and_forward_keys_paste_focus_and_
                     .await
                     .expect("actual RFC 854 startup negotiation");
                 assert_eq!(negotiation, [255, 251, 3, 255, 253, 3, 255, 251, 31]);
+                sync_started.await.expect("start synchronized output");
                 stream
-                    .write_all(b"\x1b[?2004h\x1b[?1004h\x1b[=31uhello worker\r\n")
+                    .write_all(
+                        b"\x1b[?2004h\x1b[?1004h\x1b[?1000;1006h\x1b[=31u\x1b[?2026hhello worker\r\n",
+                    )
                     .await
                     .expect("remote terminal modes and output");
-                let expected = b"\x1b[IK\x1b[200~x\ry\x1b[201~\x03\x1b[97;1;97u\x1b[97;1:2;97u\x1b[97;1:3u\x1b[0;1;20320u\x1b[O";
+                let expected = b"\x1b[IK\x1b[200~x\ry\x1b[201~\x03\x1b[97;1;97u\x1b[97;1:2;97u\x1b[97;1:3u\x1b[0;1;20320u\x1b[<0;3;4M\x1b[<0;3;4m\x1b[O";
                 let mut actual = Vec::new();
                 while actual.len() < expected.len() {
                     let mut chunk = [0; 64];
@@ -485,6 +489,10 @@ fn terminal_callbacks_connect_to_a_real_worker_and_forward_keys_paste_focus_and_
                     }
                 }
                 assert_eq!(actual, expected);
+                stream
+                    .write_all(b"\x1b[?2026l")
+                    .await
+                    .expect("end synchronized output");
                 received.send(()).expect("input acknowledgement");
                 let mut extra = [0];
                 assert_eq!(
@@ -500,13 +508,7 @@ fn terminal_callbacks_connect_to_a_real_worker_and_forward_keys_paste_focus_and_
             harness.wait_for(|app| {
                 app.active_tab_id()
                     .and_then(|id| app.terminal(id))
-                    .is_some_and(|terminal| {
-                        terminal.connected
-                            && terminal
-                                .terminal
-                                .as_ref()
-                                .is_some_and(|model| model.focus_reporting_active())
-                    })
+                    .is_some_and(|terminal| terminal.connected)
             });
             let tab = harness
                 .state
@@ -522,6 +524,35 @@ fn terminal_callbacks_connect_to_a_real_worker_and_forward_keys_paste_focus_and_
                 ),
                 "input fixture must have an unlocked workspace"
             );
+            let before = harness
+                .state
+                .lock()
+                .expect("state")
+                .terminal_mut(tab)
+                .expect("terminal")
+                .terminal_snapshot_for_ui()
+                .expect("initial terminal frame");
+            begin_sync.send(()).expect("release synchronized output");
+            harness.wait_for(|app| {
+                app.terminal(tab)
+                    .and_then(|terminal| terminal.terminal.as_ref())
+                    .is_some_and(|model| {
+                        model.focus_reporting_active()
+                            && model.synchronized_output_remaining().is_some()
+                    })
+            });
+            let held = harness
+                .state
+                .lock()
+                .expect("state")
+                .terminal_mut(tab)
+                .expect("terminal")
+                .terminal_snapshot_for_ui()
+                .expect("last published terminal frame");
+            assert_eq!(
+                held.lines, before.lines,
+                "partial synchronized output is held"
+            );
             harness.ui.invoke_terminal_focus_state(id.clone(), true);
             harness.ui.invoke_terminal_focus_state(id.clone(), true);
             harness.ui.invoke_terminal_key(TerminalKeyboardEvent {
@@ -531,6 +562,15 @@ fn terminal_callbacks_connect_to_a_real_worker_and_forward_keys_paste_focus_and_
                     ..Default::default()
                 },
             });
+            harness.ui.invoke_terminal_pointer_input(
+                Uuid::new_v4().to_string().into(),
+                TerminalPointerInput {
+                    button: 0,
+                    kind: 0,
+                    repeat_count: 1,
+                    ..Default::default()
+                },
+            );
             harness.ui.invoke_terminal_key(TerminalKeyboardEvent {
                 terminal_id: id.clone(),
                 event: KeyboardEvent {
@@ -585,6 +625,20 @@ fn terminal_callbacks_connect_to_a_real_worker_and_forward_keys_paste_focus_and_
                     ..Default::default()
                 },
             }));
+            for kind in [0, 1] {
+                harness.ui.invoke_terminal_pointer_input(
+                    id.clone(),
+                    TerminalPointerInput {
+                        row: 3,
+                        column: 2,
+                        button: 0,
+                        kind,
+                        repeat_count: 1,
+                        ..Default::default()
+                    },
+                );
+            }
+            harness.ui.invoke_terminal_focus_state(id.clone(), false);
             harness.ui.invoke_terminal_focus_state(id.clone(), false);
             assert!(
                 !send_key(Press),
@@ -615,6 +669,14 @@ fn terminal_callbacks_connect_to_a_real_worker_and_forward_keys_paste_focus_and_
                 .block_on(async { timeout(Duration::from_secs(5), bytes_received).await })
                 .expect("socket input deadline")
                 .expect("socket input acknowledged");
+            harness.wait_for(|app| {
+                app.terminal(tab)
+                    .and_then(|terminal| terminal.terminal.as_ref())
+                    .is_some_and(|model| {
+                        model.synchronized_output_remaining().is_none()
+                            && model.contents().contains("hello worker")
+                    })
+            });
             harness.ui.invoke_disconnect_session();
             harness
                 ._runtime
@@ -632,6 +694,200 @@ fn terminal_callbacks_connect_to_a_real_worker_and_forward_keys_paste_focus_and_
                 "explicit disconnect cancels automatic reconnect"
             );
             assert_eq!(terminal.telnet_route(), Some((profile.id, None)));
+        },
+    );
+}
+
+#[test]
+fn terminal_focus_reports_follow_tab_switches_without_cross_session_leaks() {
+    isolated(
+        "terminal_focus_reports_follow_tab_switches_without_cross_session_leaks",
+        || {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            let harness = Harness::new();
+            let first_listener = harness
+                ._runtime
+                .block_on(tokio::net::TcpListener::bind((
+                    std::net::Ipv4Addr::LOCALHOST,
+                    0,
+                )))
+                .expect("first focus listener");
+            let second_listener = harness
+                ._runtime
+                .block_on(tokio::net::TcpListener::bind((
+                    std::net::Ipv4Addr::LOCALHOST,
+                    0,
+                )))
+                .expect("second focus listener");
+            let mut first_profile = SessionProfile::new_telnet("First", "127.0.0.1");
+            if let ConnectionProfile::Telnet(config) = &mut first_profile.connection {
+                config.port = first_listener.local_addr().expect("first address").port();
+            }
+            let mut second_profile = SessionProfile::new_telnet("Second", "127.0.0.1");
+            if let ConnectionProfile::Telnet(config) = &mut second_profile.connection {
+                config.port = second_listener.local_addr().expect("second address").port();
+            }
+            harness.state.lock().expect("state").sessions.sessions =
+                vec![first_profile.clone(), second_profile.clone()];
+
+            let (first_received, first_bytes_received) = oneshot::channel();
+            let first_peer = harness._runtime.spawn(async move {
+                let (mut stream, _) = first_listener.accept().await.expect("first worker");
+                let mut negotiation = [0; 9];
+                stream
+                    .read_exact(&mut negotiation)
+                    .await
+                    .expect("first Telnet negotiation");
+                stream
+                    .write_all(b"\x1b[?1004h")
+                    .await
+                    .expect("first focus mode");
+                let mut actual = [0; 6];
+                stream
+                    .read_exact(&mut actual)
+                    .await
+                    .expect("first focus reports");
+                assert_eq!(actual, *b"\x1b[I\x1b[O");
+                first_received
+                    .send(())
+                    .expect("first report acknowledgement");
+                let mut extra = [0; 1];
+                assert_eq!(
+                    stream.read(&mut extra).await.expect("first stream close"),
+                    0,
+                    "first worker must not receive the second Tab focus report"
+                );
+            });
+            let (second_received, second_bytes_received) = oneshot::channel();
+            let second_peer = harness._runtime.spawn(async move {
+                let (mut stream, _) = second_listener.accept().await.expect("second worker");
+                let mut negotiation = [0; 9];
+                stream
+                    .read_exact(&mut negotiation)
+                    .await
+                    .expect("second Telnet negotiation");
+                stream
+                    .write_all(b"\x1b[?1004h")
+                    .await
+                    .expect("second focus mode");
+                let mut actual = [0; 6];
+                stream
+                    .read_exact(&mut actual)
+                    .await
+                    .expect("second focus reports");
+                assert_eq!(actual, *b"\x1b[I\x1b[O");
+                second_received
+                    .send(())
+                    .expect("second report acknowledgement");
+                let mut extra = [0; 1];
+                assert_eq!(
+                    stream.read(&mut extra).await.expect("second stream close"),
+                    0,
+                    "second worker must not receive the first Tab focus report"
+                );
+            });
+
+            harness
+                .ui
+                .invoke_connect_session(first_profile.id.to_string().into());
+            harness.router.set_window_active(MAIN_WINDOW_ID, true);
+            harness.wait_for(|app| {
+                app.active_tab_id()
+                    .and_then(|id| app.terminal(id))
+                    .is_some_and(|terminal| {
+                        terminal.connected
+                            && terminal
+                                .terminal
+                                .as_ref()
+                                .is_some_and(|model| model.focus_reporting_active())
+                    })
+            });
+            let first_tab = harness
+                .state
+                .lock()
+                .expect("state")
+                .active_tab_id()
+                .expect("first connected Tab");
+            harness
+                .ui
+                .invoke_terminal_focus_state(first_tab.to_string().into(), true);
+
+            harness
+                .ui
+                .invoke_connect_session(second_profile.id.to_string().into());
+            harness.wait_for(|app| {
+                app.active_tab_id()
+                    .and_then(|id| app.terminal(id))
+                    .is_some_and(|terminal| {
+                        terminal.connected
+                            && terminal
+                                .terminal
+                                .as_ref()
+                                .is_some_and(|model| model.focus_reporting_active())
+                    })
+            });
+            let second_tab = harness
+                .state
+                .lock()
+                .expect("state")
+                .active_tab_id()
+                .expect("second connected Tab");
+            assert_ne!(first_tab, second_tab);
+            let second_id: SharedString = second_tab.to_string().into();
+            harness
+                .ui
+                .invoke_terminal_focus_state(second_id.clone(), true);
+            harness
+                .ui
+                .invoke_terminal_focus_state(first_tab.to_string().into(), false);
+            harness
+                .ui
+                .invoke_terminal_focus_state(second_id.clone(), true);
+            harness.ui.invoke_terminal_focus_state(second_id, false);
+            harness
+                ._runtime
+                .block_on(async { timeout(Duration::from_secs(5), first_bytes_received).await })
+                .expect("first focus report deadline")
+                .expect("first focus reports received");
+            harness
+                ._runtime
+                .block_on(async { timeout(Duration::from_secs(5), second_bytes_received).await })
+                .expect("second focus report deadline")
+                .expect("second focus reports received");
+
+            let (first_worker, second_worker) = {
+                let mut app = harness.state.lock().expect("state");
+                (
+                    app.terminal_mut(first_tab)
+                        .expect("first terminal")
+                        .worker
+                        .take()
+                        .expect("first worker owner"),
+                    app.terminal_mut(second_tab)
+                        .expect("second terminal")
+                        .worker
+                        .take()
+                        .expect("second worker owner"),
+                )
+            };
+            harness._runtime.block_on(async {
+                first_worker
+                    .shutdown()
+                    .await
+                    .expect("first worker shutdown");
+                second_worker
+                    .shutdown()
+                    .await
+                    .expect("second worker shutdown");
+                timeout(Duration::from_secs(5), first_peer)
+                    .await
+                    .expect("first peer shutdown deadline")
+                    .expect("first peer joins");
+                timeout(Duration::from_secs(5), second_peer)
+                    .await
+                    .expect("second peer shutdown deadline")
+                    .expect("second peer joins");
+            });
         },
     );
 }

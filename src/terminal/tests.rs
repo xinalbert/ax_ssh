@@ -146,6 +146,41 @@ fn synchronized_output_defers_rendering_until_standard_end_or_timeout() {
 }
 
 #[test]
+fn synchronized_output_buffer_limit_releases_held_bytes() {
+    let mut terminal = TerminalModel::new(20, 3, 10);
+    terminal.process(b"\x1b[?2026h");
+    assert!(terminal.synchronized_output_remaining().is_some());
+
+    let oversized_output = vec![b'x'; 0x20_0000];
+    terminal.process(&oversized_output);
+    assert!(terminal.synchronized_output_remaining().is_none());
+    terminal.process(b"after");
+    assert!(terminal.contents().ends_with("after"));
+}
+
+#[test]
+fn synchronized_output_repeated_boundaries_extend_and_restart_the_hold() {
+    let mut terminal = TerminalModel::new(20, 3, 10);
+    terminal.process(b"before");
+    let before = terminal.snapshot();
+
+    terminal.process(b"\x1b[?2026h\x1b[2J\x1b[Hfirst");
+    terminal.process(b"\x1b[?2026hsecond");
+    assert!(terminal.synchronized_output_remaining().is_some());
+    assert_eq!(terminal.snapshot().lines, before.lines);
+    terminal.process(b"\x1b[?2026l");
+    assert!(terminal.synchronized_output_remaining().is_none());
+    assert!(terminal.contents().starts_with("firstsecond"));
+
+    terminal.process(b"\x1b[?2026hthird");
+    assert!(terminal.synchronized_output_remaining().is_some());
+    assert!(terminal.contents().starts_with("firstsecond"));
+    terminal.process(b"\x1b[?2026l");
+    assert!(terminal.synchronized_output_remaining().is_none());
+    assert!(terminal.contents().starts_with("firstsecondthird"));
+}
+
+#[test]
 fn synchronized_output_capability_reply_survives_every_query_split() {
     let query = b"\x1b[?2026$p";
     for split in 0..=query.len() {

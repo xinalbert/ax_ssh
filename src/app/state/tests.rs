@@ -137,6 +137,69 @@ fn same_profile_opens_independent_terminal_tabs() {
 }
 
 #[test]
+fn keyboard_mouse_focus_and_sync_modes_are_isolated_between_terminal_tabs() {
+    let mut state = test_state();
+    let profile = SessionProfile::new("Local", "localhost", "alice");
+    let first = state.open_terminal_tab(&profile);
+    let second = state.open_terminal_tab(&profile);
+    state
+        .terminal_mut(first)
+        .expect("first terminal")
+        .terminal
+        .as_mut()
+        .expect("first model")
+        .process(b"\x1b[=31u\x1b[?1000;1004h\x1b[?2026hpartial");
+
+    let first_model = state
+        .terminal(first)
+        .expect("first terminal")
+        .terminal
+        .as_ref()
+        .expect("first model");
+    let second_model = state
+        .terminal(second)
+        .expect("second terminal")
+        .terminal
+        .as_ref()
+        .expect("second model");
+    let key = ax_ssh::terminal::TerminalKey::Text("a".to_owned());
+    let key_event = ax_ssh::terminal::TerminalKeyEvent {
+        key: Some(&key),
+        phase: ax_ssh::terminal::TerminalKeyPhase::Press,
+        modifiers: ax_ssh::terminal::TerminalModifiers::default(),
+        unshifted: Some('a'),
+        shifted: Some('a'),
+        base_layout: Some('a'),
+        functional_code: None,
+        modifier_key: false,
+        text: "a",
+    };
+    assert_eq!(
+        first_model.encode_extended_key(&key_event).as_deref(),
+        Some(b"\x1b[97;1;97u".as_slice())
+    );
+    assert_eq!(
+        second_model
+            .encode_input_key(&key, ax_ssh::terminal::TerminalModifiers::default())
+            .as_deref(),
+        Some(b"a".as_slice())
+    );
+    assert!(first_model.focus_reporting_active());
+    assert_eq!(
+        first_model.encode_focus_event(true),
+        Some(b"\x1b[I".to_vec())
+    );
+    assert!(!second_model.focus_reporting_active());
+    assert_eq!(second_model.encode_focus_event(true), None);
+    assert!(first_model.mouse_reporting().enabled());
+    assert!(!second_model.mouse_reporting().enabled());
+    assert!(first_model.synchronized_output_remaining().is_some());
+    assert!(second_model.synchronized_output_remaining().is_none());
+    assert!(first_model.contents().is_empty());
+    assert!(second_model.contents().is_empty());
+}
+
+#[test]
 fn profile_system_release_uses_latest_available_ssh_tab() {
     let mut state = test_state();
     let profile = SessionProfile::new("Remote", "remote.example", "alice");
@@ -3688,6 +3751,52 @@ fn synchronized_output_holds_cursor_visibility_and_position_until_end() {
     assert!(after.cursor_visible);
     assert_eq!((after.cursor_row, after.cursor_column), (2, 4));
     assert_ne!(after.lines, before.lines);
+}
+
+#[test]
+fn synchronized_output_timeout_publishes_the_latest_terminal_frame() {
+    let mut state = test_state();
+    let profile = SessionProfile::new_telnet("console", "127.0.0.1");
+    let tab_id = state.open_terminal_tab(&profile);
+    let terminal = state.terminal_mut(tab_id).expect("terminal");
+    terminal.connected = true;
+    process_terminal_output(terminal, b"before").expect("initial output");
+    assert!(terminal.prepare_terminal_output_snapshot());
+    let before = terminal.terminal_snapshot_for_ui().expect("initial frame");
+
+    process_terminal_output(terminal, b"\x1b[?2026h\x1b[2J\x1b[Hafter")
+        .expect("synchronized output");
+    assert!(!terminal.prepare_terminal_output_snapshot());
+    assert_eq!(
+        terminal
+            .terminal_snapshot_for_ui()
+            .expect("held frame")
+            .lines,
+        before.lines
+    );
+
+    std::thread::sleep(std::time::Duration::from_millis(175));
+    assert!(terminal.prepare_terminal_output_snapshot());
+    let after = terminal
+        .terminal_snapshot_for_ui()
+        .expect("timed out frame");
+    assert!(
+        terminal
+            .terminal
+            .as_ref()
+            .expect("model")
+            .synchronized_output_remaining()
+            .is_none()
+    );
+    assert_ne!(after.lines, before.lines);
+    assert!(
+        terminal
+            .terminal
+            .as_ref()
+            .expect("model")
+            .contents()
+            .starts_with("after")
+    );
 }
 
 #[test]
