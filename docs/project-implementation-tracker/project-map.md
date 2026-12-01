@@ -38,7 +38,7 @@
 | Path | Role | Key Symbols / Sections | Read For |
 | --- | --- | --- | --- |
 | [notes/base/plan.md](notes/base/plan.md) | 终端协议 base、选定子集与 P0 验收计划 | P0 八类能力、标准/源码映射、B0–B8 与 P0A–P0J | 2026-11-28 已授权继续实施；先读当前范围与关闭条件，B 阶段 completed 不代表完整标准覆盖 |
-| [P1 计划](notes/p1/plan.md)、[P1 验证](notes/p1/verification.md) | P1 交互式工具缺口与验收 | P1A–P1F | Kitty/CSI-u、modifyOtherKeys、Raw Mode、ConPTY 与差分呈现 |
+| [P1 计划](notes/p1/plan.md)、[P1 验证](notes/p1/verification.md) | P1 交互式工具缺口与验收 | P1A–P1G | Kitty/CSI-u、modifyOtherKeys、Raw Mode、ConPTY、差分呈现，以及 Kitty / Mode 2026 / Mouse / Focus 跨层生命周期 |
 | `src/terminal/protocol.rs`、`src/terminal/tests/protocol_base.rs` | VTE 回调、扩展模式及有界协议样本 | `ProtocolHandler`、`ExtendedMouseModes`、`terminal::tests::protocol_base` | 共用终端的事件队列和格模型；应用负责连接、授权和同一 worker 的应答；通过 `TerminalModel` 核对字素格、字节分片、复制与光标 |
 | `src/terminal/bidi.rs`、`src/terminal/bidi/data.rs`、`src/terminal/render.rs` | 软换行段落、Unicode 18 双向数据、终端视觉列 | `UnicodeBidiData`、`VisualColumns`、`refresh_snapshot_lines` | 按已有字素和列范围生成有界映射。Slint 行 DTO 消费映射显示光标、选区、链接和返回鼠标坐标，协议和复制使用逻辑格 |
 | `vendor/alacritty_terminal/src/term/graphemes.rs`、`vendor/vte/src/lib.rs` | 字素续接、格宽变化和控制边界 | `extend_printed_grapheme`、`wrap_printed_grapheme`、`escape_start` | 网格持有主格与有界后缀，行尾扩宽复用自动换行与宽字占位。VTE 通知控制边界。字节与重排回归在 `src/terminal/tests/protocol_base.rs` |
@@ -293,3 +293,4 @@
 - 2026-11-30：复杂文字排版回归加入古吉拉特文及 Slint 真彩色范围检查入口。
 - 2026-12-01：加入复杂文字块光标与 DEC 行文字起点对齐的回归入口。
 - 2026-12-01：增加 Indic virama 连字格跨度和 ANSI 跨色成形回归路由。
+- 2026-12-01：P1 增加 Kitty、Mode 2026、Mouse / Focus 跨层集成验收路由，复用现有协议、应用 bridge 和窗口生命周期入口。

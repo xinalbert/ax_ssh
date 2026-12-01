@@ -10,6 +10,7 @@
 | P1D Raw Mode | 使用本地 shell worker，另经认证的 loopback SSH worker 转发给服务器端原生 Unix PTY；输入和恢复逐字节验证，Raw Mode 中停止后重开 | 部署在另一台主机的 SSH 客户端/服务器组合由 P0J 验收 |
 | P1E ConPTY | CI 矩阵含 Windows x64/ARM64；原生测试涵盖启动、resize、输入、退出、重开与停止 | 在 Windows runner 执行测试，原生键、IME、粘贴和控制台输入模式 |
 | P1F 差分呈现 | Rust 可见行快照、Slint 行 model identity 和光标测试；隔离运行 CoreGraphics/softbuffer 13 项单测 | 软件与 Skia 在真实窗口中的单行、光标、resize、DPI、遮挡恢复及用户视觉验收 |
+| P1G 协议集成 | Kitty、Mode 2026、鼠标模式/坐标和 1004 focus report 已有协议及单项回归；应用层已有窗口路由和同步快照冻结 | 跨协议并发输出、pane/Tab/窗口切换、断线重连和 macOS/Windows/Linux 原生输入矩阵尚未验收 |
 
 ## 字节与呈现证据
 

@@ -1,7 +1,7 @@
 # P1 交互式工具核心补齐计划
 
-- 计划日期 2026-11-30，已接通代码和本机自动化，待各原生平台验收。 [验证记录](verification.md)
-- 交付目标是补齐高级键盘编码与事件，验证交互程序的 Raw Mode 和 Windows ConPTY，并记录各软件渲染后端的局部呈现验收。
+- 计划日期 2026-12-01，已接通代码和本机自动化，待各原生平台验收。 [验证记录](verification.md)
+- 交付目标是补齐高级键盘编码与事件，验证交互程序的 Raw Mode 和 Windows ConPTY，并完成 Kitty、Mode 2026、Mouse / Focus 的跨层集成验收及各软件渲染后端的局部呈现验收。
 - True Color、Bracketed Paste、Scroll Region、Terminal Resize 和行级差分更新作为回归基线。P0 的待办见 [当前实施记录](../../current.md)。
 
 ## 实施顺序
@@ -14,6 +14,7 @@
 | P1D | completed | 程序控制 Raw Mode 的端到端验收，以及客户端控制的范围决定 | 本地 Unix PTY、SSH 远端 PTY 的逐字节探针和恢复检查 | macOS 本地及经认证的 SSH loopback 原生 Unix PTY；程序管理 termios |
 | P1E | blocked | Windows ConPTY 原生验收 | 启动、原生键与 IME、输入模式、resize、关闭重开和子进程清理 | 已添加原生 ConPTY 生命周期测试，待 Windows x64/ARM64 运行和实际输入验收 |
 | P1F | blocked | 差分渲染原生验证和 P1 汇总 | 行模型复用、软件后端脏区或全帧记录、平台门禁与用户验收 | 行/光标模型和 CoreGraphics 脏区单测通过，待各后端实际呈现和用户视觉确认 |
+| P1G | pending | Kitty、Mode 2026、Mouse / Focus 跨层生命周期验收 | 协议字节、应用路由、并发输出、窗口/pane 切换和三平台原生输入 | 现有协议实现及单项回归作为基线；补交叉场景和平台证据，不重复实现已接通能力 |
 
 ## P1A–P1B Kitty / CSI-u
 
@@ -37,3 +38,12 @@
 - Windows ConPTY 已由 `portable-pty` 接入。记录 Windows 架构、终端程序和控制台输入模式，复现真实键与 IME、粘贴、不同尺寸、退出及再次启动。保留 CI 的原生目标测试结果，实际输入和显示另外留证。 [Microsoft ConPTY 文档](https://learn.microsoft.com/en-us/windows/console/creating-a-pseudoconsole-session)
 - 差分渲染记录模型更新、软件呈现和 Skia 呈现。用单行和光标更新检查未变化行的 model identity，再验收放大、DPI 变化、遮挡恢复及软件/Skia 各自的脏区和全帧行为。优先用现有测试和 backend 记录复现。GUI 视觉由用户确认。 [渲染架构](../../../architecture.md)
 - 每批保留测试命令、平台与版本、输入/预期/实际字节、通过或待验收状态。按仓库规则跑 Cargo、平台矩阵及文档门禁。与 P0J 重合的真实 SSH 和呈现验收共享证据。P1 收口后同步双语使用说明与能力矩阵。
+
+## P1G Kitty、Mode 2026 与 Mouse / Focus 集成验收
+
+- 基线按现有代码和 P1A–P1F 记录冻结。Kitty 协商、CSI-u 编码和桌面事件已接通；Mode 2026 已由 VTE 按同步序列缓存输出、由应用层延迟发布快照；xterm 鼠标模式和 1004 focus report 已接入 TerminalModel、Slint callback 与当前 Tab 的 worker。现有单项字节和状态测试保留为回归基线，不列作待实现功能。
+- 先做协议层交叉回归。Kitty 覆盖 flags 1/2/4/8/16、查询、push/pop、press/repeat/release、文本提交与 legacy / modifyOtherKeys 优先级。Mode 2026 覆盖 `CSI ?2026h/l` 分片、重复 begin/end、DECRQM、2 MiB 缓冲上限、结束和超时后的最终快照与光标状态。现实现采用 150 ms 超时，Contour 文档指出超时长度尚无统一约定，因此本轮验证此项目策略及上限，不将 150 ms 当作跨终端标准要求。 [Kitty Keyboard Protocol](https://sw.kovidgoyal.net/kitty/keyboard-protocol/) · [Contour Synchronized Output](https://contour-terminal.org/vt-extensions/synchronized-output/)
+- 再验证 Mouse / Focus 的应用路由。鼠标模式覆盖 1000/1002/1003，坐标编码覆盖 1005/1006/1015/1016，检查 cell 与 physical pixel 坐标、DPI、Bidi 视觉列逆映射和 DEC 双宽/双高行变换。验证 press/release/drag、wheel 在远端报告、alternate scroll 和本地滚动/选区之间的路由；切换模式后新事件必须按当前模式编码。Focus 1004 逐字节核对 `CSI I` / `CSI O`，覆盖重复焦点通知、pane/Tab/主窗口/独立窗口切换、失焦、断线和重连。 [XTerm Control Sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html)
+- 应用行为回归组合三组状态：在 Kitty event-types 下切换 pane 或窗口，检查 release 只归属原按键会话且不会向新焦点 Tab 泄漏；在 Mode 2026 hold 期间继续发送键盘、鼠标和 focus report，确认协议输入/应答及 shutdown 不被渲染冻结；两 Tab 分别启用/关闭鼠标与 focus mode，检查 parser、快照和 worker 状态隔离。IME 提交与物理键继续分别断言，确保不重复输入。
+- 验证顺序为 `src/terminal/tests/` 的模型/字节矩阵、`src/app/terminal_bridge/tests.rs` 与 `src/app/behavior_tests.rs` 的无窗口路由测试，再进行 macOS、Windows、Linux 原生输入验收。原生矩阵记录系统版本、键盘布局、输入法、窗口类型、终端尺寸/DPI、触发事件、预期和实际字节。Windows 使用原生 runner，其他目标使用 CI 对应原生 runner；交叉编译不替代运行证据。
+- 完成条件是所有模式组合均无跨 Tab/window 路由、重复/丢失输入、悬挂同步帧或坐标偏移；自动化验证通过，平台手工项逐项留证。发现实现缺陷时再新增有明确边界的实现步骤，不预先扩大 P1G 的代码范围。P1B 的真实布局、AltGr、IME 与独立窗口复测仍由 P1B 保持跟踪。
