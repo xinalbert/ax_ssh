@@ -3,9 +3,10 @@ use crate::app::panes::PanePlacement;
 use crate::app::window_router::WindowTerminalPane;
 use ax_ssh::terminal::TerminalModel;
 use i_slint_core::input::{InternalKeyEvent, KeyEventType};
-use i_slint_core::item_tree::ItemRc;
+use i_slint_core::item_tree::{ItemRc, ParentItemTraversalMode};
 use i_slint_core::items::{
-    BasicBorderRectangle, BorderRectangle, ComplexText, KeyEvent, TextInput, Transform,
+    BasicBorderRectangle, BorderRectangle, Clip, ComplexText, KeyEvent, StyledTextItem, TextInput,
+    Transform,
 };
 use i_slint_core::window::WindowInner;
 use slint::platform::WindowEvent;
@@ -45,6 +46,91 @@ fn mount(harness: &LayoutTestHarness, detached: bool, id: Uuid, terminal: &mut T
     ui.show().expect("terminal cursor window");
     harness.window.set_size(slint::PhysicalSize::new(900, 600));
     harness.settle();
+}
+
+#[test]
+fn bidi_terminal_pointer_and_selection_use_logical_columns() {
+    for detached in [false, true] {
+        std::thread::spawn(move || {
+            let harness = LayoutTestHarness::new();
+            let ui = &harness.ui;
+            let color = slint::Color::from_rgb_u8(0x12, 0x78, 0x9a);
+            let id = Uuid::from_u128(45);
+            let mut terminal = TerminalModel::new(80, 24, 10);
+            terminal.process("abc אבג 123".as_bytes());
+            terminal.process(b"\x1b]12;#12789a\x07\x1b[?12l\x1b[?1000h\x1b[1;5H");
+            mount(&harness, detached, id, &mut terminal);
+            let view = ui.get_terminal_panes().row_data(0).unwrap().terminal;
+            assert_eq!(view.cursor_state.row_data(0).unwrap().column, 10);
+            let cursor = cursor_item(&harness, color);
+            let geometry = cursor.geometry();
+            let origin = cursor.map_to_window(geometry.origin);
+            let width = geometry.size.width;
+            let point = |column: f32| {
+                slint::LogicalPosition::new(
+                    origin.x + (column - 10.0) * width,
+                    origin.y + geometry.size.height / 2.0,
+                )
+            };
+
+            let reports = Rc::new(RefCell::new(Vec::new()));
+            let captured = reports.clone();
+            ui.on_terminal_pointer_input(move |_, event| captured.borrow_mut().push(event));
+            let left = slint::platform::PointerEventButton::Left;
+            ui.window().dispatch_event(WindowEvent::PointerPressed {
+                position: point(8.25),
+                button: left,
+            });
+            ui.window().dispatch_event(WindowEvent::PointerReleased {
+                position: point(8.25),
+                button: left,
+            });
+            assert!(reports.borrow().iter().any(|event| {
+                event.kind == 0
+                    && event.row == 0
+                    && event.column == 6
+                    && (event.x - width * 6.25).abs() < 0.1
+            }));
+
+            terminal.process(b"\x1b[?1000l");
+            ui.set_copy_selection_on_select(true);
+            apply_terminal_panes(ui, vec![window_pane(id, &mut terminal)], vec![]);
+            harness.settle();
+            ui.on_terminal_selection_text(
+                move |_, first_row, first_column, last_row, last_column| {
+                    terminal
+                        .selection_text(
+                            first_row as usize,
+                            first_column as usize,
+                            last_row as usize,
+                            last_column as usize,
+                        )
+                        .into()
+                },
+            );
+            let clipboard = Rc::new(RefCell::new(Vec::new()));
+            let captured = clipboard.clone();
+            ui.on_write_clipboard(move |text| captured.borrow_mut().push(text));
+            ui.window().dispatch_event(WindowEvent::PointerPressed {
+                position: point(2.25),
+                button: left,
+            });
+            ui.window().dispatch_event(WindowEvent::PointerMoved {
+                position: point(10.25),
+            });
+            ui.window().dispatch_event(WindowEvent::PointerReleased {
+                position: point(10.25),
+                button: left,
+            });
+            assert_eq!(
+                clipboard.borrow().last().map(|text| text.as_str()),
+                Some("c א")
+            );
+            ui.hide().unwrap();
+        })
+        .join()
+        .expect("Bidi cursor, mouse, and selection geometry");
+    }
 }
 
 #[test]
@@ -409,6 +495,123 @@ fn cursor_item(harness: &LayoutTestHarness, color: slint::Color) -> ItemRc {
             }
         })
         .expect("cursor with protocol-selected color")
+}
+
+#[test]
+fn block_cursor_clips_the_joined_text_at_the_visual_cell() {
+    for (detached, incremental) in [(false, false), (false, true), (true, false), (true, true)] {
+        std::thread::spawn(move || {
+            let harness = LayoutTestHarness::new();
+            let ui = &harness.ui;
+            let id = Uuid::from_u128(46);
+            let color = slint::Color::from_rgb_u8(0x12, 0x78, 0x9a);
+            let mut terminal = TerminalModel::new(80, 24, 10);
+            terminal.process(b"\x1b]12;#12789a\x07\x1b[2 q");
+            terminal.process("a \x1b[1;3;31mس\x1b[32mلا\x1b[34mم\x1b[0m\r\n".as_bytes());
+            terminal.process("\x1b#6b \x1b[31mક\x1b[32mર્\x1b[34mમ\x1b[0m".as_bytes());
+            terminal.process(b"\x1b[1;4H");
+            mount(&harness, detached, id, &mut terminal);
+
+            let publish = |terminal: &mut TerminalModel| {
+                let pane = window_pane(id, terminal);
+                if incremental {
+                    assert_eq!(apply_terminal_pane_updates(ui, vec![pane]), 1);
+                } else {
+                    apply_terminal_panes(ui, vec![pane], vec![]);
+                }
+                harness.settle();
+            };
+            for compact in [false, true] {
+                ui.set_terminal_compact_rendering(compact);
+                publish(&mut terminal);
+                let cursor = cursor_item(&harness, color);
+                let view = ui.get_terminal_panes().row_data(0).unwrap().terminal;
+                let original = view.render_lines.row_data(0).unwrap().shaped_runs;
+                let cursor_text = || {
+                    cursor.visit_descendants(|item| {
+                        if item.is_visible() && item.downcast::<StyledTextItem>().is_some() {
+                            ControlFlow::Break(item.clone())
+                        } else {
+                            ControlFlow::Continue(())
+                        }
+                    })
+                };
+
+                for (command, row, column, markup) in [
+                    (b"\x1b[1;4H", 0, 4, "***سلام***"),
+                    (b"\x1b[1;5H", 0, 3, "***سلام***"),
+                    (b"\x1b[2;3H", 1, 2, "કર્મ"),
+                ] {
+                    terminal.process(command);
+                    publish(&mut terminal);
+                    let state = view.cursor_state.row_data(0).unwrap();
+                    assert_eq!((state.row, state.column, state.cells), (row, column, 1));
+                    let item = cursor_text().unwrap_or_else(|| {
+                        panic!("expected joined text at row {row}, column {column}")
+                    });
+                    let styled = item.downcast::<StyledTextItem>().unwrap();
+                    assert_eq!(
+                        StyledTextItem::FIELD_OFFSETS
+                            .text()
+                            .apply_pin(styled.as_pin_ref())
+                            .get(),
+                        slint::StyledText::from_markdown(markup).unwrap()
+                    );
+                    let mut ancestor = item.parent_item(ParentItemTraversalMode::StopAtPopups);
+                    assert!(
+                        std::iter::from_fn(|| {
+                            let item = ancestor.take()?;
+                            ancestor = item.parent_item(ParentItemTraversalMode::StopAtPopups);
+                            Some(item)
+                        })
+                        .take_while(|item| *item != cursor)
+                        .any(|item| {
+                            item.downcast::<Clip>().is_some_and(|clip| {
+                                Clip::FIELD_OFFSETS
+                                    .clip()
+                                    .apply_pin(clip.as_pin_ref())
+                                    .get()
+                                    && item.geometry().size == cursor.geometry().size
+                            })
+                        })
+                    );
+                    let line = view.render_lines.row_data(row as usize).unwrap();
+                    let expected = line.shaped_runs.row_data(0).unwrap().text;
+                    let body = ItemRc::new_root(WindowInner::from_pub(ui.window()).component())
+                        .visit_descendants(|item| {
+                            if item.is_visible()
+                                && let Some(styled) = item.downcast::<StyledTextItem>()
+                                && StyledTextItem::FIELD_OFFSETS
+                                    .text()
+                                    .apply_pin(styled.as_pin_ref())
+                                    .get()
+                                    == expected
+                            {
+                                ControlFlow::Break(item.clone())
+                            } else {
+                                ControlFlow::Continue(())
+                            }
+                        })
+                        .expect("colored text in the terminal row");
+                    let paint_origin = item.map_to_window(item.geometry().origin);
+                    let body_origin = body.map_to_window(body.geometry().origin);
+                    assert!(
+                        (paint_origin.x - body_origin.x).abs() < 0.1
+                            && (paint_origin.y - body_origin.y).abs() < 0.1,
+                        "cursor text at {paint_origin:?}, expected row text origin {body_origin:?}"
+                    );
+                }
+
+                terminal.process(b"\x1b[1;1H");
+                publish(&mut terminal);
+                assert_eq!(view.render_lines.row_data(0).unwrap().shaped_runs, original);
+                assert!(cursor_text().is_none());
+            }
+            ui.hide().unwrap();
+        })
+        .join()
+        .expect("block cursor preserves complex text shaping");
+    }
 }
 
 #[test]

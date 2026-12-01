@@ -116,9 +116,26 @@ pub(super) struct RenderedTerminalLine {
     pub(super) size: ax_ssh::terminal::TerminalLineSize,
     pub(super) source_revision: u64,
     pub(super) render_cache_key: u64,
+    pub(super) visual_to_logical: Vec<usize>,
+    pub(super) logical_to_visual: Vec<usize>,
+    pub(super) visual_rtl: Vec<bool>,
     pub(super) backgrounds: Vec<RenderedTerminalBackgroundRun>,
     pub(super) decorations: Vec<RenderedTerminalDecorationRun>,
     pub(super) runs: Vec<RenderedTerminalRun>,
+    pub(super) shaped_runs: Vec<RenderedTerminalShapedRun>,
+}
+
+#[derive(Clone)]
+pub(super) struct RenderedTerminalShapedRun {
+    pub(super) text: String,
+    pub(super) markup: String,
+    pub(super) column: usize,
+    pub(super) cells: usize,
+    pub(super) foreground: RgbColor,
+    pub(super) bold: bool,
+    pub(super) italic: bool,
+    pub(super) blink: TerminalBlink,
+    pub(super) font_role: FontRole,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -274,15 +291,20 @@ fn render_line(
         .flat_map(|run| render_run(run, palette, settings, semantic_palette))
         .collect::<Vec<_>>();
     let runs = typography::prepare(runs);
+    let shaped_runs = typography::shape_complex_text(&runs, line);
     let backgrounds = merged_background_runs(&runs, palette.background);
     let decorations = compact_decoration_runs(&runs);
     RenderedTerminalLine {
         size: line.size,
         source_revision: line.revision,
         render_cache_key,
+        visual_to_logical: line.visual_to_logical.clone(),
+        logical_to_visual: line.logical_to_visual.clone(),
+        visual_rtl: line.visual_rtl.clone(),
         backgrounds,
         decorations,
         runs,
+        shaped_runs,
     }
 }
 

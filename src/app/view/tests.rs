@@ -884,6 +884,7 @@ fn terminal_pane_snapshots_update_existing_model_rows() {
         text: "b".into(),
         font_role: 0,
         color: Default::default(),
+        shaped_run: Default::default(),
     }]));
     let panes = ModelRc::new(VecModel::from(vec![
         first_pane,
@@ -921,6 +922,7 @@ fn terminal_pane_snapshots_update_existing_model_rows() {
             text: "a".into(),
             font_role: 0,
             color: Default::default(),
+            shaped_run: Default::default(),
         }]));
     let updated_dividers = vec![TerminalPaneDividerView {
         id: 0,
@@ -1020,9 +1022,13 @@ fn terminal_render_lines_reuse_existing_rows_when_output_is_unchanged() {
             source_revision_high: 0,
             render_cache_key_low: 0,
             render_cache_key_high: 0,
+            visual_to_logical: Default::default(),
+            logical_to_visual: Default::default(),
+            visual_rtl: Default::default(),
             backgrounds: ModelRc::new(VecModel::from(Vec::<TerminalBackgroundRun>::new())),
             decorations: ModelRc::new(VecModel::from(Vec::<TerminalDecorationRun>::new())),
             runs: ModelRc::new(VecModel::from(split_runs)),
+            shaped_runs: ModelRc::new(VecModel::from(Vec::<TerminalShapedText>::new())),
         }],
     ));
     assert_eq!(
@@ -1075,12 +1081,16 @@ fn terminal_pane_snapshots_reset_existing_nested_models_when_row_counts_change()
             source_revision_high: 0,
             render_cache_key_low: 0,
             render_cache_key_high: 0,
+            visual_to_logical: Default::default(),
+            logical_to_visual: Default::default(),
+            visual_rtl: Default::default(),
             backgrounds: ModelRc::new(VecModel::from(Vec::<TerminalBackgroundRun>::new())),
             decorations: ModelRc::new(VecModel::from(Vec::<TerminalDecorationRun>::new())),
             runs: ModelRc::new(VecModel::from(vec![
                 terminal_render_run_with_text("after"),
                 terminal_render_run_with_text("-suffix"),
             ])),
+            shaped_runs: ModelRc::new(VecModel::from(Vec::<TerminalShapedText>::new())),
         },
         terminal_render_line_with_text("second-line"),
     ]));
@@ -1130,6 +1140,7 @@ fn terminal_pane_snapshot_keeps_parent_row_when_only_nested_models_change() {
         text: "b".into(),
         font_role: 0,
         color: Default::default(),
+        shaped_run: Default::default(),
     }]));
     let panes = ModelRc::new(VecModel::from(vec![pane]));
     let dividers = ModelRc::new(VecModel::from(Vec::<TerminalPaneDividerView>::new()));
@@ -1148,6 +1159,7 @@ fn terminal_pane_snapshot_keeps_parent_row_when_only_nested_models_change() {
         text: "a".into(),
         font_role: 0,
         color: Default::default(),
+        shaped_run: Default::default(),
     }]));
     assert!(update_terminal_pane_snapshot_models(
         &panes,
@@ -1245,6 +1257,7 @@ fn terminal_render_cache_reuses_only_matching_line_and_settings_revisions() {
                 style: Default::default(),
                 hyperlink: None,
             }],
+            ..Default::default()
         })],
         dirty_rows: vec![0],
         full_refresh: true,
@@ -1302,6 +1315,32 @@ fn terminal_render_cache_reuses_only_matching_line_and_settings_revisions() {
     assert_ne!(line_changed[0].runs, first_runs);
 }
 
+#[test]
+fn terminal_bidi_shaped_rows_suppress_the_segmented_text_items() {
+    let mut terminal = ax_ssh::terminal::TerminalModel::new(20, 3, 10);
+    terminal.process("\x1b[31mس\x1b[32mلا\x1b[34mم".as_bytes());
+    let snapshot = terminal.snapshot();
+    let renderer = TerminalRenderer::new(TerminalRenderSettings {
+        color_scheme: TerminalColorScheme::Dark,
+        default_foreground: RgbColor::new(204, 204, 204),
+        default_background: RgbColor::new(30, 30, 30),
+        selection_background: RgbColor::new(38, 79, 120),
+        text_brightness: 1.0,
+        bright_bold_text: true,
+        semantic_highlighting: false,
+        semantic_colors: SemanticColorOverrides::default(),
+    });
+
+    let line = terminal_render_line(renderer.render_line(&snapshot.lines[0]));
+    assert_eq!(line.shaped_runs.row_count(), 1);
+    assert_eq!(line.runs.row_count(), 3);
+    assert!((0..line.runs.row_count()).all(|index| {
+        line.runs
+            .row_data(index)
+            .is_some_and(|run| run.shape_overlay)
+    }));
+}
+
 fn terminal_render_line_with_text(text: &str) -> TerminalRenderLine {
     terminal_render_line_with_revision(text, 0, 0)
 }
@@ -1318,9 +1357,13 @@ fn terminal_render_line_with_revision(
         source_revision_high: (source_revision >> 32) as u32 as i32,
         render_cache_key_low: render_cache_key as u32 as i32,
         render_cache_key_high: (render_cache_key >> 32) as u32 as i32,
+        visual_to_logical: Default::default(),
+        logical_to_visual: Default::default(),
+        visual_rtl: Default::default(),
         backgrounds: ModelRc::new(VecModel::from(Vec::<TerminalBackgroundRun>::new())),
         decorations: ModelRc::new(VecModel::from(Vec::<TerminalDecorationRun>::new())),
         runs: ModelRc::new(VecModel::from(vec![terminal_render_run_with_text(text)])),
+        shaped_runs: ModelRc::new(VecModel::from(Vec::<TerminalShapedText>::new())),
     }
 }
 

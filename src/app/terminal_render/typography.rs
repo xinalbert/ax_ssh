@@ -1,6 +1,11 @@
 //! Terminal presentation decisions; source cells and their Unicode stay intact.
 
-use super::{RenderedTerminalRun, geometry::GlyphPaths};
+use super::{RenderedTerminalRun, RenderedTerminalShapedRun, RgbColor, geometry::GlyphPaths};
+use ax_ssh::terminal::TerminalStyledLine;
+use icu_properties::{
+    CodePointMapData,
+    props::{BidiClass, Script},
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(in crate::app) enum FontRole {
@@ -66,23 +71,6 @@ pub(super) fn prepare(runs: Vec<RenderedTerminalRun>) -> Vec<RenderedTerminalRun
                     .chars()
                     .all(|ch| matches!(ch as u32, 0x2500..=0x257f)));
         if !simple || run.font_role == FontRole::Emoji || run.text.is_ascii() {
-            if let Some(previous) = result.last_mut()
-                && previous.font_role == FontRole::Emoji
-                && run.font_role == FontRole::Emoji
-                && same_style(previous, &run)
-                && (previous.text.ends_with('\u{200d}')
-                    || run
-                        .text
-                        .chars()
-                        .next()
-                        .is_some_and(|ch| matches!(ch as u32, 0x1f3fb..=0x1f3ff))
-                    || (single_regional_indicator(&previous.text)
-                        && single_regional_indicator(&run.text)))
-            {
-                previous.text.push_str(&run.text);
-                previous.cells += run.cells;
-                continue;
-            }
             result.push(run);
             continue;
         }
@@ -113,6 +101,209 @@ pub(super) fn prepare(runs: Vec<RenderedTerminalRun>) -> Vec<RenderedTerminalRun
     result
 }
 
+struct ShapingRun {
+    index: usize,
+    script: Script,
+    logical_start: usize,
+    logical_end: usize,
+    rtl: bool,
+}
+
+pub(super) fn shape_complex_text(
+    runs: &[RenderedTerminalRun],
+    line: &TerminalStyledLine,
+) -> Vec<RenderedTerminalShapedRun> {
+    let mut shaped = Vec::new();
+    let mut group = Vec::<ShapingRun>::new();
+
+    for (index, run) in runs.iter().enumerate() {
+        let candidate = shaping_run(index, run, line);
+        let can_join = candidate.as_ref().is_some_and(|candidate| {
+            group.last().is_some_and(|previous| {
+                let previous_run = &runs[previous.index];
+                let logical_neighbors = if candidate.rtl {
+                    candidate.logical_start.checked_add(1) == Some(previous.logical_end)
+                } else {
+                    previous.logical_end.checked_add(1) == Some(candidate.logical_start)
+                };
+                previous_run.column + previous_run.cells == run.column
+                    && previous.rtl == candidate.rtl
+                    && logical_neighbors
+                    && previous.script == candidate.script
+                    && same_shaping_style(previous_run, run)
+            })
+        });
+
+        if !can_join {
+            if group.len() > 1 {
+                shaped.push(finish_shaping_group(runs, &group));
+            }
+            group.clear();
+        }
+
+        if let Some(candidate) = candidate {
+            group.push(candidate);
+        }
+    }
+
+    if group.len() > 1 {
+        shaped.push(finish_shaping_group(runs, &group));
+    }
+
+    shaped
+}
+
+fn shaping_run(
+    index: usize,
+    run: &RenderedTerminalRun,
+    line: &TerminalStyledLine,
+) -> Option<ShapingRun> {
+    if run.cells == 0 || run.text.is_ascii() || run.fixed_spacing || !run.geometry.is_empty() {
+        return None;
+    }
+    let script = shaping_script(&run.text)?;
+    let rtl = run.text.chars().find_map(|character| {
+        match CodePointMapData::<BidiClass>::new().get(character) {
+            BidiClass::RightToLeft | BidiClass::ArabicLetter => Some(true),
+            BidiClass::LeftToRight => Some(false),
+            _ => None,
+        }
+    })?;
+    if !rtl
+        && !matches!(
+            script,
+            Script::Bengali | Script::Devanagari | Script::Gujarati | Script::Gurmukhi
+        )
+    {
+        return None;
+    }
+
+    let start = run.column;
+    let end = start.checked_add(run.cells)?;
+    let logical_column = |visual| {
+        line.visual_to_logical
+            .get(visual)
+            .copied()
+            .unwrap_or(visual)
+    };
+    let logical_start = logical_column(start);
+    // Slint lays out this group in its own paragraph. The grid must already
+    // agree with that direction, including when the Bidi map is absent.
+    if (start..end).enumerate().any(|(offset, visual)| {
+        let expected = if rtl {
+            logical_start.checked_sub(offset)
+        } else {
+            logical_start.checked_add(offset)
+        };
+        line.visual_rtl.get(visual).copied().unwrap_or(false) != rtl
+            || expected != Some(logical_column(visual))
+    }) {
+        return None;
+    }
+
+    Some(ShapingRun {
+        index,
+        script,
+        logical_start,
+        logical_end: logical_column(end - 1),
+        rtl,
+    })
+}
+
+fn shaping_script(text: &str) -> Option<Script> {
+    let scripts = CodePointMapData::<Script>::new();
+    let mut script = None;
+    for character in text.chars() {
+        let current = scripts.get(character);
+        if matches!(
+            current,
+            Script::Common | Script::Inherited | Script::Unknown
+        ) {
+            continue;
+        }
+        if script.is_some_and(|script| script != current) {
+            return None;
+        }
+        script = Some(current);
+    }
+    script
+}
+
+fn same_shaping_style(left: &RenderedTerminalRun, right: &RenderedTerminalRun) -> bool {
+    left.bold == right.bold
+        && left.italic == right.italic
+        && left.blink == right.blink
+        && left.font_role == right.font_role
+}
+
+fn finish_shaping_group(
+    runs: &[RenderedTerminalRun],
+    group: &[ShapingRun],
+) -> RenderedTerminalShapedRun {
+    let first = &runs[group[0].index];
+    let last = &runs[group[group.len() - 1].index];
+    let mut text = String::new();
+    let mut markup = String::new();
+
+    if first.bold && first.italic {
+        markup.push_str("***");
+    } else if first.bold {
+        markup.push_str("**");
+    } else if first.italic {
+        markup.push('*');
+    }
+
+    if group[0].rtl {
+        for candidate in group.iter().rev() {
+            append_shaping_span(&mut text, &mut markup, &runs[candidate.index]);
+        }
+    } else {
+        for candidate in group {
+            append_shaping_span(&mut text, &mut markup, &runs[candidate.index]);
+        }
+    }
+
+    if first.bold && first.italic {
+        markup.push_str("***");
+    } else if first.bold {
+        markup.push_str("**");
+    } else if first.italic {
+        markup.push('*');
+    }
+
+    RenderedTerminalShapedRun {
+        text,
+        markup,
+        column: first.column,
+        cells: last.column + last.cells - first.column,
+        foreground: first.foreground,
+        bold: first.bold,
+        italic: first.italic,
+        blink: first.blink,
+        font_role: first.font_role,
+    }
+}
+
+fn append_shaping_span(text: &mut String, markup: &mut String, run: &RenderedTerminalRun) {
+    use std::fmt::Write as _;
+
+    text.push_str(&run.text);
+    let RgbColor { red, green, blue } = run.foreground;
+    let _ = write!(markup, "<font color=\"#{red:02x}{green:02x}{blue:02x}\">");
+    escape_markup_text(markup, &run.text);
+    markup.push_str("</font>");
+}
+
+fn escape_markup_text(output: &mut String, text: &str) {
+    // Terminal output is untrusted text inside Slint's Markdown-based StyledText.
+    for character in text.chars() {
+        if character.is_ascii_punctuation() {
+            output.push('\\');
+        }
+        output.push(character);
+    }
+}
+
 fn can_append(left: &RenderedTerminalRun, right: &RenderedTerminalRun) -> bool {
     let geometry = !left.geometry.is_empty()
         && !right.geometry.is_empty()
@@ -122,14 +313,6 @@ fn can_append(left: &RenderedTerminalRun, right: &RenderedTerminalRun) -> bool {
         && left.fixed_spacing
         && right.fixed_spacing;
     (geometry || symbols) && same_style(left, right)
-}
-
-fn single_regional_indicator(text: &str) -> bool {
-    let mut characters = text.chars();
-    characters
-        .next()
-        .is_some_and(|ch| matches!(ch as u32, 0x1f1e6..=0x1f1ff))
-        && characters.next().is_none()
 }
 
 fn same_style(left: &RenderedTerminalRun, right: &RenderedTerminalRun) -> bool {
@@ -218,3 +401,28 @@ const FIXED_SYMBOL_RANGES: &[(u32, u32)] = &[
     (0x2bca, 0x2bcb),
     (0x2be8, 0x2beb),
 ];
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn styled_terminal_content_escapes_markdown_syntax() {
+        let punctuation = (b'!'..=b'~')
+            .map(char::from)
+            .filter(|character| character.is_ascii_punctuation())
+            .collect::<String>();
+        let source =
+            format!("कर्म *[link](https://example.test) <font color=\"red\"> & \\ {punctuation}");
+        let mut escaped = String::new();
+        super::escape_markup_text(&mut escaped, &source);
+        assert!(escaped.contains(r"\*\[link\]"));
+        assert!(escaped.contains(r"\(https\:\/\/example"));
+        assert!(escaped.contains(r"\<font"));
+        assert!(!escaped.contains("]("));
+        assert!(!escaped.contains("color=\""));
+
+        let markup = format!("<font color=\"#123456\">{escaped}</font>");
+        let styled = slint::StyledText::from_markdown(&markup)
+            .expect("escaped terminal text must parse as one styled text value");
+        assert_eq!(i_slint_core::styled_text::get_raw_text(&styled), source);
+    }
+}

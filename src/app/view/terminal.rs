@@ -430,6 +430,26 @@ fn reuse_terminal_render_line_models(
     if replace_vec_model_rows(&current.runs, updated_runs) {
         updated.runs = current.runs.clone();
     }
+
+    let updated_shaped_runs = updated.shaped_runs.iter().collect::<Vec<_>>();
+    if replace_vec_model_rows(&current.shaped_runs, updated_shaped_runs) {
+        updated.shaped_runs = current.shaped_runs.clone();
+    }
+
+    let visual_to_logical = updated.visual_to_logical.iter().collect::<Vec<_>>();
+    if replace_vec_model_rows(&current.visual_to_logical, visual_to_logical) {
+        updated.visual_to_logical = current.visual_to_logical.clone();
+    }
+
+    let logical_to_visual = updated.logical_to_visual.iter().collect::<Vec<_>>();
+    if replace_vec_model_rows(&current.logical_to_visual, logical_to_visual) {
+        updated.logical_to_visual = current.logical_to_visual.clone();
+    }
+
+    let visual_rtl = updated.visual_rtl.iter().collect::<Vec<_>>();
+    if replace_vec_model_rows(&current.visual_rtl, visual_rtl) {
+        updated.visual_rtl = current.visual_rtl.clone();
+    }
 }
 
 fn terminal_render_line_revision_matches(
@@ -512,52 +532,16 @@ pub(in crate::app) fn update_terminal_render_lines(
         let Some(current_line) = current.row_data(index) else {
             return false;
         };
-        let nested_models_reused =
-            update_terminal_render_backgrounds(&current_line.backgrounds, &line.backgrounds)
-                && update_terminal_render_decorations(&current_line.decorations, &line.decorations)
-                && update_terminal_render_runs(&current_line.runs, &line.runs);
-        if nested_models_reused {
-            let mut line = line;
-            line.backgrounds = current_line.backgrounds.clone();
-            line.decorations = current_line.decorations.clone();
-            line.runs = current_line.runs.clone();
-            if current_line.source_revision_low == line.source_revision_low
-                && current_line.source_revision_high == line.source_revision_high
-                && current_line.render_cache_key_low == line.render_cache_key_low
-                && current_line.render_cache_key_high == line.render_cache_key_high
-            {
-                continue;
-            }
-            current_lines.set_row_data(index, line);
-        } else {
+        if terminal_render_line_revision_matches(&current_line, &line) {
+            continue;
+        }
+        let mut line = line;
+        reuse_terminal_render_line_models(&current_line, &mut line);
+        if current_line != line {
             current_lines.set_row_data(index, line);
         }
     }
     true
-}
-
-fn update_terminal_render_runs(
-    current: &ModelRc<TerminalRenderRun>,
-    updated: &ModelRc<TerminalRenderRun>,
-) -> bool {
-    let rows = updated.iter().collect::<Vec<_>>();
-    replace_vec_model_rows(current, rows)
-}
-
-fn update_terminal_render_backgrounds(
-    current: &ModelRc<TerminalBackgroundRun>,
-    updated: &ModelRc<TerminalBackgroundRun>,
-) -> bool {
-    let rows = updated.iter().collect::<Vec<_>>();
-    replace_vec_model_rows(current, rows)
-}
-
-fn update_terminal_render_decorations(
-    current: &ModelRc<TerminalDecorationRun>,
-    updated: &ModelRc<TerminalDecorationRun>,
-) -> bool {
-    let rows = updated.iter().collect::<Vec<_>>();
-    replace_vec_model_rows(current, rows)
 }
 
 pub(super) fn replace_vec_model_rows<T: Clone + PartialEq + 'static>(
@@ -671,7 +655,7 @@ pub(super) fn terminal_view_from_snapshot(
     );
     let current_lines = current.map(|current| &current.render_lines);
     let lines = render_snapshot_lines(&snapshot, &renderer, current_lines);
-    let cursor_state = terminal_cursor_state(&snapshot, &renderer);
+    let cursor_state = terminal_cursor_state(&snapshot, &renderer, lines.get(snapshot.cursor_row));
     TerminalViewState {
         terminal_id: tab_id.to_string().into(),
         media_status: media.status.into(),
@@ -786,7 +770,8 @@ fn terminal_view_from_snapshot_incremental(
         terminal.render_lines = ModelRc::new(VecModel::from(lines));
     }
 
-    let cursor_state = terminal_cursor_state(&snapshot, &renderer);
+    let line = terminal.render_lines.row_data(snapshot.cursor_row);
+    let cursor_state = terminal_cursor_state(&snapshot, &renderer, line.as_ref());
     if !replace_vec_model_rows(&terminal.cursor_state, vec![cursor_state.clone()]) {
         terminal.cursor_state = ModelRc::new(VecModel::from(vec![cursor_state]));
     }
@@ -862,16 +847,49 @@ fn terminal_shortcut_fonts(ui: &AppWindow) -> super::super::TerminalShortcutFont
 fn terminal_cursor_state(
     snapshot: &TerminalSnapshot,
     renderer: &TerminalRenderer,
+    line: Option<&TerminalRenderLine>,
 ) -> TerminalCursorState {
+    let visual_column = snapshot
+        .lines
+        .get(snapshot.cursor_row)
+        .and_then(|line| {
+            line.logical_to_visual
+                .get(snapshot.cursor_column)
+                .copied()
+                .map(|column| {
+                    let rtl = line.visual_rtl.get(column).copied().unwrap_or(false);
+                    column.saturating_sub(if rtl {
+                        snapshot.cursor_cells.saturating_sub(1)
+                    } else {
+                        0
+                    })
+                })
+        })
+        .unwrap_or(snapshot.cursor_column);
+    let column = visual_column.min(i32::MAX as usize) as i32;
+    let cells = snapshot.cursor_cells.clamp(1, 2) as i32;
+    let shaped_run = line
+        .filter(|_| {
+            snapshot.cursor_visible
+                && snapshot.cursor_shape == ax_ssh::terminal::TerminalCursorShape::Block
+        })
+        .and_then(|line| {
+            line.shaped_runs.iter().find(|run| {
+                column >= run.column
+                    && column.saturating_add(cells) <= run.column.saturating_add(run.cells)
+            })
+        })
+        .unwrap_or_default();
     TerminalCursorState {
         row: snapshot.cursor_row.min(i32::MAX as usize) as i32,
-        column: snapshot.cursor_column.min(i32::MAX as usize) as i32,
-        cells: snapshot.cursor_cells.clamp(1, 2) as i32,
+        column,
+        cells,
         visible: snapshot.cursor_visible,
         shape: terminal_cursor_shape(snapshot.cursor_shape),
         blinking: snapshot.cursor_blinking,
         color: to_slint_color(renderer.cursor_color(snapshot.cursor_color)),
         text: snapshot.cursor_text.as_str().into(),
+        shaped_run,
         font_role: terminal_font_role(super::super::terminal_render::text_font_role(
             &snapshot.cursor_text,
         )),

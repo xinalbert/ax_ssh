@@ -3,7 +3,7 @@ use crate::app::panes::PanePlacement;
 use crate::app::window_router::WindowTerminalPane;
 use ax_ssh::terminal::TerminalModel;
 use i_slint_core::item_tree::ItemRc;
-use i_slint_core::items::{ComplexText, TextWrap};
+use i_slint_core::items::{ComplexText, StyledTextItem, TextWrap};
 use i_slint_core::window::WindowInner;
 use slint::platform::WindowAdapter;
 use std::ops::ControlFlow;
@@ -56,6 +56,36 @@ fn text_item(ui: &AppWindow, expected: &str) -> ItemRc {
         .expect("visible terminal text")
 }
 
+fn terminal_text_items(ui: &AppWindow, expected: &str) -> Vec<ItemRc> {
+    let mut matches = Vec::new();
+    ItemRc::new_root(WindowInner::from_pub(ui.window()).component()).visit_descendants(|item| {
+        if item.is_visible()
+            && let Some(text) = item.downcast::<StyledTextItem>()
+        {
+            let styled_text = StyledTextItem::FIELD_OFFSETS
+                .text()
+                .apply_pin(text.as_pin_ref())
+                .get();
+            if i_slint_core::styled_text::get_raw_text(&styled_text) == expected {
+                matches.push(item.clone());
+            }
+        }
+        if item.is_visible()
+            && let Some(text) = item.downcast::<ComplexText>()
+        {
+            let value = ComplexText::FIELD_OFFSETS
+                .text()
+                .apply_pin(text.as_pin_ref())
+                .get();
+            if value.trim_end() == expected {
+                matches.push(item.clone());
+            }
+        }
+        ControlFlow::<ItemRc>::Continue(())
+    });
+    matches
+}
+
 fn text_family(item: &ItemRc) -> SharedString {
     let text = item.downcast::<ComplexText>().unwrap();
     ComplexText::FIELD_OFFSETS
@@ -71,6 +101,92 @@ fn text_width(harness: &LayoutTestHarness, item: &ItemRc) -> f32 {
         .renderer()
         .text_size(text.as_pin_ref(), item, None, TextWrap::NoWrap)
         .width
+}
+
+fn terminal_item_text_width(harness: &LayoutTestHarness, item: &ItemRc) -> f32 {
+    if let Some(text) = item.downcast::<StyledTextItem>() {
+        harness
+            .window
+            .renderer()
+            .text_size(text.as_pin_ref(), item, None, TextWrap::NoWrap)
+            .width
+    } else {
+        text_width(harness, item)
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn complex_script_glyphs(
+    ui: &AppWindow,
+    item: &ItemRc,
+    text: &str,
+    color_spans: &[(&str, u32)],
+) -> Vec<(
+    i_slint_core::textlayout::sharedparley::parley::FontData,
+    u32,
+)> {
+    use i_slint_core::item_rendering::HasFont as _;
+    use i_slint_core::textlayout::sharedparley::parley;
+
+    let request = if let Some(styled) = item.downcast::<StyledTextItem>() {
+        styled.as_pin_ref().font_request(item)
+    } else {
+        item.downcast::<ComplexText>()
+            .unwrap()
+            .as_pin_ref()
+            .font_request(item)
+    };
+    let family = request.family.expect("terminal font family");
+    let ctx = WindowInner::from_pub(ui.window()).context();
+    let mut fonts = ctx.font_context().borrow_mut();
+    let mut layouts = parley::LayoutContext::<u32>::new();
+    let mut builder = layouts.ranged_builder(&mut fonts.inner, text, 1.0, false);
+    let families = [
+        parley::FontFamilyName::named(family.as_str()),
+        parley::FontFamilyName::Generic(parley::GenericFamily::SansSerif),
+        parley::FontFamilyName::Generic(parley::GenericFamily::SystemUi),
+    ];
+    builder.push_default(parley::StyleProperty::FontFamily(parley::FontFamily::List(
+        std::borrow::Cow::Borrowed(&families),
+    )));
+    builder.push_default(parley::StyleProperty::FontSize(
+        request.pixel_size.expect("terminal font size").get(),
+    ));
+    let mut start = 0;
+    for &(span, color) in color_spans {
+        let end = start + span.len();
+        assert_eq!(&text[start..end], span);
+        builder.push(parley::StyleProperty::Brush(color), start..end);
+        start = end;
+    }
+    let mut layout = builder.build(text);
+    layout.break_all_lines(None);
+    let mut painted_colors = std::collections::BTreeSet::new();
+    let mut glyphs = Vec::new();
+    for run in layout.lines().flat_map(|line| line.runs()) {
+        let font = run.font();
+        for glyph in run.clusters().flat_map(|cluster| cluster.glyphs()) {
+            assert_ne!(glyph.id, 0, "missing glyph for {text:?} with {family}");
+            assert!(
+                font.data.as_ref()
+                    != include_bytes!("../../../../assets/fonts/JetBrainsMono-Regular.ttf"),
+                "expected platform fallback for {text:?}"
+            );
+            painted_colors.insert(layout.styles()[glyph.style_index()].brush);
+            glyphs.push((run.font().clone(), glyph.id));
+        }
+    }
+    assert!(!glyphs.is_empty(), "no glyphs for {text:?}");
+    if !color_spans.is_empty() {
+        assert!(
+            painted_colors.len() > 1
+                && painted_colors
+                    .iter()
+                    .all(|color| color_spans.iter().any(|&(_, expected)| *color == expected)),
+            "expected distinct ANSI glyph colors for {text:?}, got {painted_colors:?}"
+        );
+    }
+    glyphs
 }
 
 fn assert_probe_family(ui: &AppWindow, family: &str) {
@@ -207,6 +323,91 @@ fn main_and_detached_terminals_render_symbol_batches_on_the_fixed_grid() {
         })
         .join()
         .expect("terminal typography regression");
+    }
+}
+
+#[test]
+fn complex_script_color_spans_keep_the_real_parley_shaping_advance() {
+    use std::fmt::Write as _;
+
+    for detached in [false, true] {
+        std::thread::spawn(move || {
+            let fixtures = [
+                ["س", "لا", "م"],
+                ["क", "र्", "म"],
+                ["ক", "র্", "ম"],
+                ["ਕ੍", "ਰ", "ਮ"],
+                ["ક", "ર્", "મ"],
+            ];
+            let colors = [0xa62738_u32, 0x28b373, 0x346bd6];
+            let harness = LayoutTestHarness::new();
+            let ui = &harness.ui;
+            let mut terminal = TerminalModel::new(80, 24, 10);
+            terminal.process(b"\x1b[?25l");
+            for spans in fixtures {
+                let mut input = spans.concat();
+                input.push_str("\r\n");
+                for (span, color) in spans.into_iter().zip(colors) {
+                    let [_, red, green, blue] = color.to_be_bytes();
+                    write!(input, "\x1b[38;2;{red};{green};{blue}m{span}").unwrap();
+                }
+                input.push_str("\x1b[0m\r\n");
+                terminal.process(input.as_bytes());
+            }
+            setup(&harness, detached, &mut terminal);
+            ui.set_terminal_font_family("JetBrains Mono".into());
+            ui.set_terminal_text_brightness(1.0);
+
+            for compact in [false, true] {
+                ui.set_terminal_compact_rendering(compact);
+                publish(ui, &mut terminal);
+                harness.settle();
+
+                for spans in fixtures {
+                    let text = spans.concat();
+                    let items = terminal_text_items(ui, &text);
+                    assert_eq!(
+                        items.len(),
+                        2,
+                        "both style cases should be visible for {text:?}"
+                    );
+                    let color_spans: [_; 3] =
+                        std::array::from_fn(|index| (spans[index], colors[index]));
+                    let mut markup = String::new();
+                    for (span, color) in color_spans {
+                        write!(markup, "<font color=\"#{color:06x}\">{span}</font>").unwrap();
+                    }
+                    let expected = slint::StyledText::from_markdown(&markup).unwrap();
+                    let colored = items[1]
+                        .downcast::<StyledTextItem>()
+                        .expect("ANSI color runs use StyledText");
+                    let styled_text = StyledTextItem::FIELD_OFFSETS
+                        .text()
+                        .apply_pin(colored.as_pin_ref())
+                        .get();
+                    assert_eq!(styled_text, expected, "ANSI color spans for {text:?}");
+                    #[cfg(target_os = "macos")]
+                    {
+                        let plain = complex_script_glyphs(ui, &items[0], &text, &[]);
+                        let colored = complex_script_glyphs(ui, &items[1], &text, &color_spans);
+                        assert!(
+                            plain == colored,
+                            "ANSI color spans changed fallback faces or glyph IDs for {text:?}"
+                        );
+                    }
+                    let plain_width = terminal_item_text_width(&harness, &items[0]);
+                    let colored_width = terminal_item_text_width(&harness, &items[1]);
+                    assert!(plain_width > 0.0);
+                    assert!(
+                        (plain_width - colored_width).abs() < 0.02,
+                        "ANSI color spans changed the shaped advance for {text:?} in detached={detached}, compact={compact}: {plain_width} vs {colored_width}"
+                    );
+                }
+            }
+            ui.hide().unwrap();
+        })
+        .join()
+        .expect("complex script shaping keeps its advance across ANSI colors");
     }
 }
 

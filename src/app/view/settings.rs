@@ -475,10 +475,53 @@ pub(in crate::app) fn terminal_render_line(line: RenderedTerminalLine) -> Termin
             blink: terminal_blink(run.blink),
         })
         .collect::<Vec<_>>();
+    let shaped_source = line.shaped_runs;
+    let mut shaped_index = 0;
     let runs = line
         .runs
         .into_iter()
-        .map(terminal_render_run)
+        .map(|run| {
+            let column = run.column;
+            let end = column.saturating_add(run.cells);
+            while shaped_index < shaped_source.len()
+                && shaped_source[shaped_index]
+                    .column
+                    .saturating_add(shaped_source[shaped_index].cells)
+                    <= column
+            {
+                shaped_index += 1;
+            }
+            let mut rendered = terminal_render_run(run);
+            rendered.shape_overlay = shaped_source.get(shaped_index).is_some_and(|shaped| {
+                column >= shaped.column && end <= shaped.column.saturating_add(shaped.cells)
+            });
+            rendered
+        })
+        .collect::<Vec<_>>();
+    let shaped_runs = shaped_source
+        .into_iter()
+        .map(|run| TerminalShapedText {
+            text: slint::StyledText::from_markdown(&run.markup)
+                .unwrap_or_else(|_| slint::StyledText::from_plain_text(&run.text)),
+            plain_text: run.text.into(),
+            column: run.column.min(i32::MAX as usize) as i32,
+            cells: run.cells.min(i32::MAX as usize) as i32,
+            foreground: to_slint_color(run.foreground),
+            bold: run.bold,
+            italic: run.italic,
+            blink: terminal_blink(run.blink),
+            font_role: terminal_font_role(run.font_role),
+        })
+        .collect::<Vec<_>>();
+    let visual_to_logical = line
+        .visual_to_logical
+        .into_iter()
+        .map(|column| column.min(i32::MAX as usize) as i32)
+        .collect::<Vec<_>>();
+    let logical_to_visual = line
+        .logical_to_visual
+        .into_iter()
+        .map(|column| column as i32)
         .collect::<Vec<_>>();
     TerminalRenderLine {
         line_size: match line.size {
@@ -492,9 +535,13 @@ pub(in crate::app) fn terminal_render_line(line: RenderedTerminalLine) -> Termin
         source_revision_high: (line.source_revision >> 32) as u32 as i32,
         render_cache_key_low: line.render_cache_key as u32 as i32,
         render_cache_key_high: (line.render_cache_key >> 32) as u32 as i32,
+        visual_to_logical: ModelRc::new(VecModel::from(visual_to_logical)),
+        logical_to_visual: ModelRc::new(VecModel::from(logical_to_visual)),
+        visual_rtl: ModelRc::new(VecModel::from(line.visual_rtl)),
         backgrounds: ModelRc::new(VecModel::from(backgrounds)),
         decorations: ModelRc::new(VecModel::from(decorations)),
         runs: ModelRc::new(VecModel::from(runs)),
+        shaped_runs: ModelRc::new(VecModel::from(shaped_runs)),
     }
 }
 
@@ -533,6 +580,7 @@ pub(in crate::app) fn terminal_render_run(run: RenderedTerminalRun) -> TerminalR
         light_path: run.geometry.light.into(),
         heavy_path: run.geometry.heavy.into(),
         glyph_opacity: run.geometry.opacity,
+        shape_overlay: false,
     }
 }
 

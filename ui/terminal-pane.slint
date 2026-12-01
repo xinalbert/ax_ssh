@@ -10,6 +10,7 @@ import {
     TerminalGridView,
     TerminalShortcutFonts,
     TerminalRenderLine,
+    TerminalShapedText,
     TerminalTargetHighlight,
     TerminalSelectionView,
 } from "components/terminal-grid.slint";
@@ -31,6 +32,7 @@ export struct TerminalCursorState {
     color: color,
     text: string,
     font_role: int,
+    shaped_run: TerminalShapedText,
 }
 
 export enum TerminalNoticeKind { none, clipboard-read, reconnecting, ended, failed }
@@ -501,6 +503,9 @@ export component TerminalPane inherits Rectangle {
         cursor_color: root.cursor-color,
         cursor_text: root.cursor-text,
         cursor_font_role: root.view.cursor_state[0].font_role,
+        cursor_shaped_run: root.cursor-row-in-grid == root.cursor-row
+            && root.cursor-column-in-grid == root.cursor-column
+            ? root.view.cursor_state[0].shaped_run : {},
         font_family: root.terminal-font-family,
         emoji_font_family: root.view.emoji_font_family,
         shortcut_fonts: root.view.shortcut_fonts,
