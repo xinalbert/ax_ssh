@@ -375,8 +375,10 @@ Focus tracking is separate from pointer reporting. When the terminal requests
 DEC private mode 1004, only its visible, connected, focused pane in an active
 non-modal window reports xterm `CSI I` on focus-in and `CSI O` on focus-out.
 `TerminalPane` publishes only the terminal UUID and a boolean; the application
-bridge validates window/pane ownership and sends the fixed bytes through the
-reliable worker path. Switching tabs or panes, losing window activation,
+bridge validates that the destination pane still belongs to the reporting
+window and is connected before changing focus or clearing pressed keys.
+An accepted transition sends the fixed bytes through the reliable worker
+path. Switching tabs or panes, losing window activation,
 opening a blocking modal, disconnecting, and removing a detached workspace all
 clear the previously reported focus state.
 Terminal Edit-menu intent stays in Slint as a validated command plus bounded

@@ -217,38 +217,19 @@ impl TerminalInputContext<'_> {
     }
 }
 
-pub(super) fn report_terminal_focus_state(
-    state: &Arc<Mutex<AppState>>,
-    window_router: &WindowRouter,
-    window_id: Uuid,
-    tab_id: Uuid,
-    focused: bool,
-) -> Result<bool> {
-    let app = state
-        .lock()
-        .map_err(|_| anyhow::anyhow!("state lock poisoned"))?;
-    if focused && !window_router.owns_terminal_pane(window_id, tab_id, &app) {
-        return Ok(false);
-    }
-    let Some(terminal) = app.terminal(tab_id) else {
-        return Ok(false);
-    };
-    if !terminal.connected {
-        return Ok(false);
-    }
+fn report_terminal_focus_state(terminal: &TerminalTabState, focused: bool) -> Result<()> {
     let model = terminal
         .terminal
         .as_ref()
         .context("active terminal has no terminal model")?;
     let Some(data) = model.encode_focus_event(focused) else {
-        return Ok(true);
+        return Ok(());
     };
     let worker = terminal
         .worker
         .as_ref()
         .context("active terminal has no worker")?;
-    worker.request_send_kind(data, crate::app::state::terminal::TerminalInputKind::Focus)?;
-    Ok(true)
+    worker.request_send_kind(data, crate::app::state::terminal::TerminalInputKind::Focus)
 }
 
 pub(super) fn wire_input(
@@ -595,8 +576,18 @@ pub(super) fn wire_input(
             };
             Some(tab_id)
         };
+        let Ok(app) = state_for_focus_report.lock() else {
+            debug!("terminal focus update failed: state lock poisoned");
+            return;
+        };
         if focused {
             let Some(tab_id) = requested_tab_id else {
+                return;
+            };
+            let Some(terminal) = app.terminal(tab_id).filter(|terminal| {
+                terminal.connected
+                    && router_for_focus_report.owns_terminal_pane(window_id, tab_id, &app)
+            }) else {
                 return;
             };
             let previous_tab_id = focused_terminal_for_callback.get();
@@ -605,30 +596,19 @@ pub(super) fn wire_input(
             }
             pressed_keys.borrow_mut().clear();
             if let Some(previous_tab_id) = focused_terminal_for_callback.replace(None)
-                && let Err(error) = report_terminal_focus_state(
-                    &state_for_focus_report,
-                    &router_for_focus_report,
-                    window_id,
-                    previous_tab_id,
-                    false,
-                )
+                && let Some(previous) = app
+                    .terminal(previous_tab_id)
+                    .filter(|previous| previous.connected)
+                && let Err(error) = report_terminal_focus_state(previous, false)
             {
                 debug!(%error, %previous_tab_id, "terminal focus-out report failed");
             }
-            match report_terminal_focus_state(
-                &state_for_focus_report,
-                &router_for_focus_report,
-                window_id,
-                tab_id,
-                true,
-            ) {
-                Ok(true) => focused_terminal_for_callback.replace(Some(tab_id)),
-                Ok(false) => None,
+            match report_terminal_focus_state(terminal, true) {
+                Ok(()) => focused_terminal_for_callback.set(Some(tab_id)),
                 Err(error) => {
                     debug!(%error, %tab_id, "terminal focus-in report failed");
-                    None
                 }
-            };
+            }
         } else {
             let previous_tab_id = focused_terminal_for_callback.get();
             if let Some(previous_tab_id) = previous_tab_id
@@ -636,13 +616,11 @@ pub(super) fn wire_input(
             {
                 focused_terminal_for_callback.set(None);
                 pressed_keys.borrow_mut().clear();
-                if let Err(error) = report_terminal_focus_state(
-                    &state_for_focus_report,
-                    &router_for_focus_report,
-                    window_id,
-                    previous_tab_id,
-                    false,
-                ) {
+                if let Some(previous) = app
+                    .terminal(previous_tab_id)
+                    .filter(|previous| previous.connected)
+                    && let Err(error) = report_terminal_focus_state(previous, false)
+                {
                     debug!(%error, %previous_tab_id, "terminal focus-out report failed");
                 }
             }

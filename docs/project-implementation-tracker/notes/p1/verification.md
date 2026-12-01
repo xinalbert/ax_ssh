@@ -10,7 +10,7 @@
 | P1D Raw Mode | 使用本地 shell worker，另经认证的 loopback SSH worker 转发给服务器端原生 Unix PTY；输入和恢复逐字节验证，Raw Mode 中停止后重开 | 部署在另一台主机的 SSH 客户端/服务器组合由 P0J 验收 |
 | P1E ConPTY | CI 矩阵含 Windows x64/ARM64；原生测试涵盖启动、resize、输入、退出、重开与停止 | 在 Windows runner 执行测试，原生键、IME、粘贴和控制台输入模式 |
 | P1F 差分呈现 | Rust 可见行快照、Slint 行 model identity 和光标测试；隔离运行 CoreGraphics/softbuffer 13 项单测 | 软件与 Skia 在真实窗口中的单行、光标、resize、DPI、遮挡恢复及用户视觉验收 |
-| P1G 协议集成 | 同步输出重复 begin/end、150 ms 超时发布、2 MiB 缓冲释放和 DECRQM 分片；同 profile 双 Tab 状态隔离；真实 Telnet loopback 在 hold 期间转发 Kitty 键盘、粘贴、SGR 鼠标 press/release 与 1004 focus；双 worker Tab 切换及重复/迟到 focus 通知 | macOS、Windows、Linux 原生键盘/IME、鼠标与焦点矩阵尚未人工验收；Windows x64 缺 Windows SDK，Linux ARM64 缺交叉 pkg-config sysroot |
+| P1G 协议集成 | 同步输出重复 begin/end、150 ms 超时发布、2 MiB 缓冲释放和 DECRQM 分片；同 profile 双 Tab 状态隔离；Telnet loopback 在同步输出期间转发 Kitty 键盘、粘贴、SGR 鼠标和 1004 focus；覆盖 Tab 切换及独立窗口路由的迟到 focus 通知 | 重连后的输入状态及 macOS、Windows、Linux 原生键盘/IME、鼠标与焦点矩阵待验证 |
 
 ## 字节与呈现证据
 
@@ -19,3 +19,15 @@
 - Raw Mode 探针发送 `78 1b 0d 0a e4 bd a0 03 00`，两条通路读取到相同的九个字节。前台 shell 核对退出前的 `stty -g` 与保存值相同。停止场景在进入 Raw Mode 后主动关闭会话，随后开新会话再完成探针。前台程序维持本地或远端 termios 的所有权。
 - 局部行更新保留未修改行及其 runs 的 identity。软件后端验证独立脏矩形只选中相交 CoreGraphics 图层及跨图层边界的映射。源码中的 Skia/Metal 仍按脏区裁剪绘制，再提交整个 drawable。 [双渲染器架构](../../../architecture.md)
 - 仓库全量自动化为 1,198 项。macOS ARM64 和 Intel 的目标级 Cargo check、严格 Clippy 和构建通过，两个产物架构已核对。其余平台的原生构建和运行以相应 runner 的实际记录为准。
+
+## P1G 窗口路由及原生复测
+
+- 2026-12-01 的双 Telnet loopback 回归将第二个 Tab 移到独立窗口路由，再从主窗口提交它的迟到 FocusIn。旧实现清空主窗口当前 Tab 的已按键记录，导致其 Kitty 松键被拒绝。修复后当前 Tab 收到 `CSI 97;1;97u` 和 `CSI 97;1:3u`，两个连接均只收到各自预期的焦点报告。测试用 Slint 回调和 WindowRouter 驱动，证据止于输入桥接及 worker 字节。
+- macOS 15.7.7 ARM64 / Rust 1.99.0 的格式、check、严格 all-target Clippy、1,236 项测试和构建通过。Windows x64 用 Rust 1.100.1、cargo-xwin、本机 SDK 和匹配的 Skia 归档通过目标 check、严格 all-target Clippy 和交叉构建，产物为 x86-64 PE。Windows 原生输入与运行待验。
+- 原生复测在主窗口和独立窗口使用可记录输入字节的前台测试程序。记录系统版本、架构、键盘布局、IME、窗口类型、缩放比例和实测字节。Windows 的 Local Shell 同时标明 ConPTY，Linux 标明 X11 或 Wayland。
+
+| 场景 | 操作 | 验收 |
+| --- | --- | --- |
+| Kitty 键盘 | 协商 flags 31，按住 `a` 产生重复后松开，再提交一次 IME 文字。另测非美式布局、小键盘、AltGr 与 macOS Option-as-Meta | 按下、重复、松开分别携带相应事件类型，IME 提交只产生一次文本 |
+| 焦点与鼠标 | 两个连接均开启 1004，一个连接启用 1002/1006，再改用 1016。分屏切换、分离、回归主窗口并拖动鼠标、滚轮及 Shift 选区 | 逐连接核对 `CSI I` / `CSI O`，拖动与滚轮对应当前 pane，1016 坐标按物理像素记录，Shift 选区保持本地处理 |
+| 同步输出和重连 | 正常结束同步段，再省略结束符运行一次。在同步输出期间输入并断开，在原 Tab 建立新连接 | 核对结束或超时后的最终帧、输入字节的接收顺序，以及新连接的焦点与键鼠状态。GUI 视觉由用户确认 |

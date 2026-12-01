@@ -739,15 +739,16 @@ fn terminal_focus_reports_follow_tab_switches_without_cross_session_leaks() {
                     .await
                     .expect("first Telnet negotiation");
                 stream
-                    .write_all(b"\x1b[?1004h")
+                    .write_all(b"\x1b[?1004h\x1b[=31u")
                     .await
-                    .expect("first focus mode");
-                let mut actual = [0; 6];
+                    .expect("first focus and keyboard modes");
+                let expected = b"\x1b[I\x1b[O\x1b[I\x1b[97;1;97u\x1b[97;1:3u\x1b[O";
+                let mut actual = vec![0; expected.len()];
                 stream
                     .read_exact(&mut actual)
                     .await
                     .expect("first focus reports");
-                assert_eq!(actual, *b"\x1b[I\x1b[O");
+                assert_eq!(&actual, expected);
                 first_received
                     .send(())
                     .expect("first report acknowledgement");
@@ -843,7 +844,64 @@ fn terminal_focus_reports_follow_tab_switches_without_cross_session_leaks() {
             harness
                 .ui
                 .invoke_terminal_focus_state(second_id.clone(), true);
-            harness.ui.invoke_terminal_focus_state(second_id, false);
+            harness
+                .ui
+                .invoke_terminal_focus_state(second_id.clone(), false);
+
+            {
+                let mut app = harness.state.lock().expect("state");
+                let transfer = app
+                    .workspace_transfer_for_terminal_panes(
+                        &[second_tab],
+                        MAIN_WINDOW_ID,
+                        second_tab,
+                    )
+                    .expect("workspace transfer");
+                let tree = harness
+                    .router
+                    .take_pane_tree_for_detach(MAIN_WINDOW_ID, second_tab)
+                    .expect("detach second terminal");
+                harness.router.register_detached(
+                    Uuid::new_v4(),
+                    slint::Weak::default(),
+                    transfer,
+                    Some(tree),
+                );
+                assert!(
+                    harness
+                        .router
+                        .activate_tab(MAIN_WINDOW_ID, first_tab, &mut app)
+                );
+                assert!(
+                    !harness
+                        .router
+                        .owns_terminal_pane(MAIN_WINDOW_ID, second_tab, &app)
+                );
+            }
+            let first_id: SharedString = first_tab.to_string().into();
+            harness
+                .ui
+                .invoke_terminal_focus_state(first_id.clone(), true);
+            use ax_ssh::terminal::TerminalKeyPhase::{Press, Release};
+            terminal_bridge::stage_test_a(MAIN_WINDOW_ID, Press);
+            assert!(
+                harness
+                    .ui
+                    .global::<TerminalKeyboard>()
+                    .invoke_extended_key(first_id.clone(), false)
+            );
+
+            harness.ui.invoke_terminal_focus_state(second_id, true);
+
+            terminal_bridge::stage_test_a(MAIN_WINDOW_ID, Release);
+            assert!(
+                harness
+                    .ui
+                    .global::<TerminalKeyboard>()
+                    .invoke_extended_key(first_id.clone(), true),
+                "a stale focus-in from the moved pane must not clear the current pane's key press"
+            );
+            harness.ui.invoke_terminal_focus_state(first_id, false);
             harness
                 ._runtime
                 .block_on(async { timeout(Duration::from_secs(5), first_bytes_received).await })

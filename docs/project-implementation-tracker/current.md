@@ -52,7 +52,7 @@
 | P1D | completed | Raw Mode 往返和客户端范围决定 | 本地/SSH PTY 逐字节测试与恢复 | macOS 本地及经认证的 SSH loopback 原生 Unix PTY；程序管理 termios |
 | P1E | blocked | Windows ConPTY 原生验收 | 按键、IME、resize 与退出重开 | 已添加原生 ConPTY 生命周期测试，待 Windows x64/ARM64 运行和实际输入验收 |
 | P1F | blocked | 差分渲染平台验证和 P1 收口 | 行级复用、脏区提交、用户 GUI | 行/光标模型和 CoreGraphics 脏区单测通过，待各后端实际呈现和用户视觉确认 |
-| P1G | blocked | Kitty、Mode 2026、Mouse / Focus 跨层验收 | 协议/应用交叉回归和三平台原生事件 | 自动化字节与 worker 路由回归通过；待三平台原生键盘/IME/鼠标/焦点实测及 Windows/Linux 原生环境 |
+| P1G | blocked | Kitty、Mode 2026、Mouse / Focus 跨层验收 | 协议/应用交叉回归和三平台原生事件 | 修复旧窗口迟到 FocusIn 清除当前按键记录的问题，待重连输入状态和原生输入矩阵 |
 
 ## 已完成
 
@@ -110,19 +110,20 @@
 - 已完成：P1G 自动化交叉验收通过，包含真实 loopback worker、同步输出 hold/超时/缓冲上限、双 Tab 状态隔离和双 worker focus 切换；60 个 Markdown 文件及 Rust/Slint 入口检查、`git diff --check` 通过。
 - 已完成：macOS ARM64 fmt、locked/offline check、严格 all-target Clippy、全量 1,236 项 Cargo 测试及 build/link 通过。
 - 未完成：外部真实 SSH 服务器、vttest/UAX 全套、用户原生 GUI 和其它 CI 原生平台。本轮结果不能用旧 Windows 交叉编译记录替代。
-- 未完成：P1G 的 macOS、Windows、Linux 原生键盘/IME/鼠标/焦点矩阵尚未人工验收；Windows x64 交叉检查受缺失 Windows SDK/`windows.h` 及 Skia 下载超时影响，Linux ARM64 受缺少 pkg-config sysroot 影响。
+- 已完成：P1G 独立窗口路由回归复现并修复迟到 FocusIn 导致的 Kitty 松键丢失。macOS ARM64 的 1,236 项测试及构建通过，Windows x64 通过 cargo-xwin 目标 check、严格 Clippy 和构建。
+- 未完成：P1G 的三平台原生键盘/IME/鼠标/焦点矩阵及重连后的输入状态尚待验证。Linux ARM64 的上次交叉检查缺少目标 pkg-config sysroot。
 
 ## 风险与阻塞
 
 - 其他复杂脚本的跨样式成形、原生字体回退和原生呈现仍待验收。Bidi 上下文上限为 64 个物理行或 64 KiB，超限按逻辑格显示。外部验收见 P0J。
 - B7 人工验收需要用户确认原生界面，并需要对应原生 runner 和 SSH 服务器。
-- P1G 自动化已通过，原生事件矩阵仍待各平台设备和 runner；本机 Windows/Linux 交叉检查缺 SDK/sysroot，结果以对应 CI 原生 runner 为准。
+- P1G 原生事件矩阵仍待各平台设备。Windows x64 已通过本机交叉构建，原生构建和运行由对应 CI runner 验证。
 - P0 整体未完成。P0G/I/J 和 B7 保留实现或验收缺项。
 
 ## 下一步
 
 - P1B/E/F 等待对应平台的原生输入、ConPTY 和软件/Skia 呈现记录，以及用户 GUI 确认。
-- P1G 自动化交叉回归通过；待各平台收集真实键盘/IME、鼠标、焦点事件字节，并在 Windows/Linux 原生 runner 复验。
+- P1G 待复测重连输入状态，并按原生复测表收集各平台的键盘/IME、鼠标、焦点和 Mode 2026 证据。 [P1 验证记录](notes/p1/verification.md#p1g-窗口路由及原生复测)
 
 - P0I 核对复杂文字字形连接、原生字体回退和真实 TUI 的位置及选区。P0G 补用户原生视觉确认，P0J 汇总外部验收。 [P0I 数据与验收](notes/base/plan.md#2026-11-30-p0i-字素与格宽基线)
 - 完成 B7 的对应平台原生运行、真实 SSH 服务器和用户 GUI 验收。
@@ -134,6 +135,7 @@
 - 2026-11-30：P1 实施计划归档，活动表加入 P1A–P1F。
 - 2026-12-01：P1 计划增加 P1G，明确 Kitty、Mode 2026、Mouse / Focus 的跨协议、窗口/pane 生命周期及原生平台验收。
 - 2026-12-01：P1G 自动化交叉回归通过，状态转为 blocked，等待三平台原生键盘/IME/鼠标/焦点矩阵。
+- 2026-12-01：修复 P1G 迟到 FocusIn 清除当前按键记录的问题，补独立窗口路由回归和 Windows x64 交叉构建记录。
 - 2026-11-30：实施 P1 键盘协商和输入，补 Raw Mode、Windows ConPTY 与差分模型验证记录。
 - 2026-11-30：修复 CI #183 的 Clippy 和 RustSec 问题，核定 P0I 的分段与格宽基线。
 - 2026-11-30：接通组合字素、同行扩宽和主/备用屏续接边界。

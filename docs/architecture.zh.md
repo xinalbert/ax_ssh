@@ -254,7 +254,8 @@ alternate-scroll 是终端默认模式，只在确实处于备用屏时启用 wh
 分别投递两种布局；仅测试独立窗口不能覆盖主窗口的 callback 连接。
 焦点跟踪与 pointer reporting 分离。终端请求 DEC 私有 mode 1004 时，只有活动且非 modal 窗口中可见、
 已连接且 focused 的 pane 才会在 focus-in 上报 xterm `CSI I`、在 focus-out 上报 `CSI O`。`TerminalPane`
-只发布 terminal UUID 和布尔值；application bridge 重验窗口/pane 所有权后，才经可靠 worker 路径发送固定字节。
+只发布 terminal UUID 和布尔值。application bridge 在变更焦点或清理按键记录前，重验 FocusIn 的目标 pane 仍归属
+发出通知的窗口且已连接。通过校验的焦点变更经可靠 worker 路径发送固定字节。
 切换 Tab 或 pane、窗口失去激活、打开阻塞 modal、断开连接或移除 detached workspace 都会清理此前已上报的焦点状态。
 Terminal Edit 菜单意图以经过校验的 command + 有界 revision 留在 Slint。所有 pane 都观察该信号，
 但只有 focused pane 调用既有局部复制、粘贴或全选操作；菜单路由不会把选区坐标或文字提升到
