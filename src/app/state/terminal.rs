@@ -252,6 +252,18 @@ impl TerminalTabState {
         self.reconnect_generation
     }
 
+    pub(in crate::app) fn connection_id(&self) -> TerminalConnectionId {
+        match self.backend {
+            TerminalBackend::Ssh { attempt_id, .. }
+            | TerminalBackend::Sftp { attempt_id, .. }
+            | TerminalBackend::Telnet { attempt_id, .. }
+            | TerminalBackend::Serial { attempt_id, .. } => {
+                TerminalConnectionId::Remote(attempt_id)
+            }
+            TerminalBackend::Local => TerminalConnectionId::Local(self.reconnect_generation),
+        }
+    }
+
     pub(in crate::app) fn profile_id(&self) -> Option<Uuid> {
         match self.backend {
             TerminalBackend::Ssh { profile_id, .. }

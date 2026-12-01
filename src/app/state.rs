@@ -555,6 +555,12 @@ pub(super) enum TerminalWorker {
     Local(LocalShellHandle),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum TerminalConnectionId {
+    Remote(Option<Uuid>),
+    Local(u64),
+}
+
 pub(super) struct WorkspaceTabSummary {
     pub(super) id: Uuid,
     pub(super) title: String,
@@ -577,6 +583,7 @@ pub(super) struct ActiveTabSnapshot {
     pub(super) editor: Option<SessionEditorSnapshot>,
     pub(super) terminal: Option<TerminalSnapshot>,
     pub(super) connected: bool,
+    pub(super) connection_id: Option<TerminalConnectionId>,
     pub(super) selection_revision: i32,
     pub(super) sftp: SftpBrowserSnapshot,
     pub(super) security_prompt: ActiveSecurityPrompt,
@@ -595,6 +602,7 @@ impl Default for ActiveTabSnapshot {
             editor: None,
             terminal: None,
             connected: false,
+            connection_id: None,
             selection_revision: 0,
             sftp: SftpBrowserSnapshot::default(),
             security_prompt: ActiveSecurityPrompt::None,

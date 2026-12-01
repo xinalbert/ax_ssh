@@ -1,4 +1,14 @@
 use super::*;
+use crate::app::state::TerminalConnectionId;
+
+fn terminal_connection_id(id: Option<TerminalConnectionId>) -> SharedString {
+    match id {
+        Some(TerminalConnectionId::Remote(Some(attempt))) => attempt.to_string().into(),
+        Some(TerminalConnectionId::Local(generation)) => generation.to_string().into(),
+        Some(TerminalConnectionId::Remote(None)) | None => SharedString::default(),
+    }
+}
+
 pub(in crate::app) fn set_tab_status(
     state: &Arc<Mutex<AppState>>,
     ui: &slint::Weak<AppWindow>,
@@ -483,6 +493,7 @@ fn terminal_pane_shallow_eq(current: &TerminalPaneView, updated: &TerminalPaneVi
         && current_terminal.media_status == updated_terminal.media_status
         && current_terminal.transcript == updated_terminal.transcript
         && current_terminal.connected == updated_terminal.connected
+        && current_terminal.connection_id == updated_terminal.connection_id
         && current_terminal.selection_revision == updated_terminal.selection_revision
         && current_terminal.notice == updated_terminal.notice
         && current_terminal.content_columns == updated_terminal.content_columns
@@ -645,6 +656,7 @@ pub(super) fn terminal_view_from_snapshot(
 ) -> TerminalViewState {
     let media = snapshot.media;
     let connected = snapshot.connected;
+    let snapshot_connection_id = snapshot.connection_id;
     let selection_revision = snapshot.selection_revision;
     let notice = snapshot.notice;
     let snapshot = snapshot.terminal.unwrap_or_else(empty_terminal_snapshot);
@@ -662,6 +674,7 @@ pub(super) fn terminal_view_from_snapshot(
         media_mode: media.mode.into(),
         transcript: media.transcript.into(),
         connected,
+        connection_id: terminal_connection_id(snapshot_connection_id),
         selection_revision,
         notice: terminal_notice_view(notice),
         render_lines: ModelRc::new(VecModel::from(lines)),
@@ -736,6 +749,7 @@ fn terminal_view_from_snapshot_incremental(
 ) -> TerminalViewState {
     let media = snapshot.media;
     let connected = snapshot.connected;
+    let snapshot_connection_id = snapshot.connection_id;
     let selection_revision = snapshot.selection_revision;
     let notice = snapshot.notice;
     let snapshot = snapshot.terminal.unwrap_or_else(empty_terminal_snapshot);
@@ -781,6 +795,7 @@ fn terminal_view_from_snapshot_incremental(
     terminal.media_status = media.status.into();
     terminal.transcript = media.transcript.into();
     terminal.connected = connected;
+    terminal.connection_id = terminal_connection_id(snapshot_connection_id);
     terminal.selection_revision = selection_revision;
     terminal.notice = terminal_notice_view(notice);
     terminal.content_columns = snapshot.max_columns.min(i32::MAX as usize) as i32;

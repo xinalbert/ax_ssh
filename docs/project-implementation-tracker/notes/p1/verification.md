@@ -10,7 +10,7 @@
 | P1D Raw Mode | 使用本地 shell worker，另经认证的 loopback SSH worker 转发给服务器端原生 Unix PTY；输入和恢复逐字节验证，Raw Mode 中停止后重开 | 部署在另一台主机的 SSH 客户端/服务器组合由 P0J 验收 |
 | P1E ConPTY | CI 矩阵含 Windows x64/ARM64；原生测试涵盖启动、resize、输入、退出、重开与停止 | 在 Windows runner 执行测试，原生键、IME、粘贴和控制台输入模式 |
 | P1F 差分呈现 | Rust 可见行快照、Slint 行 model identity 和光标测试；隔离运行 CoreGraphics/softbuffer 13 项单测 | 软件与 Skia 在真实窗口中的单行、光标、resize、DPI、遮挡恢复及用户视觉验收 |
-| P1G 协议集成 | 同步输出重复 begin/end、150 ms 超时发布、2 MiB 缓冲释放和 DECRQM 分片；同 profile 双 Tab 状态隔离；Telnet loopback 在同步输出期间转发 Kitty 键盘、粘贴、SGR 鼠标和 1004 focus；覆盖 Tab 切换及独立窗口路由的迟到 focus 通知 | 重连后的输入状态及 macOS、Windows、Linux 原生键盘/IME、鼠标与焦点矩阵待验证 |
+| P1G 协议集成 | 同步输出重复 begin/end、150 ms 超时发布、2 MiB 缓冲释放和 DECRQM 分片；同 profile 双 Tab 状态隔离；Telnet loopback 在同步输出期间转发 Kitty 键盘、粘贴、SGR 鼠标和 1004 focus；覆盖 Tab 切换、独立窗口路由迟到 focus 通知及重连合并刷新 | macOS、Windows、Linux 原生键盘/IME、鼠标与焦点矩阵待验证 |
 
 ## 字节与呈现证据
 
@@ -22,8 +22,9 @@
 
 ## P1G 窗口路由及原生复测
 
+- 2026-12-01 新增 Telnet loopback 重连回归。旧连接按下 `a` 后暂停 UI 队列，等替换 worker 已连接再刷新 Slint。刷新前后的旧连接 repeat 和 release 都不产生字节。新连接只收到 `CSI I`、`CSI 97;1;97u`、`CSI 97;1:2;97u`、`CSI 97;1:3u` 和 `CSI O`。测试走生产连接请求、Slint pane 快照、焦点回调和输入队列。
 - 2026-12-01 的双 Telnet loopback 回归将第二个 Tab 移到独立窗口路由，再从主窗口提交它的迟到 FocusIn。旧实现清空主窗口当前 Tab 的已按键记录，导致其 Kitty 松键被拒绝。修复后当前 Tab 收到 `CSI 97;1;97u` 和 `CSI 97;1:3u`，两个连接均只收到各自预期的焦点报告。测试用 Slint 回调和 WindowRouter 驱动，证据止于输入桥接及 worker 字节。
-- macOS 15.7.7 ARM64 / Rust 1.99.0 的格式、check、严格 all-target Clippy、1,236 项测试和构建通过。Windows x64 用 Rust 1.100.1、cargo-xwin、本机 SDK 和匹配的 Skia 归档通过目标 check、严格 all-target Clippy 和交叉构建，产物为 x86-64 PE。Windows 原生输入与运行待验。
+- macOS 15.7.7 ARM64 / Rust 1.99.0 的格式、check、严格 all-target Clippy、1,237 项测试和构建通过。Windows x64 用 Rust 1.100.1、cargo-xwin、本机 SDK 和匹配的 Skia 归档通过目标 check、严格 all-target Clippy 和交叉构建，产物为 x86-64 PE。Windows 原生输入与运行待验。
 - 原生复测在主窗口和独立窗口使用可记录输入字节的前台测试程序。记录系统版本、架构、键盘布局、IME、窗口类型、缩放比例和实测字节。Windows 的 Local Shell 同时标明 ConPTY，Linux 标明 X11 或 Wayland。
 
 | 场景 | 操作 | 验收 |

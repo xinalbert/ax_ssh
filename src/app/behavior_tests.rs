@@ -950,6 +950,191 @@ fn terminal_focus_reports_follow_tab_switches_without_cross_session_leaks() {
     );
 }
 
+#[test]
+fn kitty_key_release_cannot_follow_the_tab_across_reconnect() {
+    isolated(
+        "kitty_key_release_cannot_follow_the_tab_across_reconnect",
+        || {
+            use ax_ssh::terminal::TerminalKeyPhase::{Press, Release, Repeat};
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+            let harness = Harness::new();
+            assert!(GLOBAL_WINDOW_ROUTER.set(harness.router.clone()).is_ok());
+            harness.ui.show().expect("headless terminal window");
+            harness.window.set_size(slint::PhysicalSize::new(800, 600));
+            harness.ui.set_window_active(false);
+            let listener = harness
+                ._runtime
+                .block_on(tokio::net::TcpListener::bind((
+                    std::net::Ipv4Addr::LOCALHOST,
+                    0,
+                )))
+                .expect("loopback listener");
+            let mut profile = SessionProfile::new_telnet("Reconnect", "127.0.0.1");
+            let ConnectionProfile::Telnet(config) = &mut profile.connection else {
+                panic!("Telnet fixture");
+            };
+            config.port = listener.local_addr().expect("listener address").port();
+            harness.state.lock().expect("state").sessions.sessions = vec![profile.clone()];
+            let (received, bytes_received) = oneshot::channel();
+            let peer = harness._runtime.spawn(async move {
+                let (mut first, _) = listener.accept().await.expect("first connection");
+                first
+                    .read_exact(&mut [0; 9])
+                    .await
+                    .expect("first negotiation");
+                first
+                    .write_all(b"\x1b[?1004h\x1b[=31u\x1b[?u")
+                    .await
+                    .expect("enable input modes");
+                let expected = b"\x1b[?31u\x1b[I\x1b[97;1;97u";
+                let mut actual = vec![0; expected.len()];
+                first
+                    .read_exact(&mut actual)
+                    .await
+                    .expect("old worker input");
+                assert_eq!(&actual, expected);
+                drop(first);
+
+                let (mut second, _) = listener.accept().await.expect("replacement connection");
+                second
+                    .read_exact(&mut [0; 9])
+                    .await
+                    .expect("replacement negotiation");
+                let expected = b"\x1b[I\x1b[97;1;97u\x1b[97;1:2;97u\x1b[97;1:3u\x1b[O";
+                let mut actual = vec![0; expected.len()];
+                second
+                    .read_exact(&mut actual)
+                    .await
+                    .expect("replacement input");
+                assert_eq!(&actual, expected);
+                received.send(()).expect("input acknowledgement");
+                assert_eq!(
+                    second.read(&mut [0; 1]).await.expect("connection closes"),
+                    0
+                );
+            });
+            harness
+                .ui
+                .invoke_connect_session(profile.id.to_string().into());
+            harness.wait_for(|app| {
+                app.active_tab_id()
+                    .and_then(|id| app.terminal(id))
+                    .and_then(|terminal| terminal.terminal.as_ref())
+                    .is_some_and(|model| model.focus_reporting_active())
+            });
+            let (tab, attempt) = {
+                let app = harness.state.lock().expect("state");
+                let tab = app.active_tab_id().expect("connected Tab");
+                let attempt = app
+                    .terminal(tab)
+                    .and_then(|terminal| terminal.telnet_route())
+                    .and_then(|(_, attempt)| attempt)
+                    .expect("old connection attempt");
+                (tab, attempt)
+            };
+            let id: SharedString = tab.to_string().into();
+            let send_key = |phase| {
+                terminal_bridge::stage_test_a(MAIN_WINDOW_ID, phase);
+                harness
+                    .ui
+                    .global::<TerminalKeyboard>()
+                    .invoke_extended_key(id.clone(), phase == Release)
+            };
+            let settle_pane = || {
+                let size = harness.window.window().size();
+                let mut pixels = vec![
+                    slint::platform::software_renderer::Rgb565Pixel::default();
+                    size.width as usize * size.height as usize
+                ];
+                for _ in 0..16 {
+                    harness.status();
+                    slint::platform::update_timers_and_animations();
+                    harness.window.draw_if_needed(|renderer| {
+                        // Resolve layout and property changes without inspecting the image.
+                        renderer.render(&mut pixels, size.width as usize);
+                    });
+                }
+                harness
+                    .ui
+                    .get_terminal_panes()
+                    .row_data(0)
+                    .expect("visible terminal pane")
+                    .terminal
+            };
+            harness.ui.set_window_active(true);
+            let before = settle_pane();
+            assert!(before.connected);
+            assert_eq!(before.connection_id, attempt.to_string());
+            assert!(send_key(Press));
+
+            // Keep the UI queue pending so a focus-out callback cannot clear the old press.
+            harness._runtime.block_on(async {
+                timeout(Duration::from_secs(5), async {
+                    loop {
+                        if harness
+                            .state
+                            .lock()
+                            .expect("state")
+                            .terminal(tab)
+                            .is_some_and(|terminal| {
+                                terminal.connected
+                                    && terminal.telnet_route().is_some_and(|(_, current)| {
+                                        current.is_some_and(|current| current != attempt)
+                                    })
+                            })
+                        {
+                            break;
+                        }
+                        tokio::time::sleep(Duration::from_millis(5)).await;
+                    }
+                })
+                .await
+                .expect("replacement connection deadline");
+            });
+            assert!(
+                send_key(Repeat),
+                "consume the old repeat before text fallback"
+            );
+            assert!(
+                !send_key(Release),
+                "the old press belongs to the retired connection"
+            );
+            let after = settle_pane();
+            assert!(after.connected);
+            assert_eq!(after.terminal_id, before.terminal_id);
+            assert_ne!(after.connection_id, before.connection_id);
+            assert!(
+                send_key(Repeat),
+                "consume an unpaired repeat after focus-in"
+            );
+            assert!(!send_key(Release), "the replacement has no matching press");
+            assert!(send_key(Press));
+            assert!(send_key(Repeat));
+            assert!(send_key(Release));
+            harness.ui.set_window_active(false);
+            slint::platform::update_timers_and_animations();
+            harness._runtime.block_on(async {
+                timeout(Duration::from_secs(5), bytes_received)
+                    .await
+                    .expect("replacement input deadline")
+                    .expect("replacement input acknowledged");
+            });
+            harness.ui.invoke_disconnect_session();
+            harness._runtime.block_on(async {
+                timeout(Duration::from_secs(5), peer)
+                    .await
+                    .expect("peer shutdown deadline")
+                    .expect("peer joins");
+            });
+            harness.wait_for(|app| {
+                app.terminal(tab)
+                    .is_some_and(|terminal| !terminal.worker_running)
+            });
+        },
+    );
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 fn native_sftp_drag_errors_reach_the_sftp_status_without_creating_a_transfer() {

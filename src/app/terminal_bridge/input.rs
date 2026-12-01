@@ -2,6 +2,10 @@
 
 use super::keyboard::{NativeTerminalKey, take_native_key};
 use super::*;
+use crate::app::state::TerminalConnectionId;
+use ax_ssh::terminal::TerminalKeyPhase;
+use slint::winit_030::winit::keyboard::PhysicalKey;
+use std::collections::HashSet;
 
 const MAX_MOUSE_WHEEL_REPORTS: i32 = 256;
 
@@ -70,7 +74,26 @@ pub(super) struct TerminalInputContext<'a> {
 
 enum TerminalKeyInput<'a> {
     Standard(&'a crate::app::input::NormalizedKeyboardInput),
-    Native(&'a NativeTerminalKey),
+    Native {
+        key: &'a NativeTerminalKey,
+        session: FocusedTerminal,
+        pressed: &'a RefCell<HashSet<PhysicalKey>>,
+    },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct FocusedTerminal {
+    tab_id: Uuid,
+    connection_id: TerminalConnectionId,
+}
+
+impl FocusedTerminal {
+    fn new(tab_id: Uuid, terminal: &TerminalTabState) -> Self {
+        Self {
+            tab_id,
+            connection_id: terminal.connection_id(),
+        }
+    }
 }
 
 impl TerminalInputContext<'_> {
@@ -118,16 +141,31 @@ impl TerminalInputContext<'_> {
                     .context("active tab has no terminal model")?;
                 let option_as_meta = app.sessions.settings.terminal.option_as_meta;
                 let (data, paste, release) = match input {
-                    TerminalKeyInput::Native(native) => {
-                        let event = native.terminal_event(option_as_meta);
+                    TerminalKeyInput::Native {
+                        key,
+                        session,
+                        pressed,
+                    } => {
+                        let repeat = key.phase == TerminalKeyPhase::Repeat;
+                        if session != FocusedTerminal::new(tab_id, terminal) {
+                            return Ok((repeat, false));
+                        }
+                        let release = key.phase == TerminalKeyPhase::Release;
+                        if release && !pressed.borrow_mut().remove(&key.physical) {
+                            return Ok((false, false));
+                        }
+                        let event = key.terminal_event(option_as_meta);
                         let Some(data) = model.encode_extended_key(&event) else {
                             return Ok((false, false));
                         };
-                        (
-                            data,
-                            false,
-                            event.phase == ax_ssh::terminal::TerminalKeyPhase::Release,
-                        )
+                        if repeat
+                            && matches!(key.physical, PhysicalKey::Code(_))
+                            && !pressed.borrow().contains(&key.physical)
+                        {
+                            // Consume before the proxy can fall back to legacy text input.
+                            return Ok((true, false));
+                        }
+                        (data, false, release)
                     }
                     TerminalKeyInput::Standard(input) if input.is_paste => {
                         let data = model
@@ -172,6 +210,12 @@ impl TerminalInputContext<'_> {
                     };
                     worker_request_elapsed = Some(worker_request_started_at.elapsed());
                     request_result?;
+                }
+                if let TerminalKeyInput::Native { key, pressed, .. } = input
+                    && !release
+                    && matches!(key.physical, PhysicalKey::Code(_))
+                {
+                    pressed.borrow_mut().insert(key.physical);
                 }
                 let viewport_changed = !release && app.scroll_terminal_to_bottom(tab_id);
                 Ok((true, viewport_changed))
@@ -232,6 +276,17 @@ fn report_terminal_focus_state(terminal: &TerminalTabState, focused: bool) -> Re
     worker.request_send_kind(data, crate::app::state::terminal::TerminalInputKind::Focus)
 }
 
+fn report_focus_out(app: &AppState, previous: FocusedTerminal) {
+    let tab_id = previous.tab_id;
+    if let Some(terminal) = app
+        .terminal(tab_id)
+        .filter(|terminal| terminal.connected && FocusedTerminal::new(tab_id, terminal) == previous)
+        && let Err(error) = report_terminal_focus_state(terminal, false)
+    {
+        debug!(%error, %tab_id, "terminal focus-out report failed");
+    }
+}
+
 pub(super) fn wire_input(
     ui: &AppWindow,
     state: Arc<Mutex<AppState>>,
@@ -252,7 +307,7 @@ pub(super) fn wire_input(
 
     let focused_terminal = Rc::new(Cell::new(None));
     let focused_for_key = focused_terminal.clone();
-    let pressed_keys = Rc::new(RefCell::new(HashMap::new()));
+    let pressed_keys = Rc::new(RefCell::new(HashSet::new()));
     let pressed_for_key = pressed_keys.clone();
     let ui_for_key = ui.as_weak();
     let state_for_key = state.clone();
@@ -285,26 +340,23 @@ pub(super) fn wire_input(
                 window_router: &router_for_extended,
                 window_id,
             };
-            if focused_for_key.get() != Some(tab_id) {
+            let Some(session) = focused_for_key
+                .get()
+                .filter(|session: &FocusedTerminal| session.tab_id == tab_id)
+            else {
                 return false;
-            }
+            };
             let Some(native) = take_native_key(window_id, released) else {
                 return false;
             };
-            if released && pressed_for_key.borrow_mut().remove(&native.physical) != Some(tab_id) {
-                return false;
-            }
-            let handled = context.dispatch_key(tab_id, TerminalKeyInput::Native(&native));
-            if handled
-                && !released
-                && matches!(
-                    native.physical,
-                    slint::winit_030::winit::keyboard::PhysicalKey::Code(_)
-                )
-            {
-                pressed_for_key.borrow_mut().insert(native.physical, tab_id);
-            }
-            handled
+            context.dispatch_key(
+                tab_id,
+                TerminalKeyInput::Native {
+                    key: &native,
+                    session,
+                    pressed: &pressed_for_key,
+                },
+            )
         });
 
     let ui_for_resize = ui.as_weak();
@@ -590,39 +642,27 @@ pub(super) fn wire_input(
             }) else {
                 return;
             };
-            let previous_tab_id = focused_terminal_for_callback.get();
-            if previous_tab_id == Some(tab_id) {
+            let session = FocusedTerminal::new(tab_id, terminal);
+            if focused_terminal_for_callback.get() == Some(session) {
                 return;
             }
             pressed_keys.borrow_mut().clear();
-            if let Some(previous_tab_id) = focused_terminal_for_callback.replace(None)
-                && let Some(previous) = app
-                    .terminal(previous_tab_id)
-                    .filter(|previous| previous.connected)
-                && let Err(error) = report_terminal_focus_state(previous, false)
-            {
-                debug!(%error, %previous_tab_id, "terminal focus-out report failed");
+            if let Some(previous) = focused_terminal_for_callback.replace(None) {
+                report_focus_out(&app, previous);
             }
             match report_terminal_focus_state(terminal, true) {
-                Ok(()) => focused_terminal_for_callback.set(Some(tab_id)),
+                Ok(()) => focused_terminal_for_callback.set(Some(session)),
                 Err(error) => {
                     debug!(%error, %tab_id, "terminal focus-in report failed");
                 }
             }
         } else {
-            let previous_tab_id = focused_terminal_for_callback.get();
-            if let Some(previous_tab_id) = previous_tab_id
-                && (requested_tab_id.is_none() || requested_tab_id == Some(previous_tab_id))
+            if let Some(previous) = focused_terminal_for_callback.get()
+                && requested_tab_id.is_none_or(|tab_id| tab_id == previous.tab_id)
             {
                 focused_terminal_for_callback.set(None);
                 pressed_keys.borrow_mut().clear();
-                if let Some(previous) = app
-                    .terminal(previous_tab_id)
-                    .filter(|previous| previous.connected)
-                    && let Err(error) = report_terminal_focus_state(previous, false)
-                {
-                    debug!(%error, %previous_tab_id, "terminal focus-out report failed");
-                }
+                report_focus_out(&app, previous);
             }
         }
     });

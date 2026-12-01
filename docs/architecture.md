@@ -377,6 +377,11 @@ non-modal window reports xterm `CSI I` on focus-in and `CSI O` on focus-out.
 `TerminalPane` publishes only the terminal UUID and a boolean; the application
 bridge validates that the destination pane still belongs to the reporting
 window and is connected before changing focus or clearing pressed keys.
+The terminal view also observes its current connection identity so a reconnect
+published without an intermediate disconnected frame reports focus-in to the
+replacement worker. The bridge checks this identity under the application
+state lock. An extended repeat or release for a known physical key requires a
+press already queued for the focused connection.
 An accepted transition sends the fixed bytes through the reliable worker
 path. Switching tabs or panes, losing window activation,
 opening a blocking modal, disconnecting, and removing a detached workspace all

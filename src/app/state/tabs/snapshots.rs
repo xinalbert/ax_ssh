@@ -114,6 +114,7 @@ impl AppState {
                         .then(|| terminal.terminal_snapshot_for_ui())
                         .flatten(),
                     connected: terminal.connected,
+                    connection_id: Some(terminal.connection_id()),
                     selection_revision: terminal.selection_revision,
                     sftp,
                     security_prompt,

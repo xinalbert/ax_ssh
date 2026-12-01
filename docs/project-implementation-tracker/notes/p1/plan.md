@@ -14,7 +14,7 @@
 | P1D | completed | 程序控制 Raw Mode 的端到端验收，以及客户端控制的范围决定 | 本地 Unix PTY、SSH 远端 PTY 的逐字节探针和恢复检查 | macOS 本地及经认证的 SSH loopback 原生 Unix PTY；程序管理 termios |
 | P1E | blocked | Windows ConPTY 原生验收 | 启动、原生键与 IME、输入模式、resize、关闭重开和子进程清理 | 已添加原生 ConPTY 生命周期测试，待 Windows x64/ARM64 运行和实际输入验收 |
 | P1F | blocked | 差分渲染原生验证和 P1 汇总 | 行模型复用、软件后端脏区或全帧记录、平台门禁与用户验收 | 行/光标模型和 CoreGraphics 脏区单测通过，待各后端实际呈现和用户视觉确认 |
-| P1G | blocked | Kitty、Mode 2026、Mouse / Focus 跨层生命周期验收 | 协议字节、应用路由、并发输出、窗口/pane 切换和三平台原生输入 | 已修复旧窗口迟到 FocusIn 清除当前按键记录的问题，待重连输入状态及原生输入矩阵 |
+| P1G | blocked | Kitty、Mode 2026、Mouse / Focus 跨层生命周期验收 | 协议字节、应用路由、并发输出、窗口/pane 切换和三平台原生输入 | 独立窗口迟到 FocusIn 与重连按键/焦点已补自动化回归。三平台原生输入矩阵待验 |
 
 ## P1A–P1B Kitty / CSI-u
 
