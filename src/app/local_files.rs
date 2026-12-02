@@ -6,7 +6,119 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use anyhow::{Context, Result, bail};
+use ax_ssh::terminal::FileHyperlink;
 use directories::UserDirs;
+
+/// Resolve a file URI supplied by a local PTY. No name lookup is performed.
+pub(super) fn terminal_file_path(link: &FileHyperlink) -> Option<PathBuf> {
+    if !link.host.is_empty()
+        && !link.matches_host("localhost")
+        && !local_hostname().is_some_and(|host| link.matches_host(host))
+    {
+        return None;
+    }
+    #[cfg(windows)]
+    let path = {
+        let drive_path = link.path.strip_prefix('/')?;
+        let (drive, rest) = drive_path.split_once(":/")?;
+        if drive.len() != 1
+            || !drive.as_bytes()[0].is_ascii_alphabetic()
+            || rest.contains([':', '\\'])
+        {
+            return None;
+        }
+        PathBuf::from(drive_path)
+    };
+    #[cfg(unix)]
+    let path = PathBuf::from(&link.path);
+    path.is_absolute().then_some(path)
+}
+
+fn local_hostname() -> Option<&'static str> {
+    static HOST: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    HOST.get_or_init(read_local_hostname).as_deref()
+}
+
+#[cfg(unix)]
+fn read_local_hostname() -> Option<String> {
+    let mut bytes = [0u8; 1024];
+    // SAFETY: The writable byte buffer remains valid for the length passed to gethostname.
+    if unsafe { libc::gethostname(bytes.as_mut_ptr().cast(), bytes.len()) } != 0 {
+        return None;
+    }
+    let end = bytes.iter().position(|&byte| byte == 0)?;
+    std::str::from_utf8(&bytes[..end]).ok().map(str::to_owned)
+}
+
+#[cfg(windows)]
+fn read_local_hostname() -> Option<String> {
+    std::env::var("COMPUTERNAME").ok()
+}
+
+pub(super) fn open_terminal_file(path: &Path) -> Result<()> {
+    let path = terminal_file_for_open(path)?;
+    open::that_detached(path).context("cannot open terminal file path")
+}
+
+fn terminal_file_for_open(path: &Path) -> Result<PathBuf> {
+    let resolved = fs::canonicalize(path).context("terminal file path is unavailable")?;
+    let metadata = fs::metadata(&resolved).context("cannot inspect terminal file path")?;
+    if !metadata.is_file() && !metadata.is_dir() {
+        bail!("terminal file link requires a regular file or directory");
+    }
+    let extension = resolved
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if matches!(
+        extension.as_str(),
+        "app" | "desktop" | "command" | "workflow" | "lnk" | "url" | "scf"
+    ) {
+        bail!("terminal file link points to an application or shortcut");
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if metadata.is_file() && metadata.permissions().mode() & 0o111 != 0 {
+            bail!("terminal file link points to an executable");
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::path::{Component, Prefix};
+        if !matches!(
+            resolved.components().next(),
+            Some(Component::Prefix(prefix))
+                if matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
+        ) {
+            bail!("terminal file link requires a local drive path");
+        }
+        if matches!(
+            extension.as_str(),
+            "exe"
+                | "com"
+                | "bat"
+                | "cmd"
+                | "msi"
+                | "msp"
+                | "ps1"
+                | "hta"
+                | "vbs"
+                | "vbe"
+                | "js"
+                | "jse"
+                | "wsf"
+                | "wsh"
+                | "pif"
+                | "scr"
+                | "cpl"
+        ) {
+            bail!("terminal file link points to an executable");
+        }
+    }
+    Ok(resolved)
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct LocalDirectoryEntry {
@@ -262,6 +374,53 @@ mod tests {
     use std::io::Read;
 
     use super::*;
+
+    #[test]
+    fn osc8_local_links_require_a_local_authority_and_absolute_path() {
+        #[cfg(unix)]
+        let path = "/tmp/report name";
+        #[cfg(windows)]
+        let path = "/C:/tmp/report name";
+        for host in ["", "LOCALHOST", local_hostname().unwrap_or("")] {
+            let link = FileHyperlink {
+                host: host.into(),
+                path: path.into(),
+            };
+            assert!(terminal_file_path(&link).is_some_and(|path| path.is_absolute()));
+        }
+        for (host, path) in [("other.invalid", path), ("", "relative")] {
+            assert!(
+                terminal_file_path(&FileHyperlink {
+                    host: host.into(),
+                    path: path.into()
+                })
+                .is_none()
+            );
+        }
+    }
+
+    #[test]
+    fn osc8_local_open_accepts_documents_and_directories_but_rejects_launchers() {
+        let directory = std::env::temp_dir().join(format!("ax-ssh-osc8-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&directory).unwrap();
+        let file = directory.join("report.md");
+        let shortcut = directory.join("shortcut.lnk");
+        let package = directory.join("launcher.app");
+        fs::write(&file, b"report").unwrap();
+        fs::write(&shortcut, b"shortcut").unwrap();
+        fs::create_dir(&package).unwrap();
+        assert!(terminal_file_for_open(&file).is_ok());
+        assert!(terminal_file_for_open(&directory).is_ok());
+        assert!(terminal_file_for_open(&shortcut).is_err());
+        assert!(terminal_file_for_open(&package).is_err());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&file, fs::Permissions::from_mode(0o700)).unwrap();
+            assert!(terminal_file_for_open(&file).is_err());
+        }
+        fs::remove_dir_all(&directory).unwrap();
+    }
 
     fn fixture_entry(path: &Path, name: &str) -> LocalDirectoryEntry {
         let metadata = fs::metadata(path).expect("fixture metadata should be readable");

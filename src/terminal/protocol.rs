@@ -2,6 +2,7 @@
 
 use crate::terminal_dimensions::{TerminalGridMetrics, TerminalSize};
 use alacritty_terminal::grid::Dimensions;
+use alacritty_terminal::term::cell::Hyperlink as CellHyperlink;
 use alacritty_terminal::term::{Term, TermMode};
 use alacritty_terminal::vte::ansi::{
     Attr, CharsetIndex, ClearMode, CursorShape, CursorStyle, Handler, Hyperlink, KeyboardModes,
@@ -127,6 +128,7 @@ impl ExtendedMouseModes {
 pub(super) struct ProtocolHandler<'a> {
     pub(super) term: &'a mut Term<TerminalEventListener>,
     pub(super) shell: &'a mut super::shell::ShellIntegration,
+    pub(super) file_hyperlink_scope: u64,
     pub(super) events: &'a TerminalEventListener,
     pub(super) mouse_modes: &'a mut ExtendedMouseModes,
     pub(super) saved_private_modes: &'a mut SavedPrivateModes,
@@ -316,11 +318,18 @@ impl Handler for ProtocolHandler<'_> {
     fn set_hyperlink(&mut self, hyperlink: Option<Hyperlink>) {
         let bounded = hyperlink
             .filter(|link| link.uri.len() <= MAX_HYPERLINK_URI_BYTES)
-            .map(|link| Hyperlink {
-                id: link.id.filter(|id| id.len() <= MAX_HYPERLINK_ID_BYTES),
-                uri: link.uri,
+            .map(|link| {
+                let scope = if super::hyperlinks::is_file_uri(&link.uri) {
+                    self.file_hyperlink_scope
+                } else {
+                    0
+                };
+                let id = link
+                    .id
+                    .filter(|id| !id.is_empty() && id.len() <= MAX_HYPERLINK_ID_BYTES);
+                CellHyperlink::new_scoped(id, link.uri, scope)
             });
-        self.term.set_hyperlink(bounded);
+        self.term.grid_mut().cursor.template.set_hyperlink(bounded);
     }
 
     fn set_line_size(&mut self, size: LineSize) {

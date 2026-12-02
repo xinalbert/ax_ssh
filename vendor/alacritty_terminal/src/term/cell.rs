@@ -51,7 +51,12 @@ pub struct Hyperlink {
 
 impl Hyperlink {
     pub fn new<T: ToString>(id: Option<T>, uri: String) -> Self {
-        let inner = Arc::new(HyperlinkInner::new(id, uri));
+        Self::new_scoped(id, uri, 0)
+    }
+
+    /// Attach an application-owned lifetime to a link without altering its OSC ID.
+    pub fn new_scoped<T: ToString>(id: Option<T>, uri: String, scope: u64) -> Self {
+        let inner = Arc::new(HyperlinkInner::new(id, uri, scope));
         Self { inner }
     }
 
@@ -61,6 +66,10 @@ impl Hyperlink {
 
     pub fn uri(&self) -> &str {
         &self.inner.uri
+    }
+
+    pub fn scope(&self) -> u64 {
+        self.inner.scope
     }
 }
 
@@ -84,10 +93,13 @@ struct HyperlinkInner {
 
     /// Resource identifier of the hyperlink.
     uri: String,
+
+    #[cfg_attr(feature = "serde", serde(skip))]
+    scope: u64,
 }
 
 impl HyperlinkInner {
-    pub fn new<T: ToString>(id: Option<T>, uri: String) -> Self {
+    fn new<T: ToString>(id: Option<T>, uri: String, scope: u64) -> Self {
         let id = match id {
             Some(id) => id.to_string(),
             None => {
@@ -97,7 +109,7 @@ impl HyperlinkInner {
             },
         };
 
-        Self { id, uri }
+        Self { id, uri, scope }
     }
 }
 

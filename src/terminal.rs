@@ -5,6 +5,8 @@ pub use self::input::{
 };
 
 mod bidi;
+mod hyperlinks;
+pub use hyperlinks::{FileHyperlink, TerminalHyperlink};
 mod input;
 mod model;
 mod protocol;
@@ -451,6 +453,7 @@ pub struct TerminalModel {
     term: Term<TerminalEventListener>,
     processor: Processor,
     shell: shell::ShellIntegration,
+    file_hyperlink_scope: u64,
     protocol_events: Receiver<TerminalProtocolEvent>,
     protocol_listener: TerminalEventListener,
     query_palette: TerminalQueryPalette,

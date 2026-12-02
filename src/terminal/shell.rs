@@ -36,12 +36,7 @@ impl ShellDirectory {
         else {
             return None;
         };
-        let normalize = |s: &str| {
-            s.trim_matches(['[', ']'])
-                .trim_end_matches('.')
-                .to_ascii_lowercase()
-        };
-        (!reported.is_empty() && normalize(reported) == normalize(host)).then_some(path)
+        (!reported.is_empty() && same_host(reported, host)).then_some(path)
     }
 }
 
@@ -231,7 +226,7 @@ fn directory_uri(parts: &[&[u8]]) -> Option<ShellDirectory> {
 }
 
 /// Decode the two wire formats strictly, keeping literal plus signs in file URIs.
-fn decode(mut bytes: &[u8], vscode: bool) -> Option<String> {
+pub(super) fn decode(mut bytes: &[u8], vscode: bool) -> Option<String> {
     if bytes.len() > MAX_DIRECTORY {
         return None;
     }
@@ -263,6 +258,13 @@ fn decode(mut bytes: &[u8], vscode: bool) -> Option<String> {
     (!path.chars().any(char::is_control)).then_some(path)
 }
 
+pub(super) fn same_host(left: &str, right: &str) -> bool {
+    fn normalize(host: &str) -> &str {
+        host.trim_matches(['[', ']']).trim_end_matches('.')
+    }
+    normalize(left).eq_ignore_ascii_case(normalize(right))
+}
+
 pub struct ShellCommandView {
     pub range: TerminalSelectionRange,
     pub output: String,
@@ -271,6 +273,7 @@ pub struct ShellCommandView {
 impl TerminalModel {
     pub fn clear_shell_integration(&mut self) {
         self.shell.clear();
+        self.file_hyperlink_scope += 1;
         self.processor.discard_incomplete_input();
     }
 

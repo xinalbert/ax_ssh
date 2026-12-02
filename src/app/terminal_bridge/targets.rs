@@ -1,6 +1,9 @@
 //! Terminal targets application boundary.
 
 use super::*;
+use crate::app::local_files;
+use ax_ssh::terminal::{FileHyperlink, ShellDirectory, TerminalHyperlink};
+use std::path::PathBuf;
 
 pub(super) fn terminal_target_modifier_held(control: bool, _meta: bool) -> bool {
     // Slint normalizes the platform primary shortcut modifier into `control`:
@@ -47,18 +50,61 @@ pub(super) fn terminal_url_selection_range(
     })
 }
 
-pub(super) fn terminal_target_for_pane(
+enum PaneTarget {
+    Local(LocalTarget),
+    Remote(RemoteLocation),
+}
+
+enum LocalTarget {
+    Web(String),
+    File(PathBuf),
+}
+
+fn explicit_pane_target(
+    app: &AppState,
+    tab: Uuid,
+    terminal: &TerminalTabState,
+    model: &TerminalModel,
+    row: usize,
+    column: usize,
+    link: TerminalHyperlink,
+) -> Option<PaneTarget> {
+    match link {
+        TerminalHyperlink::Web(url) => Some(PaneTarget::Local(LocalTarget::Web(url))),
+        TerminalHyperlink::File(file)
+            if matches!(terminal.backend, state::TerminalBackend::Local) =>
+        {
+            Some(PaneTarget::Local(LocalTarget::File(
+                local_files::terminal_file_path(&file)?,
+            )))
+        }
+        TerminalHyperlink::File(file) => {
+            remote_file_peer(app, tab, model, row, column, &file)?;
+            Some(PaneTarget::Remote(RemoteLocation::FileLink {
+                connection: terminal.connection_id(),
+                file,
+                row,
+                column,
+            }))
+        }
+        TerminalHyperlink::Inactive => None,
+    }
+}
+
+fn terminal_target_for_pane(
     state: &Arc<Mutex<AppState>>,
     window_router: &WindowRouter,
     window_id: Uuid,
     tab_id: Uuid,
     row: i32,
     column: i32,
-) -> Option<(TerminalTarget, state::TerminalConnectionId)> {
+) -> Option<PaneTarget> {
     let row = usize::try_from(row).ok()?;
     let column = usize::try_from(column).ok()?;
     let app = state.lock().ok()?;
-    if !window_router.owns_terminal_pane(window_id, tab_id, &app) {
+    if !window_router.owns_terminal_pane(window_id, tab_id, &app)
+        || window_router.workspace_actions_locked(window_id, &app)
+    {
         return None;
     }
     let terminal = app.terminal(tab_id)?;
@@ -66,12 +112,19 @@ pub(super) fn terminal_target_for_pane(
         return None;
     }
     let terminal_model = terminal.terminal_for_visible_cells()?;
-    if let Some((uri, _, _)) = terminal_model.hyperlink_at_cell(row, column) {
-        return Some((TerminalTarget::Url(uri), terminal.connection_id()));
+    if let Some(link) = terminal_model.explicit_hyperlink_at_cell(row, column) {
+        return explicit_pane_target(&app, tab_id, terminal, terminal_model, row, column, link);
     }
     let context = terminal_model.visible_logical_line_target_context_at_cell(row, column)?;
-    terminal_target_match_at_context(&context)
-        .map(|target_match| (target_match.target, terminal.connection_id()))
+    Some(match terminal_target_match_at_context(&context)?.target {
+        TerminalTarget::Url(url) => PaneTarget::Local(LocalTarget::Web(url)),
+        TerminalTarget::RemotePath(path) => PaneTarget::Remote(RemoteLocation::Printed {
+            connection: terminal.connection_id(),
+            path,
+            row,
+            column,
+        }),
+    })
 }
 
 pub(super) fn terminal_target_highlight_for_pane(
@@ -85,32 +138,40 @@ pub(super) fn terminal_target_highlight_for_pane(
     let row = usize::try_from(row).ok()?;
     let column = usize::try_from(column).ok()?;
     let app = state.lock().ok()?;
-    if !window_router.owns_terminal_pane(window_id, tab_id, &app) {
+    if !window_router.owns_terminal_pane(window_id, tab_id, &app)
+        || window_router.workspace_actions_locked(window_id, &app)
+    {
         return None;
     }
     let terminal = app.terminal(tab_id)?;
     if !terminal.connected {
         return None;
     }
-    let terminal = terminal.terminal_for_visible_cells()?;
-    if let Some((_, start, end)) = terminal.hyperlink_at_cell(row, column) {
+    let model = terminal.terminal_for_visible_cells()?;
+    if let Some(link) = model.explicit_hyperlink_at_cell(row, column) {
+        explicit_pane_target(&app, tab_id, terminal, model, row, column, link)?;
+        let segments = model
+            .hyperlink_spans_at_cell(row, column)
+            .into_iter()
+            .map(|(row, span)| TerminalTargetHighlightSegment {
+                row: row as i32,
+                start_column: span.start as i32,
+                end_column: span.end as i32,
+            })
+            .collect::<Vec<_>>();
         return Some(TerminalTargetHighlight {
-            active: true,
-            segments: ModelRc::new(VecModel::from(vec![TerminalTargetHighlightSegment {
-                row: i32::try_from(row).ok()?,
-                start_column: i32::try_from(start).ok()?,
-                end_column: i32::try_from(end).ok()?,
-            }])),
+            active: !segments.is_empty(),
+            segments: ModelRc::new(VecModel::from(segments)),
         });
     }
     let context: TerminalTargetContext =
-        terminal.visible_logical_line_target_context_at_cell(row, column)?;
+        model.visible_logical_line_target_context_at_cell(row, column)?;
     let target_match = terminal_target_match_at_context(&context)?;
     let segments = target_match
         .segments
         .into_iter()
         .filter_map(|segment| {
-            let (start_column, end_column) = terminal.visible_row_cell_span_for_characters(
+            let (start_column, end_column) = model.visible_row_cell_span_for_characters(
                 segment.row,
                 segment.start,
                 segment.end,
@@ -138,10 +199,16 @@ pub(super) enum RemoteLocation {
         row: usize,
         column: usize,
     },
+    FileLink {
+        connection: state::TerminalConnectionId,
+        file: FileHyperlink,
+        row: usize,
+        column: usize,
+    },
     CurrentDirectory,
 }
 
-fn shell_peer_host(app: &AppState, terminal_id: Uuid) -> Option<&str> {
+fn shell_peer(app: &AppState, terminal_id: Uuid) -> Option<&state::SshPeer> {
     let terminal = app.terminal(terminal_id)?;
     let (profile, _) = terminal.ssh_route()?;
     let peer = terminal.ssh_peer.as_ref()?;
@@ -164,7 +231,28 @@ fn shell_peer_host(app: &AppState, terminal_id: Uuid) -> Option<&str> {
     {
         return None;
     }
-    Some(&peer.host)
+    Some(peer)
+}
+
+fn remote_file_peer<'a>(
+    app: &'a AppState,
+    tab: Uuid,
+    model: &TerminalModel,
+    row: usize,
+    column: usize,
+    file: &FileHyperlink,
+) -> Option<&'a state::SshPeer> {
+    let peer = shell_peer(app, tab)?;
+    let matches = if file.host.is_empty() {
+        // A hostless link belongs to this transport unless its cell identifies
+        // a different host through a directory report.
+        let directory = model.directory_at_cell(row, column);
+        !matches!(directory, ShellDirectory::Reported { host, .. } if !host.is_empty())
+            || directory.path_for_host(&peer.host).is_some()
+    } else {
+        file.matches_host(&peer.host)
+    };
+    matches.then_some(peer)
 }
 
 enum SftpLocation {
@@ -198,19 +286,30 @@ fn resolve_remote_location(
     tab: Uuid,
     location: RemoteLocation,
 ) -> Option<SftpLocation> {
-    use ax_ssh::terminal::ShellDirectory;
     let terminal = app.terminal(tab)?;
     let model = terminal.terminal_for_visible_cells()?;
     match location {
         RemoteLocation::CurrentDirectory => {
-            let path = model
-                .reported_directory()
-                .path_for_host(shell_peer_host(app, tab)?)?;
-            Some(SftpLocation::shell(
-                terminal.ssh_peer.as_ref()?,
-                path,
-                false,
-            ))
+            let peer = shell_peer(app, tab)?;
+            let path = model.reported_directory().path_for_host(&peer.host)?;
+            Some(SftpLocation::shell(peer, path, false))
+        }
+        RemoteLocation::FileLink {
+            connection,
+            file,
+            row,
+            column,
+        } => {
+            if terminal.connection_id() != connection
+                || !matches!(
+                    model.explicit_hyperlink_at_cell(row, column),
+                    Some(TerminalHyperlink::File(current)) if current == file
+                )
+            {
+                return None;
+            }
+            let peer = remote_file_peer(app, tab, model, row, column, &file)?;
+            Some(SftpLocation::shell(peer, &file.path, true))
         }
         RemoteLocation::Printed {
             connection,
@@ -240,7 +339,8 @@ fn resolve_remote_location(
             if matches!(directory, ShellDirectory::Unreported) {
                 return Some(SftpLocation::Path(path));
             }
-            let cwd = directory.path_for_host(shell_peer_host(app, tab)?)?;
+            let peer = shell_peer(app, tab)?;
+            let cwd = directory.path_for_host(&peer.host)?;
             let full_path = if path.starts_with('/') {
                 path
             } else {
@@ -250,11 +350,7 @@ fn resolve_remote_location(
                     path.strip_prefix("./").unwrap_or(&path)
                 )
             };
-            Some(SftpLocation::shell(
-                terminal.ssh_peer.as_ref()?,
-                &full_path,
-                true,
-            ))
+            Some(SftpLocation::shell(peer, &full_path, true))
         }
     }
 }
@@ -386,20 +482,30 @@ pub(super) fn open_terminal_remote_path(
     }
 }
 
-pub(super) fn open_terminal_url(runtime: &Handle, ui: slint::Weak<AppWindow>, url: String) {
+fn open_terminal_local_target(runtime: &Handle, ui: slint::Weak<AppWindow>, target: LocalTarget) {
     runtime.spawn(async move {
+        let (outcome, failure) = match target {
+            LocalTarget::Web(_) => ("url", "Cannot open URL"),
+            LocalTarget::File(_) => ("local-file", "Cannot open local file"),
+        };
         let opened = tokio::time::timeout(
             Duration::from_secs(5),
-            tokio::task::spawn_blocking(move || open::that_detached(url)),
+            tokio::task::spawn_blocking(move || match target {
+                LocalTarget::Web(url) => open::that_detached(url).context("cannot open URL"),
+                LocalTarget::File(path) => local_files::open_terminal_file(&path),
+            }),
         )
         .await;
         if !matches!(opened, Ok(Ok(Ok(())))) {
             tracing::warn!(
                 target: "ax_ssh::diagnostics",
-                operation = "open-terminal-url",
-                "failed to open terminal URL"
+                operation = "terminal.open-target",
+                kind = outcome,
+                "failed to open terminal target"
             );
-            set_status(&ui, "Cannot open URL");
+            set_status(&ui, failure);
+        } else {
+            log_ui_action_outcome("terminal.open-target", outcome);
         }
     });
 }
@@ -438,9 +544,7 @@ pub(super) fn wire_targets(
                 },
                 ..Default::default()
             };
-            if let ax_ssh::terminal::ShellDirectory::Reported { host, path } =
-                model.reported_directory()
-            {
+            if let ShellDirectory::Reported { host, path } = model.reported_directory() {
                 info.directory = if host.is_empty() {
                     path.clone()
                 } else {
@@ -448,8 +552,11 @@ pub(super) fn wire_targets(
                 }
                 .into();
                 info.openable = terminal.connected
-                    && shell_peer_host(&app, tab).is_some_and(|host| {
-                        model.reported_directory().path_for_host(host).is_some()
+                    && shell_peer(&app, tab).is_some_and(|peer| {
+                        model
+                            .reported_directory()
+                            .path_for_host(&peer.host)
+                            .is_some()
                     });
             }
             Some(info)
@@ -617,7 +724,7 @@ pub(super) fn wire_targets(
         let Some(tab_id) = parse_uuid(tab_id.as_str(), "terminal", &ui_for_target_open) else {
             return false;
         };
-        let Some((target, connection)) = terminal_target_for_pane(
+        let Some(target) = terminal_target_for_pane(
             &state_for_target_open,
             &router_for_target_open,
             window_id,
@@ -630,22 +737,20 @@ pub(super) fn wire_targets(
 
         log_ui_action("terminal.open-target");
         match target {
-            TerminalTarget::Url(url) => {
-                open_terminal_url(&runtime_for_target_open, ui_for_target_open.clone(), url);
-                log_ui_action_outcome("terminal.open-target", "url");
+            PaneTarget::Local(target) => {
+                open_terminal_local_target(
+                    &runtime_for_target_open,
+                    ui_for_target_open.clone(),
+                    target,
+                );
             }
-            TerminalTarget::RemotePath(path) => {
+            PaneTarget::Remote(location) => {
                 open_terminal_remote_path(
                     &state_for_target_open,
                     &router_for_target_open,
                     window_id,
                     tab_id,
-                    RemoteLocation::Printed {
-                        connection,
-                        path,
-                        row: row as usize,
-                        column: column as usize,
-                    },
+                    location,
                     &ui_for_target_open,
                     &runtime_for_target_open,
                     &font_registry_for_target_open,

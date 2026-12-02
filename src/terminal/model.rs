@@ -29,6 +29,7 @@ impl TerminalModel {
             term: Term::new(config, &dimensions, protocol_listener.clone()),
             processor: Processor::new(),
             shell: Default::default(),
+            file_hyperlink_scope: 1,
             protocol_events,
             protocol_listener,
             query_palette: TerminalQueryPalette::default(),
@@ -82,6 +83,7 @@ impl TerminalModel {
         let mut handler = ProtocolHandler {
             term: &mut self.term,
             shell: &mut self.shell,
+            file_hyperlink_scope: self.file_hyperlink_scope,
             events: &self.protocol_listener,
             mouse_modes: &mut self.extended_mouse_modes,
             saved_private_modes: &mut self.saved_private_modes,

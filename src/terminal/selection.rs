@@ -1,7 +1,6 @@
 //! Cell-based text extraction and selection boundaries.
 
 use super::*;
-use alacritty_terminal::term::cell::Cell;
 
 use super::render::{
     append_cell_text, append_occupied_cells, cell_character_count, is_wide_continuation,
@@ -16,39 +15,6 @@ const MAX_TARGET_CONTEXT_ROWS: usize = 32;
 const MAX_TARGET_CONTEXT_CHARS: usize = 2_048;
 
 impl TerminalModel {
-    /// Returns a bounded, safe OSC 8 hyperlink and its contiguous cell span.
-    /// Only web URLs are exposed to the application opener; other URI schemes
-    /// remain inert terminal metadata.
-    pub fn hyperlink_at_cell(&self, row: usize, column: usize) -> Option<(String, usize, usize)> {
-        let grid = self.term.grid();
-        if row >= grid.screen_lines() || column >= grid.columns() {
-            return None;
-        }
-        let line = Line(row as i32 - grid.display_offset() as i32);
-        let columns = grid[line].line_size.columns(grid.columns());
-        if column >= columns {
-            return None;
-        }
-        let cell = &grid[line][Column(column)];
-        if is_wide_continuation(cell) {
-            return None;
-        }
-        let hyperlink = cell.hyperlink()?;
-        if !super::is_safe_hyperlink_uri(hyperlink.uri()) {
-            return None;
-        }
-        let same_link = |cell: &Cell| cell.hyperlink().as_ref() == Some(&hyperlink);
-        let mut start = column;
-        while start > 0 && same_link(&grid[line][Column(start - 1)]) {
-            start -= 1;
-        }
-        let mut end = column.saturating_add(1);
-        while end < columns && same_link(&grid[line][Column(end)]) {
-            end += 1;
-        }
-        Some((hyperlink.uri().to_owned(), start, end))
-    }
-
     /// Returns text for an inclusive, viewport-relative cell selection.
     pub fn selection_text(
         &self,

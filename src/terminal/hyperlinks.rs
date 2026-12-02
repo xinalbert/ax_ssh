@@ -1,0 +1,279 @@
+//! OSC 8 targets and their visible cell ranges.
+
+use std::ops::Range;
+
+use alacritty_terminal::{
+    grid::Dimensions,
+    index::{Column, Line},
+    term::cell::{Flags, Hyperlink},
+};
+
+use super::{MAX_HYPERLINK_URI_BYTES, TerminalModel, is_safe_hyperlink_uri, shell};
+
+const MAX_HIGHLIGHT_SPANS: usize = 128;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TerminalHyperlink {
+    Web(String),
+    File(FileHyperlink),
+    Inactive,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileHyperlink {
+    /// Empty when the URI identifies a path on the producing machine.
+    pub host: String,
+    pub path: String,
+}
+
+impl FileHyperlink {
+    pub fn matches_host(&self, host: &str) -> bool {
+        !self.host.is_empty() && shell::same_host(&self.host, host)
+    }
+}
+
+fn file_uri_body(uri: &str) -> Option<&str> {
+    let (scheme, body) = uri.split_once("://")?;
+    scheme.eq_ignore_ascii_case("file").then_some(body)
+}
+
+pub(super) fn is_file_uri(uri: &str) -> bool {
+    file_uri_body(uri).is_some()
+}
+
+fn parse_file_uri(uri: &str) -> Option<FileHyperlink> {
+    let body = file_uri_body(uri)?;
+    if uri.len() > MAX_HYPERLINK_URI_BYTES
+        || body.contains(['?', '#', '\\'])
+        || body.chars().any(|c| c.is_control() || c.is_whitespace())
+    {
+        return None;
+    }
+    let (host, path) = body.split_at(body.find('/')?);
+    if !host.is_empty() && (host.contains(['%', '@']) || url::Host::parse(host).is_err()) {
+        return None;
+    }
+    let path = shell::decode(path.as_bytes(), false)?;
+    (!path.starts_with("//")).then(|| FileHyperlink {
+        host: host.to_owned(),
+        path,
+    })
+}
+
+impl TerminalModel {
+    fn cell_hyperlink(&self, row: usize, column: usize) -> Option<(Hyperlink, usize)> {
+        let grid = self.term.grid();
+        if row >= grid.screen_lines() || column >= grid.columns() {
+            return None;
+        }
+        let line = &grid[Line(row as i32 - grid.display_offset() as i32)];
+        if column >= line.line_size.columns(grid.columns()) {
+            return None;
+        }
+        let flags = line[Column(column)].flags;
+        if flags.contains(Flags::LEADING_WIDE_CHAR_SPACER) {
+            return None;
+        }
+        let column = if flags.contains(Flags::WIDE_CHAR_SPACER) {
+            column.checked_sub(1)?
+        } else {
+            column
+        };
+        Some((line[Column(column)].hyperlink()?, column))
+    }
+
+    fn hyperlink_span(&self, row: usize, column: usize, link: &Hyperlink) -> Range<usize> {
+        let grid = self.term.grid();
+        let line = &grid[Line(row as i32 - grid.display_offset() as i32)];
+        let columns = line.line_size.columns(grid.columns());
+        let same = |column| {
+            let cell = &line[Column(column)];
+            !cell.flags.contains(Flags::LEADING_WIDE_CHAR_SPACER)
+                && cell.hyperlink().as_ref() == Some(link)
+        };
+        let start = (0..column)
+            .rev()
+            .find(|&index| !same(index))
+            .map_or(0, |index| index + 1);
+        let end = (column + 1..columns)
+            .find(|&index| !same(index))
+            .unwrap_or(columns);
+        start..end
+    }
+
+    /// Return a web link and its contiguous span on the clicked row.
+    pub fn hyperlink_at_cell(&self, row: usize, column: usize) -> Option<(String, usize, usize)> {
+        let (link, column) = self.cell_hyperlink(row, column)?;
+        if !is_safe_hyperlink_uri(link.uri()) {
+            return None;
+        }
+        let span = self.hyperlink_span(row, column, &link);
+        Some((link.uri().to_owned(), span.start, span.end))
+    }
+
+    /// Resolve explicit OSC 8 metadata before considering the visible label as plain text.
+    pub fn explicit_hyperlink_at_cell(
+        &self,
+        row: usize,
+        column: usize,
+    ) -> Option<TerminalHyperlink> {
+        let (link, _) = self.cell_hyperlink(row, column)?;
+        Some(if is_safe_hyperlink_uri(link.uri()) {
+            TerminalHyperlink::Web(link.uri().to_owned())
+        } else if link.scope() == self.file_hyperlink_scope
+            && let Some(file) = parse_file_uri(link.uri())
+        {
+            TerminalHyperlink::File(file)
+        } else {
+            TerminalHyperlink::Inactive
+        })
+    }
+
+    /// Highlight visible occurrences with the same OSC 8 identity, including disjoint runs.
+    pub fn hyperlink_spans_at_cell(&self, row: usize, column: usize) -> Vec<(usize, Range<usize>)> {
+        let Some((link, column)) = self.cell_hyperlink(row, column) else {
+            return Vec::new();
+        };
+        let clicked = self.hyperlink_span(row, column, &link);
+        let mut spans = vec![(row, clicked.clone())];
+        let grid = self.term.grid();
+        for visible_row in 0..grid.screen_lines() {
+            let line = &grid[Line(visible_row as i32 - grid.display_offset() as i32)];
+            let columns = line.line_size.columns(grid.columns());
+            let mut column = 0;
+            while column < columns {
+                let cell = &line[Column(column)];
+                if cell.flags.contains(Flags::LEADING_WIDE_CHAR_SPACER)
+                    || cell.hyperlink().as_ref() != Some(&link)
+                {
+                    column += 1;
+                    continue;
+                }
+                let span = self.hyperlink_span(visible_row, column, &link);
+                column = span.end;
+                if visible_row != row || span != clicked {
+                    spans.push((visible_row, span));
+                    if spans.len() == MAX_HIGHLIGHT_SPANS {
+                        return spans;
+                    }
+                }
+            }
+        }
+        spans
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn osc8_file_labels_preserve_uri_and_group_by_id_across_rows() {
+        let stream = concat!(
+            "\x1b]8;foo=ignored:id=file;file://SERVER/srv/a%20b/%E6%96%87%23.txt\x1b\\↗\x1b]8;;\x07\r\n",
+            "\x1b]8;id=file;file://SERVER/srv/a%20b/%E6%96%87%23.txt\x07文\x1b]8;;\x1b\\\r\n",
+            "\x1b]8;id=other;file://SERVER/srv/a%20b/%E6%96%87%23.txt\x07z\x1b]8;;\x07\r\n",
+            "\x1b]8;id=file;file://SERVER/srv/other\x07z\x1b]8;;\x07",
+        );
+        let file = FileHyperlink {
+            host: "SERVER".into(),
+            path: "/srv/a b/文#.txt".into(),
+        };
+        for split in 0..=stream.len() {
+            let mut terminal = TerminalModel::new(12, 4, 10);
+            terminal.process(&stream.as_bytes()[..split]);
+            terminal.process(&stream.as_bytes()[split..]);
+            assert_eq!(
+                terminal.explicit_hyperlink_at_cell(0, 0),
+                Some(TerminalHyperlink::File(file.clone()))
+            );
+            assert!(file.matches_host("server."));
+            assert_eq!(
+                terminal.explicit_hyperlink_at_cell(1, 1),
+                Some(TerminalHyperlink::File(file.clone()))
+            );
+            assert_eq!(
+                terminal.hyperlink_spans_at_cell(0, 0),
+                [(0, 0..1), (1, 0..2)]
+            );
+            assert_eq!(terminal.hyperlink_spans_at_cell(2, 0), [(2, 0..1)]);
+            assert_eq!(terminal.hyperlink_spans_at_cell(3, 0), [(3, 0..1)]);
+        }
+    }
+
+    #[test]
+    fn osc8_file_label_stays_clickable_after_soft_wrap_and_resize() {
+        let mut terminal = TerminalModel::new(16, 4, 10);
+        terminal.process(b"\x1b]8;;file:///srv/report.md\x07a long file label\x1b]8;;\x07");
+        terminal.resize(10, 4);
+        assert!(matches!(
+            terminal.explicit_hyperlink_at_cell(1, 6),
+            Some(TerminalHyperlink::File(file)) if file.path == "/srv/report.md"
+        ));
+        assert_eq!(
+            terminal.hyperlink_spans_at_cell(0, 0),
+            [(0, 0..10), (1, 0..7)]
+        );
+    }
+
+    #[test]
+    fn osc8_file_uri_rejects_malformed_authority_path_and_escape() {
+        for uri in [
+            "file:/path",
+            "file:///raw space",
+            "file://user@host/path",
+            "file://host:22/path",
+            "file://host",
+            "file:////unc/path",
+            "file:///%2fshare/path",
+            "file:///path?query",
+            "file:///path#fragment",
+            "file:///path%00",
+            "file:///path%0A",
+            "file:///path%ff",
+            "file:///before\nafter",
+            "file:///before\x00after",
+            "file:///path%2",
+            "file:///path%zz",
+            "vscode://file/tmp/main.rs:10",
+        ] {
+            let mut terminal = TerminalModel::new(12, 3, 10);
+            terminal.process(format!("\x1b]8;;{uri}\x07x\x1b]8;;\x07y").as_bytes());
+            assert_eq!(
+                terminal.explicit_hyperlink_at_cell(0, 0),
+                Some(TerminalHyperlink::Inactive),
+                "{uri}"
+            );
+            assert_eq!(terminal.explicit_hyperlink_at_cell(0, 1), None);
+        }
+        let mut terminal = TerminalModel::new(12, 3, 10);
+        let oversized = "a".repeat(MAX_HYPERLINK_URI_BYTES);
+        terminal.process(format!("\x1b]8;;file:///{oversized}\x07x").as_bytes());
+        assert_eq!(terminal.explicit_hyperlink_at_cell(0, 0), None);
+    }
+
+    #[test]
+    fn osc8_file_link_scope_expires_on_reconnect_and_restore() {
+        let stream = "\x1b]8;id=path;file:///tmp/report\x07old";
+        let mut terminal = TerminalModel::new(12, 3, 10);
+        terminal.process(stream.as_bytes());
+        assert!(matches!(
+            terminal.explicit_hyperlink_at_cell(0, 0),
+            Some(TerminalHyperlink::File(_))
+        ));
+        terminal.clear_shell_integration();
+        terminal.process(b"x\x1b]8;id=path;file:///tmp/report\x07new");
+        for column in [0, 3] {
+            assert_eq!(
+                terminal.explicit_hyperlink_at_cell(0, column),
+                Some(TerminalHyperlink::Inactive)
+            );
+        }
+        assert_eq!(terminal.hyperlink_spans_at_cell(0, 4), [(0, 4..7)]);
+        let restored = TerminalModel::from_text(stream, 12, 3, 10);
+        assert_eq!(
+            restored.explicit_hyperlink_at_cell(0, 0),
+            Some(TerminalHyperlink::Inactive)
+        );
+    }
+}

@@ -1467,3 +1467,75 @@ fn shell_menu_and_sftp_click_use_the_original_output_directory() {
         },
     );
 }
+
+#[test]
+fn osc8_file_link_opens_the_ssh_companion_without_using_the_label_as_a_path() {
+    isolated(
+        "osc8_file_link_opens_the_ssh_companion_without_using_the_label_as_a_path",
+        || {
+            let harness = Harness::new();
+            let (ssh, sftp) = {
+                let mut app = harness.state.lock().unwrap();
+                let ssh = app.open_terminal_tab(&harness.profile);
+                let peer = state::SshPeer::from_config(harness.profile.ssh().unwrap());
+                let terminal = app.terminal_mut(ssh).unwrap();
+                terminal.connected = true;
+                terminal.ssh_peer = Some(peer.clone());
+                terminal.terminal.as_mut().unwrap().process(
+                    concat!(
+                        "\x1b]8;id=report;file:///srv/my%20report.md\x1b\\↗\x1b]8;;\x07\r\n",
+                        "\x1b]8;id=report;file:///srv/my%20report.md\x07打开\x1b]8;;\x07\r\n",
+                        "\x1b]8;;file://other.invalid/srv/my%20report.md\x07/srv/wrong\x1b]8;;\x07\r\n",
+                        "\x1b]7;file://nested.invalid/srv\x07",
+                        "\x1b]8;;file:///srv/my%20report.md\x07↗\x1b]8;;\x07",
+                    )
+                    .as_bytes(),
+                );
+                let sftp = app.open_sftp_tab_with_companion(&harness.profile, Some(ssh));
+                let browser = app.terminal_mut(sftp).unwrap();
+                browser.connected = true;
+                browser.ssh_peer = Some(peer);
+                browser.sftp.open = true;
+                browser.sftp.path = "/srv".into();
+                browser.sftp.entries = vec![SftpEntry {
+                    name: "my report.md".into(),
+                    path: "/srv/my report.md".into(),
+                    is_dir: false,
+                    is_symlink: false,
+                    size: 5,
+                    modified: None,
+                }];
+                assert!(harness.router.activate_tab(MAIN_WINDOW_ID, ssh, &mut app));
+                (ssh.to_string(), sftp)
+            };
+            let click = |row, control| {
+                harness.ui.invoke_activate_terminal_target(
+                    ssh.clone().into(),
+                    row,
+                    0,
+                    control,
+                    false,
+                )
+            };
+            assert!(!click(0, false));
+            assert!(!click(2, true));
+            assert!(!click(3, true));
+            let highlight =
+                harness
+                    .ui
+                    .invoke_terminal_target_at_cell(ssh.clone().into(), 0, 0, true, false);
+            assert!(highlight.active);
+            assert_eq!(highlight.segments.row_count(), 2);
+            assert!(click(0, true));
+            let app = harness.state.lock().unwrap();
+            assert_eq!(app.active_tab_id(), Some(sftp));
+            assert!(
+                app.terminal(sftp)
+                    .unwrap()
+                    .sftp
+                    .selected
+                    .contains("/srv/my report.md")
+            );
+        },
+    );
+}

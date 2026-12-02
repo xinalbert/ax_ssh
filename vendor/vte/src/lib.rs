@@ -444,7 +444,15 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
     #[inline(always)]
     fn advance_osc_string<P: Perform>(&mut self, performer: &mut P, byte: u8) {
         match byte {
-            0x00..=0x06 | 0x08..=0x17 | 0x19 | 0x1C..=0x1F => (),
+            0x00..=0x06 | 0x08..=0x17 | 0x19 | 0x1C..=0x1F => {
+                // Keep invalid OSC 8 URI bytes visible to target validation.
+                if self.osc_num_params >= 2
+                    && self.osc_params[0] == (0, 1)
+                    && self.osc_raw.first() == Some(&b'8')
+                {
+                    self.action_osc_put(byte);
+                }
+            },
             0x07 => {
                 self.osc_end(performer, byte);
                 self.state = State::Ground
