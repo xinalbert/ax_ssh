@@ -482,45 +482,69 @@ async fn dropping_handle_terminates_the_owned_shell() {
 #[cfg(windows)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn conpty_starts_resizes_accepts_input_and_reopens() {
+    use crate::terminal::TerminalModel;
+
+    #[derive(Debug, PartialEq, Eq)]
+    enum Awaiting {
+        Started,
+        ShellReady,
+        Resize,
+        CommandOutput,
+        Exit,
+    }
+
     for normal_exit in [true, false] {
         let (worker, mut events) = LocalShellHandle::spawn("cmd.exe".into(), 80, 24);
+        let mut terminal = TerminalModel::new(80, 24, 10);
+        let mut awaiting = Awaiting::Started;
+        let mut output_bytes = 0;
+        let mut replies_sent = 0;
         let result = timeout(Duration::from_secs(15), async {
-            let mut output = Vec::new();
-            let mut received_command_output = false;
             while let Some(event) = events.recv().await {
                 match event {
-                    LocalShellEvent::Started { .. } => worker.request_resize(104, 32)?,
+                    LocalShellEvent::Started { .. } => {
+                        // cmd removes the caret when executing echo. The input echo
+                        // alone cannot satisfy the output check.
+                        worker.request_send(b"echo AXSSH_CONPTY_^READY\r".to_vec())?;
+                        awaiting = Awaiting::ShellReady;
+                    }
                     LocalShellEvent::Resized {
                         columns: 104,
                         rows: 32,
-                    } => {
-                        worker.request_send(
-                            b"echo AXSSH_CONPTY_%PROCESSOR_ARCHITECTURE%\r".to_vec(),
-                        )?;
+                    } if awaiting == Awaiting::Resize => {
+                        terminal.resize(104, 32);
+                        worker.request_send(b"echo AXSSH_CONPTY_^RESIZED\r".to_vec())?;
+                        awaiting = Awaiting::CommandOutput;
                     }
-                    LocalShellEvent::Output(data) => {
-                        anyhow::ensure!(output.len() + data.data.len() < 16 * 1024);
-                        output.extend(data.data);
-                        if !received_command_output
-                            && [
-                                b"AXSSH_CONPTY_AMD64".as_slice(),
-                                b"AXSSH_CONPTY_ARM64".as_slice(),
-                            ]
-                            .iter()
-                            .any(|marker| {
-                                output.windows(marker.len()).any(|window| window == *marker)
-                            })
-                        {
-                            received_command_output = true;
-                            if !normal_exit {
-                                return Ok(());
+                    LocalShellEvent::Output(output) => {
+                        output_bytes += output.data.len();
+                        anyhow::ensure!(output_bytes < 16 * 1024, "too much ConPTY probe output");
+                        for reply in terminal.process_with_responses(&output.data) {
+                            worker.request_send(reply)?;
+                            replies_sent += 1;
+                        }
+                        match awaiting {
+                            Awaiting::ShellReady
+                                if terminal.contents().contains("AXSSH_CONPTY_READY") =>
+                            {
+                                // Let the shell complete its startup handshake before
+                                // invoking the synchronous ConPTY resize.
+                                worker.request_resize(104, 32)?;
+                                awaiting = Awaiting::Resize;
                             }
-                            worker.request_send(b"exit\r".to_vec())?;
+                            Awaiting::CommandOutput
+                                if terminal.contents().contains("AXSSH_CONPTY_RESIZED") =>
+                            {
+                                if !normal_exit {
+                                    return Ok(());
+                                }
+                                worker.request_send(b"exit\r".to_vec())?;
+                                awaiting = Awaiting::Exit;
+                            }
+                            _ => {}
                         }
                     }
-                    LocalShellEvent::Exited { .. } if normal_exit && received_command_output => {
-                        return Ok(());
-                    }
+                    LocalShellEvent::Exited { .. } if awaiting == Awaiting::Exit => return Ok(()),
                     LocalShellEvent::Exited { status } => {
                         anyhow::bail!("ConPTY exited prematurely: {status}")
                     }
@@ -531,12 +555,17 @@ async fn conpty_starts_resizes_accepts_input_and_reopens() {
             anyhow::bail!("ConPTY closed before producing the expected output")
         })
         .await;
-        worker
-            .shutdown()
-            .await
-            .expect("ConPTY worker and child should join");
+        let shutdown = worker.shutdown().await;
+        let context = || {
+            format!(
+                "ConPTY probe (normal_exit={normal_exit}, waiting for {awaiting:?}, \
+                 output_bytes={output_bytes}, replies_sent={replies_sent})"
+            )
+        };
         result
-            .expect("ConPTY probe timed out")
-            .expect("ConPTY probe failed");
+            .with_context(context)
+            .and_then(|result| result.with_context(context))
+            .unwrap_or_else(|error| panic!("{error:#}, shutdown result: {shutdown:?}"));
+        shutdown.expect("ConPTY worker and child should join");
     }
 }
