@@ -34,6 +34,31 @@ fn parses_colored_output_and_carriage_return_updates() {
 }
 
 #[test]
+fn utf8_continuations_preserve_following_text_controls_and_replies() {
+    for (input, expected, expected_reply) in [
+        ("¢A中😀z\x1b[6n", "¢A中😀z", b"\x1b[1;8R".as_slice()),
+        ("A\u{009b}\x1b[b\x1b[6n", "A", b"\x1b[1;2R"),
+        ("¢A\u{008d}B\x1b[6n", "¢AB", b"\x1b[1;4R"),
+    ] {
+        let bytes = input.as_bytes();
+        for split in 0..=bytes.len() {
+            let mut terminal = TerminalModel::new(20, 3, 10);
+            let mut replies = terminal.process_with_responses(&bytes[..split]);
+            replies.extend(terminal.process_with_responses(&bytes[split..]));
+            assert_eq!(terminal.contents(), expected, "{input:?} split {split}");
+            assert_eq!(replies, [expected_reply], "{input:?} split {split}");
+        }
+        let mut terminal = TerminalModel::new(20, 3, 10);
+        let replies: Vec<_> = bytes
+            .iter()
+            .flat_map(|byte| terminal.process_with_responses(std::slice::from_ref(byte)))
+            .collect();
+        assert_eq!(terminal.contents(), expected, "{input:?} byte by byte");
+        assert_eq!(replies, [expected_reply]);
+    }
+}
+
+#[test]
 fn captures_standard_title_reset_and_bell_events() {
     let mut terminal = TerminalModel::new(80, 3, 10);
     terminal.process(b"\x1b]0;build\x07\x07");
