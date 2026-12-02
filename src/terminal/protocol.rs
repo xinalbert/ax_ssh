@@ -163,6 +163,7 @@ impl Handler for ProtocolHandler<'_> {
         fn set_vt52_mode(enabled: bool);
         fn vt52_cursor_address(row: u8, column: u8);
         fn device_status(status: usize);
+        fn report_synchronized_output(enabled: bool);
         fn move_forward(columns: usize);
         fn move_backward(columns: usize);
         fn move_down_and_cr(rows: usize);

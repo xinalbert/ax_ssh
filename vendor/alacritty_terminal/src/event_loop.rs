@@ -162,8 +162,8 @@ where
             }
         }
 
-        // Queue terminal redraw unless all processed bytes were synchronized.
-        if state.parser.sync_bytes_count() < processed && processed > 0 {
+        // The parser applies output immediately. Hold the redraw while synchronized.
+        if processed > 0 && state.parser.sync_timeout().sync_timeout().is_none() {
             self.event_proxy.send_event(Event::Wakeup);
         }
 
@@ -242,9 +242,10 @@ where
                 }
 
                 // Handle synchronized update timeout.
-                if events.is_empty() && self.rx.peek().is_none() {
-                    state.parser.stop_sync(&mut *self.terminal.lock());
+                if state.parser.expire_sync() {
                     self.event_proxy.send_event(Event::Wakeup);
+                }
+                if events.is_empty() && self.rx.peek().is_none() {
                     continue;
                 }
 

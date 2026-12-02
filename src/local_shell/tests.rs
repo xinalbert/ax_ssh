@@ -398,7 +398,7 @@ async fn local_shell_raw_probe_preserves_bytes_and_restores_termios() {
 
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn local_pty_receives_ordered_terminal_color_replies() {
+async fn local_pty_receives_ordered_replies_during_synchronized_output() {
     use crate::terminal::TerminalModel;
 
     let (worker, mut events) = LocalShellHandle::spawn("/bin/sh".into(), 80, 24);
@@ -409,10 +409,10 @@ async fn local_pty_receives_ordered_terminal_color_replies() {
                 LocalShellEvent::Started { .. } => {
                     let command = concat!(
                         r"stty -echo -icanon min 1 time 0; ",
-                        r"expected=$(printf '\033]10;rgb:e5e5/e5e5/e5e5\007\033]10;rgb:1212/3434/5656\033\\'); ",
-                        r"printf '\033]10;?\007\033]10;#123456\033\\\033]10;?\033\\'; ",
+                        r"expected=$(printf '\033]10;rgb:e5e5/e5e5/e5e5\007\033]10;rgb:1212/3434/5656\033\\\033[7;8R\033[?2026;1$y'); ",
+                        r"printf '\033[?2026h\033]10;?\007\033]10;#123456\033\\\033]10;?\033\\\033[7;8H\033[6n\033[?2026$p'; ",
                         r#"reply=$(dd bs=1 count="${#expected}" 2>/dev/null); "#,
-                        r#"[ "$reply" = "$expected" ] && printf '%s_%s\n' AXSSH_PTY COLOR_OK; exit"#,
+                        r#"printf '\033[?25;2026l'; [ "$reply" = "$expected" ] && printf '%s_%s\n' AXSSH_PTY REPLIES_OK; exit"#,
                         "\n",
                     );
                     worker.request_send(command.as_bytes().to_vec())?;
@@ -421,7 +421,7 @@ async fn local_pty_receives_ordered_terminal_color_replies() {
                     for reply in terminal.process_with_responses(&output.data) {
                         worker.request_send(reply)?;
                     }
-                    if terminal.contents().contains("AXSSH_PTY_COLOR_OK") {
+                    if terminal.contents().contains("AXSSH_PTY_REPLIES_OK") {
                         return Ok(());
                     }
                 }
@@ -430,13 +430,13 @@ async fn local_pty_receives_ordered_terminal_color_replies() {
                 LocalShellEvent::Resized { .. } => {}
             }
         }
-        anyhow::bail!("PTY did not confirm exact color replies")
+        anyhow::bail!("PTY did not confirm the ordered replies during synchronized output")
     })
     .await;
     worker.shutdown().await.expect("test PTY should join");
     result
         .expect("PTY replies should arrive before the deadline")
-        .expect("PTY should receive both color replies in order");
+        .expect("PTY should receive the exact color, cursor, and sync-mode replies");
 }
 
 #[cfg(not(windows))]

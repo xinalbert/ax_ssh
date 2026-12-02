@@ -7,6 +7,16 @@ pub(in crate::app) fn process_terminal_output(
     data: &[u8],
 ) -> Result<TerminalOutputEffects> {
     let previous_size = terminal.terminal.as_ref().map(TerminalModel::backend_size);
+    let (was_synchronized, previous_sync_revision) = terminal
+        .terminal
+        .as_ref()
+        .map(|model| {
+            (
+                model.synchronized_output_remaining().is_some(),
+                model.synchronized_output_revision(),
+            )
+        })
+        .unwrap_or_default();
     let previous_selection_revision = terminal
         .terminal
         .as_ref()
@@ -54,10 +64,19 @@ pub(in crate::app) fn process_terminal_output(
     if !data.is_empty() {
         terminal.defer_output_presentation();
     }
-    let presentation_hold = terminal
+    let (presentation_hold, sync_revision) = terminal
         .terminal
         .as_ref()
-        .and_then(TerminalModel::synchronized_output_remaining);
+        .map(|model| {
+            (
+                model.synchronized_output_remaining(),
+                model.synchronized_output_revision(),
+            )
+        })
+        .unwrap_or_default();
+    if was_synchronized || sync_revision != previous_sync_revision {
+        terminal.defer_synchronized_presentation();
+    }
     let clipboard_read_requested = clipboard_formatter
         .and_then(|formatter| terminal.offer_clipboard_read(formatter))
         .is_some();

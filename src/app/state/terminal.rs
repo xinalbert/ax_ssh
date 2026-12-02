@@ -118,6 +118,17 @@ impl TerminalTabState {
         self.output_frame_pending = true;
     }
 
+    pub(in crate::app) fn defer_synchronized_presentation(&mut self) {
+        self.synchronized_frame_pending = true;
+    }
+
+    /// Visible cell coordinates must not resolve against an unpublished synchronized frame.
+    pub(in crate::app) fn terminal_for_visible_cells(&self) -> Option<&TerminalModel> {
+        let model = self.terminal.as_ref()?;
+        (model.synchronized_output_remaining().is_none() && !self.synchronized_frame_pending)
+            .then_some(model)
+    }
+
     /// Admit one bounded snapshot at the output frame deadline. Later output
     /// remains private until its own deadline, including during unrelated UI
     /// refreshes. Control-only writes still do not enter the Slint queue.
@@ -137,6 +148,7 @@ impl TerminalTabState {
                 .as_ref()
                 .is_some_and(|current| current == &visible_state)
         {
+            self.synchronized_frame_pending = false;
             return false;
         }
         // A slow UI may still hold an earlier admitted frame. Replace its
@@ -169,6 +181,9 @@ impl TerminalTabState {
         };
         self.published_terminal_state = Some(TerminalVisibleState::from(&snapshot));
         self.published_terminal_snapshot = Some(snapshot.clone());
+        if !self.output_frame_pending {
+            self.synchronized_frame_pending = false;
+        }
         Some(snapshot)
     }
 
@@ -176,7 +191,8 @@ impl TerminalTabState {
         let Some(model) = self.terminal.as_mut() else {
             return false;
         };
-        !model.flush_synchronized_output_if_due() && model.synchronized_output_remaining().is_some()
+        model.expire_synchronized_output();
+        model.synchronized_output_remaining().is_some()
     }
 
     pub(in crate::app) fn discard_pending_terminal_snapshot(&mut self) {

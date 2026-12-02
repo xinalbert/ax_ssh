@@ -195,7 +195,7 @@ fn keyboard_mouse_focus_and_sync_modes_are_isolated_between_terminal_tabs() {
     assert!(!second_model.mouse_reporting().enabled());
     assert!(first_model.synchronized_output_remaining().is_some());
     assert!(second_model.synchronized_output_remaining().is_none());
-    assert!(first_model.contents().is_empty());
+    assert_eq!(first_model.contents(), "partial");
     assert!(second_model.contents().is_empty());
 }
 
@@ -3729,6 +3729,7 @@ fn synchronized_output_holds_cursor_visibility_and_position_until_end() {
     let effects = process_terminal_output(terminal, b"\x1b[?2026h\x1b[?25l\x1b[Hpartial")
         .expect("sync begin");
     assert!(effects.presentation_hold.is_some());
+    assert!(terminal.terminal_for_visible_cells().is_none());
     assert!(!terminal.prepare_terminal_output_snapshot());
     let held = terminal.terminal_snapshot_for_ui().expect("held frame");
     assert_eq!(held.lines, before.lines);
@@ -3746,8 +3747,11 @@ fn synchronized_output_holds_cursor_visibility_and_position_until_end() {
     assert!(!terminal.prepare_terminal_output_snapshot());
     let effects = process_terminal_output(terminal, b"\x1b[3;5H\x1b[?2026l").expect("sync end");
     assert!(effects.presentation_hold.is_none());
+    assert!(terminal.terminal_for_visible_cells().is_none());
     assert!(terminal.prepare_terminal_output_snapshot());
+    assert!(terminal.terminal_for_visible_cells().is_none());
     let after = terminal.terminal_snapshot_for_ui().expect("complete frame");
+    assert!(terminal.terminal_for_visible_cells().is_some());
     assert!(after.cursor_visible);
     assert_eq!((after.cursor_row, after.cursor_column), (2, 4));
     assert_ne!(after.lines, before.lines);
@@ -3797,6 +3801,22 @@ fn synchronized_output_timeout_publishes_the_latest_terminal_frame() {
             .contents()
             .starts_with("after")
     );
+}
+
+#[test]
+fn synchronized_output_without_visual_damage_restores_cell_interactions() {
+    let mut state = test_state();
+    let profile = SessionProfile::new_telnet("console", "127.0.0.1");
+    let tab_id = state.open_terminal_tab(&profile);
+    let terminal = state.terminal_mut(tab_id).expect("terminal");
+    terminal.terminal_snapshot_for_ui().expect("initial frame");
+
+    let effects = process_terminal_output(terminal, b"\x1b[?2026h\x1b[?2026l")
+        .expect("complete synchronization");
+    assert!(effects.presentation_hold.is_none());
+    assert!(terminal.terminal_for_visible_cells().is_none());
+    assert!(!terminal.prepare_terminal_output_snapshot());
+    assert!(terminal.terminal_for_visible_cells().is_some());
 }
 
 #[test]

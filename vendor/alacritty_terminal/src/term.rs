@@ -2458,6 +2458,11 @@ impl<T: EventListener> Handler for Term<T> {
         )));
     }
 
+    fn report_synchronized_output(&mut self, enabled: bool) {
+        let state = ModeState::from(enabled) as u8;
+        self.event_proxy.send_event(Event::PtyWrite(format!("\x1b[?2026;{state}$y")));
+    }
+
     #[inline]
     fn set_mode(&mut self, mode: ansi::Mode) {
         let mode = match mode {

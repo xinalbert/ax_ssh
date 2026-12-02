@@ -18,7 +18,7 @@ use core::ops::Mul;
 use core::ops::{Add, Sub};
 use core::str::FromStr;
 use core::time::Duration;
-use core::{iter, mem, str};
+use core::{iter, str};
 #[cfg(feature = "std")]
 use std::time::Instant;
 
@@ -35,18 +35,6 @@ use crate::{Params, ParamsIter};
 
 /// Maximum time before a synchronized update is aborted.
 const SYNC_UPDATE_TIMEOUT: Duration = Duration::from_millis(150);
-
-/// Maximum number of bytes read in one synchronized update (2MiB).
-const SYNC_BUFFER_SIZE: usize = 0x20_0000;
-
-/// Number of bytes in the BSU/ESU CSI sequences.
-const SYNC_ESCAPE_LEN: usize = 8;
-
-/// BSU CSI sequence for beginning or extending synchronized updates.
-const BSU_CSI: [u8; SYNC_ESCAPE_LEN] = *b"\x1b[?2026h";
-
-/// ESU CSI sequence for terminating synchronized updates.
-const ESU_CSI: [u8; SYNC_ESCAPE_LEN] = *b"\x1b[?2026l";
 
 #[derive(Debug, PartialEq, Eq, Hash)]
 pub struct Hyperlink {
@@ -248,22 +236,8 @@ struct ProcessorState<T: Timeout> {
     vt52_mode: bool,
 
     /// State for synchronized terminal updates.
-    sync_state: SyncState<T>,
-}
-
-#[derive(Debug)]
-struct SyncState<T: Timeout> {
-    /// Handler for synchronized updates.
-    timeout: T,
-
-    /// Bytes read during the synchronized update.
-    buffer: Vec<u8>,
-}
-
-impl<T: Timeout> Default for SyncState<T> {
-    fn default() -> Self {
-        Self { buffer: Vec::with_capacity(SYNC_BUFFER_SIZE), timeout: Default::default() }
-    }
+    sync_timeout: T,
+    sync_revision: u64,
 }
 
 /// The processor wraps a `crate::Parser` to ultimately call methods on a
@@ -292,7 +266,12 @@ impl<T: Timeout> Processor<T> {
 
     /// Synchronized update timeout.
     pub fn sync_timeout(&self) -> &T {
-        &self.state.sync_state.timeout
+        &self.state.sync_timeout
+    }
+
+    /// Changes on each start, including updates completed within one input batch.
+    pub fn sync_revision(&self) -> u64 {
+        self.state.sync_revision
     }
 
     /// Whether the terminal is interpreting VT52 control sequences.
@@ -306,134 +285,18 @@ impl<T: Timeout> Processor<T> {
     where
         H: Handler,
     {
-        let mut processed = 0;
-        while processed != bytes.len() {
-            if self.state.sync_state.timeout.pending_timeout() {
-                processed += self.advance_sync(handler, &bytes[processed..]);
-            } else {
-                let mut performer = Performer::new(&mut self.state, handler);
-                processed +=
-                    self.parser.advance_until_terminated(&mut performer, &bytes[processed..]);
-            }
-        }
+        self.expire_sync();
+        let mut performer = Performer { state: &mut self.state, handler };
+        self.parser.advance(&mut performer, bytes);
     }
 
-    /// End a synchronized update.
-    pub fn stop_sync<H>(&mut self, handler: &mut H)
-    where
-        H: Handler,
-    {
-        self.stop_sync_internal(handler, None, None);
-    }
-
-    /// End a synchronized update.
-    ///
-    /// The `bsu_offset` parameter should be passed if the sync buffer contains
-    /// a new BSU escape that is not part of the current synchronized
-    /// update.
-    fn stop_sync_internal<H>(
-        &mut self,
-        handler: &mut H,
-        bsu_offset: Option<usize>,
-        esu_offset: Option<usize>,
-    )
-    where
-        H: Handler,
-    {
-        // Process all synchronized bytes.
-        //
-        // NOTE: We do not use `advance_until_terminated` here since BSU sequences are
-        // processed automatically during the synchronized update.
-        let buffer = mem::take(&mut self.state.sync_state.buffer);
-        let offset = bsu_offset.unwrap_or(buffer.len());
-        let mut performer = Performer::new(&mut self.state, handler);
-        if let Some(esu) = esu_offset {
-            self.parser.advance(&mut performer, &buffer[..esu]);
-            // The sync scanner has consumed this ANSI delimiter. It can still
-            // reach the ANSI parser, but must not become VT52 screen text.
-            let start = if performer.state.vt52_mode { esu + SYNC_ESCAPE_LEN } else { esu };
-            self.parser.advance(&mut performer, &buffer[start..offset]);
+    /// Release an expired presentation hold without dispatching input.
+    pub fn expire_sync(&mut self) -> bool {
+        if self.state.sync_timeout.expired() {
+            self.state.sync_timeout.clear_timeout();
+            true
         } else {
-            self.parser.advance(&mut performer, &buffer[..offset]);
-        }
-        self.state.sync_state.buffer = buffer;
-
-        match bsu_offset {
-            // Just clear processed bytes if there is a new BSU.
-            //
-            // NOTE: We do not need to re-process for a new ESU since the `advance_sync`
-            // function checks for BSUs in reverse.
-            Some(bsu_offset) => {
-                let new_len = self.state.sync_state.buffer.len() - bsu_offset;
-                self.state.sync_state.buffer.copy_within(bsu_offset.., 0);
-                self.state.sync_state.buffer.truncate(new_len);
-            },
-            // Report mode and clear state if no new BSU is present.
-            None => {
-                handler.unset_private_mode(NamedPrivateMode::SyncUpdate.into());
-                self.state.sync_state.timeout.clear_timeout();
-                self.state.sync_state.buffer.clear();
-            },
-        }
-    }
-
-    /// Number of bytes in the synchronization buffer.
-    #[inline]
-    pub fn sync_bytes_count(&self) -> usize {
-        self.state.sync_state.buffer.len()
-    }
-
-    /// Process a new byte during a synchronized update.
-    ///
-    /// Returns the number of bytes processed.
-    #[cold]
-    fn advance_sync<H>(&mut self, handler: &mut H, bytes: &[u8]) -> usize
-    where
-        H: Handler,
-    {
-        // Advance sync parser or stop sync if we'd exceed the maximum buffer size.
-        if self.state.sync_state.buffer.len() + bytes.len() >= SYNC_BUFFER_SIZE - 1 {
-            // Terminate the synchronized update.
-            self.stop_sync_internal(handler, None, None);
-
-            // Just parse the bytes normally.
-            let mut performer = Performer::new(&mut self.state, handler);
-            self.parser.advance_until_terminated(&mut performer, bytes)
-        } else {
-            self.state.sync_state.buffer.extend(bytes);
-            self.advance_sync_csi(handler, bytes.len());
-            bytes.len()
-        }
-    }
-
-    /// Handle BSU/ESU CSI sequences during synchronized update.
-    fn advance_sync_csi<H>(&mut self, handler: &mut H, new_bytes: usize)
-    where
-        H: Handler,
-    {
-        // Get constraints within which a new escape character might be relevant.
-        let buffer_len = self.state.sync_state.buffer.len();
-        let start_offset = (buffer_len - new_bytes).saturating_sub(SYNC_ESCAPE_LEN - 1);
-        let end_offset = buffer_len.saturating_sub(SYNC_ESCAPE_LEN - 1);
-        let search_buffer = &self.state.sync_state.buffer[start_offset..end_offset];
-
-        // Search for termination/extension escapes in the added bytes.
-        //
-        // NOTE: It is technically legal to specify multiple private modes in the same
-        // escape, but we only allow EXACTLY `\e[?2026h`/`\e[?2026l` to keep the parser
-        // more simple.
-        let mut bsu_offset = None;
-        for index in memchr::memchr_iter(0x1B, search_buffer).rev() {
-            let offset = start_offset + index;
-            let escape = &self.state.sync_state.buffer[offset..offset + SYNC_ESCAPE_LEN];
-
-            if escape == BSU_CSI {
-                self.state.sync_state.timeout.set_timeout(SYNC_UPDATE_TIMEOUT);
-                bsu_offset = Some(offset);
-            } else if escape == ESU_CSI {
-                self.stop_sync_internal(handler, bsu_offset, Some(offset));
-                break;
-            }
+            false
         }
     }
 }
@@ -445,17 +308,6 @@ impl<T: Timeout> Processor<T> {
 struct Performer<'a, H: Handler, T: Timeout> {
     state: &'a mut ProcessorState<T>,
     handler: &'a mut H,
-
-    /// Whether the parser should be prematurely terminated.
-    terminated: bool,
-}
-
-impl<'a, H: Handler + 'a, T: Timeout> Performer<'a, H, T> {
-    /// Create a performer.
-    #[inline]
-    pub fn new<'b>(state: &'b mut ProcessorState<T>, handler: &'b mut H) -> Performer<'b, H, T> {
-        Performer { state, handler, terminated: Default::default() }
-    }
 }
 
 #[cfg(feature = "std")]
@@ -489,6 +341,10 @@ impl Timeout for StdSyncHandler {
     fn pending_timeout(&self) -> bool {
         self.timeout.is_some()
     }
+
+    fn expired(&self) -> bool {
+        self.timeout.is_some_and(|deadline| Instant::now() >= deadline)
+    }
 }
 
 /// Interface for creating timeouts and checking their expiry.
@@ -499,13 +355,16 @@ pub trait Timeout: Default {
     /// Sets the timeout for the next synchronized update.
     ///
     /// The `duration` parameter specifies the duration of the timeout. Once the
-    /// specified duration has elapsed, the synchronized update rotuine can be
-    /// performed.
+    /// specified duration has elapsed, presentation can resume.
     fn set_timeout(&mut self, duration: Duration);
     /// Clear the current timeout.
     fn clear_timeout(&mut self);
-    /// Returns whether a timeout is currently active and has not yet expired.
+    /// Returns whether a timeout is installed.
     fn pending_timeout(&self) -> bool;
+    /// Returns whether the installed timeout is due to be cleared.
+    fn expired(&self) -> bool {
+        false
+    }
 }
 
 /// DEC physical-line dimensions; coordinates remain logical character cells.
@@ -730,6 +589,11 @@ pub trait Handler {
 
     /// DECRPM - report private mode.
     fn report_private_mode(&mut self, _mode: PrivateMode) {}
+
+    /// Report the processor-owned state of synchronized output (mode 2026).
+    fn report_synchronized_output(&mut self, _enabled: bool) {
+        self.report_private_mode(NamedPrivateMode::SyncUpdate.into());
+    }
 
     /// Save the value of a DEC private mode (XTSAVE).
     fn save_private_mode(&mut self, _mode: PrivateMode) {}
@@ -1740,14 +1604,16 @@ where
                 }
             },
             ('h', [b'?']) => {
-                for param in params_iter.map(|param| param[0]) {
-                    // Handle sync updates opaquely.
-                    if param == NamedPrivateMode::SyncUpdate as u16 {
-                        self.state.sync_state.timeout.set_timeout(SYNC_UPDATE_TIMEOUT);
-                        self.terminated = true;
+                for param in params_iter {
+                    let mode = PrivateMode::new(param[0]);
+                    if mode == NamedPrivateMode::SyncUpdate.into() {
+                        if param.len() == 1 && !self.state.sync_timeout.pending_timeout() {
+                            self.state.sync_timeout.set_timeout(SYNC_UPDATE_TIMEOUT);
+                            self.state.sync_revision = self.state.sync_revision.wrapping_add(1);
+                        }
+                    } else {
+                        handler.set_private_mode(mode);
                     }
-
-                    handler.set_private_mode(PrivateMode::new(param))
                 }
             },
             ('I', []) => handler.move_forward_tabs(next_param_or(1)),
@@ -1853,12 +1719,20 @@ where
             ('l', [b'?']) => {
                 for param in params_iter {
                     if param == [2] {
+                        self.state.sync_timeout.clear_timeout();
                         self.state.vt52_mode = true;
                         self.state.preceding_char = None;
                         handler.set_vt52_mode(true);
                         break;
                     }
-                    handler.unset_private_mode(PrivateMode::new(param[0]));
+                    let mode = PrivateMode::new(param[0]);
+                    if mode == NamedPrivateMode::SyncUpdate.into() {
+                        if param.len() == 1 {
+                            self.state.sync_timeout.clear_timeout();
+                        }
+                    } else {
+                        handler.unset_private_mode(mode);
+                    }
                 }
             },
             ('M', []) => handler.delete_lines(next_param_or(1) as usize),
@@ -1891,10 +1765,22 @@ where
                 let mode = next_param_or(0);
                 handler.report_mode(Mode::new(mode));
             },
-            ('p', [b'!']) if params.len() <= 1 && params.iter().all(|param| param == [0]) => handler.soft_reset(),
+            ('p', [b'!']) if params.len() <= 1 && params.iter().all(|param| param == [0]) => {
+                handler.soft_reset()
+            },
             ('p', [b'?', b'$']) => {
                 let mode = next_param_or(0);
-                handler.report_private_mode(PrivateMode::new(mode));
+                let mode = PrivateMode::new(mode);
+                if mode == NamedPrivateMode::SyncUpdate.into() {
+                    if params.len() == 1 {
+                        handler.report_synchronized_output(
+                            self.state.sync_timeout.pending_timeout()
+                                && !self.state.sync_timeout.expired(),
+                        );
+                    }
+                } else {
+                    handler.report_private_mode(mode);
+                }
             },
             ('q', [b' ']) => {
                 // DECSCUSR (CSI Ps SP q) -- Set Cursor Style.
@@ -2093,7 +1979,10 @@ where
             (b'H', []) => self.handler.set_horizontal_tabstop(),
             (b'M', []) => self.handler.reverse_index(),
             (b'Z', []) => self.handler.identify_terminal(None),
-            (b'c', []) => self.handler.reset_state(),
+            (b'c', []) => {
+                self.state.sync_timeout.clear_timeout();
+                self.handler.reset_state();
+            },
             (b'0', intermediates) => {
                 configure_charset!(StandardCharset::SpecialCharacterAndLineDrawing, intermediates)
             },
@@ -2110,11 +1999,6 @@ where
             (b'\\', []) => (),
             _ => unhandled!(),
         }
-    }
-
-    #[inline]
-    fn terminated(&self) -> bool {
-        self.terminated
     }
 }
 
@@ -2322,6 +2206,7 @@ mod tests {
     #[derive(Default)]
     pub struct TestSyncHandler {
         is_sync: usize,
+        expired: bool,
     }
 
     impl Timeout for TestSyncHandler {
@@ -2333,11 +2218,16 @@ mod tests {
         #[inline]
         fn clear_timeout(&mut self) {
             self.is_sync = 0;
+            self.expired = false;
         }
 
         #[inline]
         fn pending_timeout(&self) -> bool {
             self.is_sync != 0
+        }
+
+        fn expired(&self) -> bool {
+            self.expired
         }
     }
 
@@ -2620,123 +2510,34 @@ mod tests {
     }
 
     #[test]
-    fn partial_sync_updates() {
+    fn synchronization_dispatches_data_and_combined_boundaries_in_order() {
         let mut parser = Processor::<TestSyncHandler>::new();
         let mut handler = MockHandler::default();
 
-        assert_eq!(parser.state.sync_state.timeout.is_sync, 0);
-        assert!(handler.attr.is_none());
+        parser.advance(&mut handler, b"\x1b[?25;20");
+        assert!(!parser.sync_timeout().pending_timeout());
+        parser.advance(&mut handler, b"26h\x1b[31m");
+        assert!(parser.sync_timeout().pending_timeout());
+        assert_eq!(handler.attr.take(), Some(Attr::Foreground(Color::Named(NamedColor::Red))));
 
-        // Start synchronized update.
-
-        parser.advance(&mut handler, b"\x1b[?20");
-        assert_eq!(parser.state.sync_state.timeout.is_sync, 0);
-        assert!(handler.attr.is_none());
-
-        parser.advance(&mut handler, b"26h");
-        assert_eq!(parser.state.sync_state.timeout.is_sync, 1);
-        assert!(handler.attr.is_none());
-
-        // Dispatch some data.
-
-        parser.advance(&mut handler, b"random \x1b[31m stuff");
-        assert_eq!(parser.state.sync_state.timeout.is_sync, 1);
-        assert!(handler.attr.is_none());
-
-        // Extend synchronized update.
-
-        parser.advance(&mut handler, b"\x1b[?20");
-        assert_eq!(parser.state.sync_state.timeout.is_sync, 1);
-        assert!(handler.attr.is_none());
-
-        parser.advance(&mut handler, b"26h");
-        assert_eq!(parser.state.sync_state.timeout.is_sync, 2);
-        assert!(handler.attr.is_none());
-
-        // Terminate synchronized update.
-
-        parser.advance(&mut handler, b"\x1b[?20");
-        assert_eq!(parser.state.sync_state.timeout.is_sync, 2);
-        assert!(handler.attr.is_none());
-
-        parser.advance(&mut handler, b"26l");
-        assert_eq!(parser.state.sync_state.timeout.is_sync, 0);
-        assert!(handler.attr.is_some());
-    }
-
-    #[test]
-    fn sync_bursts_buffer() {
-        let mut parser = Processor::<TestSyncHandler>::new();
-        let mut handler = MockHandler::default();
-
-        assert_eq!(parser.state.sync_state.timeout.is_sync, 0);
-        assert!(handler.attr.is_none());
-
-        // Repeat test twice to ensure internal state is reset properly.
-        for _ in 0..2 {
-            // Start synchronized update.
-            parser.advance(&mut handler, b"\x1b[?2026h");
-            assert_eq!(parser.state.sync_state.timeout.is_sync, 1);
-            assert!(handler.attr.is_none());
-
-            // Ensure sync works.
-            parser.advance(&mut handler, b"\x1b[31m");
-            assert_eq!(parser.state.sync_state.timeout.is_sync, 1);
-            assert!(handler.attr.is_none());
-
-            // Exceed sync buffer dimensions.
-            parser.advance(&mut handler, "a".repeat(SYNC_BUFFER_SIZE).as_bytes());
-            assert_eq!(parser.state.sync_state.timeout.is_sync, 0);
-            assert!(handler.attr.take().is_some());
-
-            // Ensure new events are dispatched directly.
-            parser.advance(&mut handler, b"\x1b[31m");
-            assert_eq!(parser.state.sync_state.timeout.is_sync, 0);
-            assert!(handler.attr.take().is_some());
-        }
-    }
-
-    #[test]
-    fn mixed_sync_escape() {
-        let mut parser = Processor::<TestSyncHandler>::new();
-        let mut handler = MockHandler::default();
-
-        assert_eq!(parser.state.sync_state.timeout.is_sync, 0);
-        assert!(handler.attr.is_none());
-
-        // Start synchronized update with immediate SGR.
-        parser.advance(&mut handler, b"\x1b[?2026h\x1b[31m");
-        assert_eq!(parser.state.sync_state.timeout.is_sync, 1);
-        assert!(handler.attr.is_none());
-
-        // Terminate synchronized update and check for SGR.
-        parser.advance(&mut handler, b"\x1b[?2026l");
-        assert_eq!(parser.state.sync_state.timeout.is_sync, 0);
-        assert!(handler.attr.is_some());
-    }
-
-    #[test]
-    fn sync_bsu_with_esu() {
-        let mut parser = Processor::<TestSyncHandler>::new();
-        let mut handler = MockHandler::default();
-
-        assert_eq!(parser.state.sync_state.timeout.is_sync, 0);
-        assert!(handler.attr.is_none());
-
-        // Start synchronized update with immediate SGR.
-        parser.advance(&mut handler, b"\x1b[?2026h\x1b[1m");
-        assert_eq!(parser.state.sync_state.timeout.is_sync, 1);
-        assert!(handler.attr.is_none());
-
-        // Terminate synchronized update, but immediately start a new one.
-        parser.advance(&mut handler, b"\x1b[?2026l\x1b[?2026h\x1b[4m");
-        assert_eq!(parser.state.sync_state.timeout.is_sync, 2);
-        assert_eq!(handler.attr.take(), Some(Attr::Bold));
-
-        // Terminate again, expecting one buffered SGR.
-        parser.advance(&mut handler, b"\x1b[?2026l");
-        assert_eq!(parser.state.sync_state.timeout.is_sync, 0);
+        parser.advance(&mut handler, b"\x1b[?2026h\x1b[?2026:0l");
+        assert_eq!(parser.sync_timeout().is_sync, 1);
+        parser.advance(&mut handler, b"\x1b[?25;2026");
+        assert!(parser.sync_timeout().pending_timeout());
+        parser.advance(&mut handler, b"l\x1b[?2026h\x1b[4m\x1b[?2026l");
+        assert!(!parser.sync_timeout().pending_timeout());
         assert_eq!(handler.attr.take(), Some(Attr::Underline));
+    }
+
+    #[test]
+    fn expired_sync_releases_the_hold_before_processing_more_bytes() {
+        let mut parser = Processor::<TestSyncHandler>::new();
+        let mut handler = MockHandler::default();
+        parser.advance(&mut handler, b"\x1b[?2026h");
+        parser.state.sync_timeout.expired = true;
+        parser.advance(&mut handler, b"\x1b[1m");
+        assert!(!parser.sync_timeout().pending_timeout());
+        assert_eq!(handler.attr.take(), Some(Attr::Bold));
     }
 
     #[test]

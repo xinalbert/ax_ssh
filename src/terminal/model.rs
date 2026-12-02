@@ -126,22 +126,14 @@ impl TerminalModel {
             .map(|deadline| deadline.saturating_duration_since(Instant::now()))
     }
 
-    /// Flushes an expired `CSI ?2026h` synchronized update. Cursor visibility
-    /// remains independent of the parser's synchronized-output buffering.
-    pub fn flush_synchronized_output_if_due(&mut self) -> bool {
-        let Some(deadline) = self.processor.sync_timeout().sync_timeout() else {
-            return false;
-        };
-        if deadline > Instant::now() {
-            return false;
-        }
-        self.with_protocol_handler(|processor, handler| processor.stop_sync(handler));
-        true
+    /// Identifies the most recent synchronized update, even after it has ended.
+    pub fn synchronized_output_revision(&self) -> u64 {
+        self.processor.sync_revision()
     }
 
-    #[cfg(test)]
-    pub(super) fn flush_synchronized_output_for_test(&mut self) {
-        self.with_protocol_handler(|processor, handler| processor.stop_sync(handler));
+    /// Release an expired presentation hold. Input has already been parsed.
+    pub fn expire_synchronized_output(&mut self) {
+        self.processor.expire_sync();
     }
 
     /// Records measured physical cell and text-area dimensions and returns responses for

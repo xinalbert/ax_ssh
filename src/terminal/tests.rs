@@ -95,6 +95,28 @@ fn invalid_sgr_colors_consume_their_own_components() {
 }
 
 #[test]
+fn synchronized_output_answers_live_queries_before_combined_reset() {
+    let reset = b"\x1b[?25;2026l";
+    for split in 0..=reset.len() {
+        let mut terminal = TerminalModel::new(20, 3, 10);
+        assert_eq!(
+            terminal.process_with_responses(b"\x1b[?25;2026hABC\x1b[6n\x1b[?2026$p"),
+            [b"\x1b[1;4R".as_slice(), b"\x1b[?2026;1$y"],
+        );
+        assert!(terminal.synchronized_output_remaining().is_some());
+        assert_eq!(terminal.contents(), "ABC");
+        terminal.process(&reset[..split]);
+        terminal.process(&reset[split..]);
+        assert!(terminal.synchronized_output_remaining().is_none());
+        assert!(!terminal.cursor_visibility_requested());
+        assert_eq!(
+            terminal.process_with_responses(b"\x1b[?2026$p"),
+            [b"\x1b[?2026;2$y"],
+        );
+    }
+}
+
+#[test]
 fn captures_standard_title_reset_and_bell_events() {
     let mut terminal = TerminalModel::new(80, 3, 10);
     terminal.process(b"\x1b]0;build\x07\x07");
@@ -192,53 +214,41 @@ fn cursor_visibility_does_not_hold_output_frames() {
 }
 
 #[test]
-fn synchronized_output_defers_rendering_until_standard_end_or_timeout() {
+fn synchronized_output_parses_grid_and_protocol_effects_without_replay() {
     let mut terminal = TerminalModel::new(20, 3, 10);
-    terminal.process(b"before");
-    let before = terminal.snapshot();
-
-    terminal.process(b"\x1b[?2026h\x1b[2J\x1b[Hafter");
+    terminal.process(b"before\x1b[?2026h\x1b[2J\x1b[Hafter\x1b]2;current\x07\x07");
     assert!(terminal.synchronized_output_remaining().is_some());
-    assert_eq!(terminal.snapshot().lines, before.lines);
+    assert_eq!(terminal.contents(), "after");
+    assert_eq!(terminal.take_title_update(), Some(Some("current".into())));
+    assert!(terminal.take_bell());
 
-    terminal.flush_synchronized_output_for_test();
-    assert!(terminal.synchronized_output_remaining().is_none());
-    assert!(terminal.contents().starts_with("after"));
-}
-
-#[test]
-fn synchronized_output_buffer_limit_releases_held_bytes() {
-    let mut terminal = TerminalModel::new(20, 3, 10);
-    terminal.process(b"\x1b[?2026h");
-    assert!(terminal.synchronized_output_remaining().is_some());
-
-    let oversized_output = vec![b'x'; 0x20_0000];
-    terminal.process(&oversized_output);
-    assert!(terminal.synchronized_output_remaining().is_none());
-    terminal.process(b"after");
-    assert!(terminal.contents().ends_with("after"));
-}
-
-#[test]
-fn synchronized_output_repeated_boundaries_extend_and_restart_the_hold() {
-    let mut terminal = TerminalModel::new(20, 3, 10);
-    terminal.process(b"before");
-    let before = terminal.snapshot();
-
-    terminal.process(b"\x1b[?2026h\x1b[2J\x1b[Hfirst");
-    terminal.process(b"\x1b[?2026hsecond");
-    assert!(terminal.synchronized_output_remaining().is_some());
-    assert_eq!(terminal.snapshot().lines, before.lines);
     terminal.process(b"\x1b[?2026l");
     assert!(terminal.synchronized_output_remaining().is_none());
-    assert!(terminal.contents().starts_with("firstsecond"));
+    assert_eq!(terminal.contents(), "after");
+    assert_eq!(terminal.take_title_update(), None);
+    assert!(!terminal.take_bell());
+}
+
+#[test]
+fn synchronized_output_repeated_begin_does_not_extend_the_hold() {
+    let mut terminal = TerminalModel::new(20, 3, 10);
+    terminal.process(b"\x1b[?2026hfirst");
+    let deadline = terminal.processor.sync_timeout().sync_timeout().unwrap();
+    terminal.process(b"\x1b[?2026hsecond");
+    assert_eq!(
+        terminal.processor.sync_timeout().sync_timeout(),
+        Some(deadline)
+    );
+    assert_eq!(terminal.contents(), "firstsecond");
+    terminal.process(b"\x1b[?2026l");
+    assert!(terminal.synchronized_output_remaining().is_none());
 
     terminal.process(b"\x1b[?2026hthird");
-    assert!(terminal.synchronized_output_remaining().is_some());
-    assert!(terminal.contents().starts_with("firstsecond"));
-    terminal.process(b"\x1b[?2026l");
+    assert!(terminal.processor.sync_timeout().sync_timeout().unwrap() >= deadline);
+    assert_eq!(terminal.contents(), "firstsecondthird");
+    terminal.process(b"\x1bc");
     assert!(terminal.synchronized_output_remaining().is_none());
-    assert!(terminal.contents().starts_with("firstsecondthird"));
+    assert!(terminal.contents().is_empty());
 }
 
 #[test]

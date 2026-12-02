@@ -360,6 +360,7 @@ impl AppState {
                             terminal,
                             pending_terminal_snapshot: None,
                             output_frame_pending: false,
+                            synchronized_frame_pending: false,
                             published_terminal_snapshot: None,
                             published_terminal_state: None,
                             status: if snapshot.status.is_empty() {
@@ -402,6 +403,7 @@ impl AppState {
                             terminal: Some(terminal),
                             pending_terminal_snapshot: None,
                             output_frame_pending: false,
+                            synchronized_frame_pending: false,
                             published_terminal_snapshot: None,
                             published_terminal_state: None,
                             status: snapshot.status.clone(),

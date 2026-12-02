@@ -474,11 +474,11 @@ fn terminal_callbacks_forward_keys_mouse_and_focus_during_synchronized_output() 
                 sync_started.await.expect("start synchronized output");
                 stream
                     .write_all(
-                        b"\x1b[?2004h\x1b[?1004h\x1b[?1000;1006h\x1b[=31u\x1b[?2026hhello worker\r\n",
+                        b"\x1b[?2004h\x1b[?1004h\x1b[?1000;1006h\x1b[=31u\x1b[?2026hhello worker\r\n\x1b[6n\x1b[?2026$p",
                     )
                     .await
                     .expect("remote terminal modes and output");
-                let expected = b"\x1b[IK\x1b[200~x\ry\x1b[201~\x03\x1b[97;1;97u\x1b[97;1:2;97u\x1b[97;1:3u\x1b[0;1;20320u\x1b[<0;3;4M\x1b[<0;3;4m\x1b[O";
+                let expected = b"\x1b[2;1R\x1b[?2026;1$y\x1b[IK\x1b[200~x\ry\x1b[201~\x03\x1b[97;1;97u\x1b[97;1:2;97u\x1b[97;1:3u\x1b[0;1;20320u\x1b[<0;3;4M\x1b[<0;3;4m\x1b[O";
                 let mut actual = Vec::new();
                 while actual.len() < expected.len() {
                     let mut chunk = [0; 64];
@@ -490,7 +490,7 @@ fn terminal_callbacks_forward_keys_mouse_and_focus_during_synchronized_output() 
                 }
                 assert_eq!(actual, expected);
                 stream
-                    .write_all(b"\x1b[?2026l")
+                    .write_all(b"\x1b[?25;2026l")
                     .await
                     .expect("end synchronized output");
                 received.send(()).expect("input acknowledgement");

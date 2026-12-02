@@ -171,6 +171,7 @@ pub(super) struct TerminalTabState {
     pub(super) worker: Option<TerminalWorker>,
     pub(super) terminal: Option<TerminalModel>,
     output_frame_pending: bool,
+    synchronized_frame_pending: bool,
     pending_terminal_snapshot: Option<TerminalSnapshot>,
     published_terminal_snapshot: Option<TerminalSnapshot>,
     published_terminal_state: Option<TerminalVisibleState>,

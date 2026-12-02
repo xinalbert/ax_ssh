@@ -65,7 +65,7 @@ pub(super) fn terminal_target_for_pane(
     if !terminal.connected {
         return None;
     }
-    let terminal_model = terminal.terminal.as_ref()?;
+    let terminal_model = terminal.terminal_for_visible_cells()?;
     if let Some((uri, _, _)) = terminal_model.hyperlink_at_cell(row, column) {
         return Some(TerminalTarget::Url(uri));
     }
@@ -91,7 +91,7 @@ pub(super) fn terminal_target_highlight_for_pane(
     if !terminal.connected {
         return None;
     }
-    let terminal = terminal.terminal.as_ref()?;
+    let terminal = terminal.terminal_for_visible_cells()?;
     if let Some((_, start, end)) = terminal.hyperlink_at_cell(row, column) {
         return Some(TerminalTargetHighlight {
             active: true,
@@ -273,7 +273,7 @@ pub(super) fn wire_targets(
                         return None;
                     }
                     app.terminal(tab_id)
-                        .and_then(|terminal| terminal.terminal.as_ref())
+                        .and_then(TerminalTabState::terminal_for_visible_cells)
                         .map(|terminal| {
                             terminal.selection_text(
                                 anchor_row.max(0) as usize,
@@ -305,7 +305,7 @@ pub(super) fn wire_targets(
                     return None;
                 }
                 app.terminal(tab_id)
-                    .and_then(|terminal| terminal.terminal.as_ref())
+                    .and_then(TerminalTabState::terminal_for_visible_cells)
                     .and_then(|terminal| {
                         let row = row.max(0) as usize;
                         let column = column.max(0) as usize;
@@ -333,7 +333,7 @@ pub(super) fn wire_targets(
                     return None;
                 }
                 app.terminal(tab_id)
-                    .and_then(|terminal| terminal.terminal.as_ref())
+                    .and_then(TerminalTabState::terminal_for_visible_cells)
                     .and_then(|terminal| {
                         terminal.line_selection_range(row.max(0) as usize, column.max(0) as usize)
                     })

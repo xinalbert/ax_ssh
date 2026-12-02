@@ -72,17 +72,15 @@ fn vt52_temporarily_replaces_ansi_modes_and_key_protocol() {
 }
 
 #[test]
-fn vt52_switches_during_sync_replay_and_can_hard_reset() {
-    let end = b"\x1b[?2026l";
+fn vt52_entry_releases_synchronized_output_and_replies_immediately() {
+    let end = b"\x1b[?2l";
     for split in 0..=end.len() {
         let mut term = TerminalModel::new(12, 5, 10);
-        assert!(
-            term.process_with_responses(b"\x1b[?2026h\x1b[?2l\x1bY!#X\x1bZ")
-                .is_empty()
-        );
-        let mut replies = term.process_with_responses(&end[..split]);
-        replies.extend(term.process_with_responses(&end[split..]));
-        assert_eq!(replies, [b"\x1b/Z"]);
+        term.process(b"\x1b[?2026h");
+        term.process(&end[..split]);
+        term.process(&end[split..]);
+        assert!(term.synchronized_output_remaining().is_none());
+        assert_eq!(term.process_with_responses(b"\x1bY!#X\x1bZ"), [b"\x1b/Z"]);
         assert_eq!(term.contents(), "\n   X");
         assert_eq!(
             term.process_with_responses(b"\x1bc\x1b[?2$p\x1b[6n"),
