@@ -1660,8 +1660,10 @@ impl<T: EventListener> Handler for Term<T> {
             count -= 1;
 
             let c = self.grid.cursor.charsets[self.active_charset].map('\t');
+            let context = self.grid.cursor.template.shell_context();
             let cell = self.grid.cursor_cell();
             if cell.c == ' ' {
+                cell.set_shell_context(context);
                 cell.c = c;
             }
 

@@ -178,6 +178,7 @@ impl AppState {
             title: format!("{} #{}", profile.name, number),
             default_title: format!("{} #{}", profile.name, number),
             kind: WorkspaceTabKind::Terminal(Box::new(TerminalTabState {
+                ssh_peer: None,
                 media: super::super::terminal_media::MediaState::default(),
                 backend,
                 worker: None,
@@ -244,6 +245,7 @@ impl AppState {
             title: format!("{} SFTP", profile.name),
             default_title: format!("{} SFTP", profile.name),
             kind: WorkspaceTabKind::Terminal(Box::new(TerminalTabState {
+                ssh_peer: None,
                 media: super::super::terminal_media::MediaState::default(),
                 backend: TerminalBackend::Sftp {
                     profile_id: profile.id,
@@ -293,6 +295,7 @@ impl AppState {
             title: format!("Local Shell #{}", self.local_terminal_number),
             default_title: format!("Local Shell #{}", self.local_terminal_number),
             kind: WorkspaceTabKind::Terminal(Box::new(TerminalTabState {
+                ssh_peer: None,
                 media: super::super::terminal_media::MediaState::default(),
                 backend: TerminalBackend::Local,
                 worker: None,

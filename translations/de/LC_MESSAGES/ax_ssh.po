@@ -898,6 +898,9 @@ msgstr "Neuer Name"
 msgid "Next Tab"
 msgstr "Nächster Tab"
 
+msgid "Next command"
+msgstr "Nächster Befehl"
+
 msgid "No failed transfers"
 msgstr "Keine fehlgeschlagenen Übertragungen"
 
@@ -966,6 +969,9 @@ msgstr "Neuen lokalen Shell-Tab öffnen"
 
 msgid "Open a saved session or create a new tab."
 msgstr "Öffnen Sie eine gespeicherte Sitzung oder erstellen Sie einen neuen Tab."
+
+msgid "Open directory in SFTP"
+msgstr "Verzeichnis in SFTP öffnen"
 
 msgid "Open folder"
 msgstr "Ordner öffnen"
@@ -1077,6 +1083,9 @@ msgstr "Vorschau"
 
 msgid "Previous Tab"
 msgstr "Vorheriger Tab"
+
+msgid "Previous command"
+msgstr "Vorheriger Befehl"
 
 msgid "Primary readable text"
 msgstr "Lesbarer Haupttext"
@@ -1398,6 +1407,9 @@ msgstr "Wählen Sie ein erkanntes Gerät oder geben Sie den Anschlussnamen manue
 
 msgid "Select all files"
 msgstr "Alle Dateien auswählen"
+
+msgid "Select command output"
+msgstr "Befehlsausgabe auswählen"
 
 msgid "Select the transport used by this saved connection."
 msgstr "Wählen Sie den Transport dieser gespeicherten Verbindung."

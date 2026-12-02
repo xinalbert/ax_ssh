@@ -132,6 +132,9 @@ pub struct CellExtra {
     bidi_prefix: Vec<char>,
     underline_color: Option<Color>,
     hyperlink: Option<Hyperlink>,
+    /// Opaque, runtime-only shell context for the text written into this cell.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    shell_context: u64,
 }
 
 impl CellExtra {
@@ -165,6 +168,24 @@ impl Default for Cell {
 }
 
 impl Cell {
+    pub fn shell_context(&self) -> u64 {
+        self.extra.as_ref().map_or(0, |extra| extra.shell_context)
+    }
+
+    pub fn set_shell_context(&mut self, id: u64) {
+        if self.shell_context() != id {
+            let extra = self.extra.get_or_insert_with(Default::default);
+            Arc::make_mut(extra).shell_context = id;
+            if id == 0
+                && !extra.has_text()
+                && extra.hyperlink.is_none()
+                && extra.underline_color.is_none()
+            {
+                self.extra = None;
+            }
+        }
+    }
+
     /// Directional formatting scalars before this cell's base character.
     pub fn bidi_prefix(&self) -> &[char] {
         self.extra.as_ref().map_or(&[], |extra| extra.bidi_prefix.as_slice())
@@ -205,7 +226,7 @@ impl Cell {
         // If we reset color and we don't have zerowidth we should drop extra storage.
         if color.is_none()
             && self.extra.as_ref().is_none_or(|extra| {
-                !extra.has_text() && extra.hyperlink.is_none()
+                !extra.has_text() && extra.hyperlink.is_none() && extra.shell_context == 0
             })
         {
             self.extra = None;
@@ -225,7 +246,7 @@ impl Cell {
     pub fn set_hyperlink(&mut self, hyperlink: Option<Hyperlink>) {
         let should_drop = hyperlink.is_none()
             && self.extra.as_ref().is_none_or(|extra| {
-                !extra.has_text() && extra.underline_color.is_none()
+                !extra.has_text() && extra.underline_color.is_none() && extra.shell_context == 0
             });
 
         if should_drop {

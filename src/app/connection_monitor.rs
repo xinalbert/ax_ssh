@@ -157,6 +157,7 @@ pub(super) fn spawn_session_monitor(
                             let generation = terminal.reconnect_generation();
                             terminal.mark_reconnect_connected(generation);
                             terminal.status = format!("Connected to {}", profile_endpoint(&profile));
+                            if let Err(error) = advance_shell_location(terminal) { terminal.sftp.status = error.to_string(); }
                         },
                     ) else {
                         continue;
@@ -313,7 +314,14 @@ pub(super) fn spawn_session_monitor(
                                 terminal.status =
                                     format!("Connected to {}", profile_endpoint(&profile));
                             }
+                            if let SftpBrowserEvent::Failed { request_id: Some(id), .. } = &event
+                                && terminal.sftp.shell_location.as_ref().is_some_and(|location| location.request_id == Some(*id)) {
+                                terminal.sftp.shell_location = None;
+                            }
                             apply_sftp_event(&mut terminal.sftp, event);
+                            if let Err(error) = advance_shell_location(terminal) {
+                                terminal.sftp.status = error.to_string();
+                            }
                             if !terminal.sftp.loading {
                                 match terminal.sftp.begin_pending_auto_refresh() {
                                     Ok(Some(request)) => {

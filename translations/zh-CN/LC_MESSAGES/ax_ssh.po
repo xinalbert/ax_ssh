@@ -898,6 +898,9 @@ msgstr "新名称"
 msgid "Next Tab"
 msgstr "下一个标签页"
 
+msgid "Next command"
+msgstr "下一条命令"
+
 msgid "No failed transfers"
 msgstr "没有失败的传输"
 
@@ -966,6 +969,9 @@ msgstr "打开新的本地 Shell 标签页"
 
 msgid "Open a saved session or create a new tab."
 msgstr "打开已保存的会话或新建标签页。"
+
+msgid "Open directory in SFTP"
+msgstr "在 SFTP 中打开目录"
 
 msgid "Open folder"
 msgstr "打开文件夹"
@@ -1077,6 +1083,9 @@ msgstr "预览"
 
 msgid "Previous Tab"
 msgstr "上一个标签页"
+
+msgid "Previous command"
+msgstr "上一条命令"
 
 msgid "Primary readable text"
 msgstr "主要可读文字"
@@ -1398,6 +1407,9 @@ msgstr "选择检测到的设备，或手动输入端口名称。"
 
 msgid "Select all files"
 msgstr "选择所有文件"
+
+msgid "Select command output"
+msgstr "选择命令输出"
 
 msgid "Select the transport used by this saved connection."
 msgstr "选择此已保存连接使用的传输方式。"

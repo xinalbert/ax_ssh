@@ -8,7 +8,19 @@ impl AppState {
             .iter()
             .map(|tab| WorkspaceTabSummary {
                 id: tab.id,
-                title: tab.title.clone(),
+                title: match &tab.kind {
+                    WorkspaceTabKind::Terminal(t) if t.connected => {
+                        use ax_ssh::terminal::ShellProgress;
+                        match t.terminal.as_ref().and_then(TerminalModel::shell_progress) {
+                            Some(ShellProgress::Normal(n)) => format!("[{n}%] {}", tab.title),
+                            Some(ShellProgress::Paused(n)) => format!("[Ⅱ {n}%] {}", tab.title),
+                            Some(ShellProgress::Error(n)) => format!("[! {n}%] {}", tab.title),
+                            Some(ShellProgress::Indeterminate) => format!("[…] {}", tab.title),
+                            None => tab.title.clone(),
+                        }
+                    }
+                    _ => tab.title.clone(),
+                },
                 kind: tab.kind.name(),
                 connected: matches!(
                     &tab.kind,
@@ -354,6 +366,7 @@ impl AppState {
                         };
                         sftp.path = snapshot.sftp_remote_path.clone();
                         Box::new(TerminalTabState {
+                            ssh_peer: None,
                             media: crate::app::terminal_media::MediaState::default(),
                             backend,
                             worker: None,
@@ -397,6 +410,7 @@ impl AppState {
                             self.sessions.settings.terminal.osc52_clipboard,
                         );
                         Box::new(TerminalTabState {
+                            ssh_peer: None,
                             media: crate::app::terminal_media::MediaState::default(),
                             backend: TerminalBackend::Local,
                             worker: None,

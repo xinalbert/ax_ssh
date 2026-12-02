@@ -395,6 +395,7 @@ impl SftpBrowserState {
     }
 
     pub(in crate::app) fn prepare_for_reconnect(&mut self) {
+        self.shell_location = None;
         self.reset_navigation();
         self.open = false;
         self.loading = false;

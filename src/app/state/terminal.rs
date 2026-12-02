@@ -343,6 +343,10 @@ impl TerminalTabState {
                 ..
             } => {
                 if *current != attempt_id {
+                    self.ssh_peer = None;
+                    if let Some(model) = &mut self.terminal {
+                        model.clear_shell_integration();
+                    }
                     self.connection_latency = super::ConnectionLatency::default();
                 }
                 *current = attempt_id;
@@ -360,6 +364,11 @@ impl TerminalTabState {
                 attempt_id: current,
                 ..
             } => {
+                if *current != attempt_id
+                    && let Some(model) = &mut self.terminal
+                {
+                    model.clear_shell_integration();
+                }
                 *current = attempt_id;
                 true
             }
@@ -376,6 +385,11 @@ impl TerminalTabState {
                 attempt_id: current,
                 ..
             } => {
+                if *current != attempt_id
+                    && let Some(model) = &mut self.terminal
+                {
+                    model.clear_shell_integration();
+                }
                 *current = attempt_id;
                 true
             }

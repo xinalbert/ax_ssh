@@ -898,6 +898,9 @@ msgstr "Нова назва"
 msgid "Next Tab"
 msgstr "Наступна вкладка"
 
+msgid "Next command"
+msgstr "Наступна команда"
+
 msgid "No failed transfers"
 msgstr "Немає невдалих передач"
 
@@ -966,6 +969,9 @@ msgstr "Відкрити нову вкладку локальної оболон
 
 msgid "Open a saved session or create a new tab."
 msgstr "Відкрийте збережений сеанс або створіть нову вкладку."
+
+msgid "Open directory in SFTP"
+msgstr "Відкрити каталог у SFTP"
 
 msgid "Open folder"
 msgstr "Відкрити теку"
@@ -1077,6 +1083,9 @@ msgstr "Попередній перегляд"
 
 msgid "Previous Tab"
 msgstr "Попередня вкладка"
+
+msgid "Previous command"
+msgstr "Попередня команда"
 
 msgid "Primary readable text"
 msgstr "Основний читабельний текст"
@@ -1398,6 +1407,9 @@ msgstr "Виберіть виявлений пристрій або введіт
 
 msgid "Select all files"
 msgstr "Виділити всі файли"
+
+msgid "Select command output"
+msgstr "Виділити вивід команди"
 
 msgid "Select the transport used by this saved connection."
 msgstr "Виберіть транспорт для цього збереженого з’єднання."

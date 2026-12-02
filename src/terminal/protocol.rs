@@ -126,6 +126,7 @@ impl ExtendedMouseModes {
 
 pub(super) struct ProtocolHandler<'a> {
     pub(super) term: &'a mut Term<TerminalEventListener>,
+    pub(super) shell: &'a mut super::shell::ShellIntegration,
     pub(super) events: &'a TerminalEventListener,
     pub(super) mouse_modes: &'a mut ExtendedMouseModes,
     pub(super) saved_private_modes: &'a mut SavedPrivateModes,
@@ -133,6 +134,37 @@ pub(super) struct ProtocolHandler<'a> {
     pub(super) grid_metrics: &'a mut Option<TerminalGridMetrics>,
     pub(super) layout_size: TerminalSize,
     pub(super) selection_invalidation_revision: &'a mut u64,
+}
+
+impl ProtocolHandler<'_> {
+    fn mark_blank_output_line(&mut self) {
+        let Some(context) = self.shell.output_context() else {
+            return;
+        };
+        if self.term.mode().contains(TermMode::ALT_SCREEN) {
+            return;
+        }
+        let line = self.term.grid().cursor.point.line;
+        if self.term.grid()[line][..]
+            .iter()
+            .all(|cell| cell.shell_context() == 0 && super::render::is_default_blank(cell))
+        {
+            self.term.grid_mut()[line][alacritty_terminal::index::Column(0)]
+                .set_shell_context(context);
+        }
+    }
+
+    fn update_shell_template(&mut self) {
+        // A restored cursor may have a template from another command or page.
+        let id = if self.term.mode().contains(TermMode::ALT_SCREEN) {
+            0
+        } else {
+            self.shell.current_id()
+        };
+        if self.term.grid().cursor.template.shell_context() != id {
+            self.term.grid_mut().cursor.template.set_shell_context(id);
+        }
+    }
 }
 
 // Forward the terminal actions implemented by the locked Alacritty core.
@@ -150,7 +182,7 @@ impl Handler for ProtocolHandler<'_> {
         fn set_title(title: Option<String>);
         fn set_cursor_style(style: Option<CursorStyle>);
         fn set_cursor_shape(shape: CursorShape);
-        fn input(character: char);
+
         fn input_boundary();
         fn goto(line: i32, column: usize);
         fn goto_line(line: i32);
@@ -168,13 +200,13 @@ impl Handler for ProtocolHandler<'_> {
         fn move_backward(columns: usize);
         fn move_down_and_cr(rows: usize);
         fn move_up_and_cr(rows: usize);
-        fn put_tab(count: u16);
+
         fn backspace();
         fn carriage_return();
-        fn linefeed();
+
         fn bell();
         fn substitute();
-        fn newline();
+
         fn set_horizontal_tabstop();
         fn scroll_up(rows: usize);
         fn scroll_down(rows: usize);
@@ -193,7 +225,7 @@ impl Handler for ProtocolHandler<'_> {
         fn selective_clear_line(mode: LineClearMode);
         fn selective_clear_screen(mode: ClearMode);
         fn copy_rectangle(source: Rectangle, top: u16, left: u16);
-        fn fill_rectangle(area: Rectangle, character: char);
+
         fn erase_rectangle(area: Rectangle, selective: bool);
         fn clear_tabs(mode: TabulationClearMode);
         fn soft_reset();
@@ -219,6 +251,37 @@ impl Handler for ProtocolHandler<'_> {
         fn push_keyboard_mode(mode: KeyboardModes);
         fn pop_keyboard_modes(count: u16);
         fn set_keyboard_mode(mode: KeyboardModes, behavior: KeyboardModesApplyBehavior);
+    }
+
+    fn shell_integration(&mut self, params: &[&[u8]]) {
+        if !self.term.mode().contains(TermMode::ALT_SCREEN) || matches!(params, [b"9", b"4", ..]) {
+            self.shell.dispatch(params);
+        }
+    }
+
+    fn input(&mut self, character: char) {
+        self.update_shell_template();
+        self.term.input(character);
+    }
+
+    fn linefeed(&mut self) {
+        self.mark_blank_output_line();
+        self.term.linefeed();
+    }
+
+    fn newline(&mut self) {
+        self.mark_blank_output_line();
+        self.term.newline();
+    }
+
+    fn put_tab(&mut self, count: u16) {
+        self.update_shell_template();
+        self.term.put_tab(count);
+    }
+
+    fn fill_rectangle(&mut self, area: Rectangle, character: char) {
+        self.update_shell_template();
+        self.term.fill_rectangle(area, character);
     }
 
     fn dynamic_color_sequence(&mut self, prefix: String, index: usize, terminator: &str) {
@@ -276,6 +339,7 @@ impl Handler for ProtocolHandler<'_> {
         *self.mouse_modes = ExtendedMouseModes::default();
         *self.saved_private_modes = SavedPrivateModes::default();
         let fixed = self.term.mode().contains(TermMode::FIXED_COLUMNS);
+        self.shell.clear();
         self.term.reset_state();
         if fixed {
             self.term

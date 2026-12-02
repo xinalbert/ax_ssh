@@ -10,6 +10,8 @@ mod model;
 mod protocol;
 mod render;
 mod selection;
+mod shell;
+pub use shell::{ShellCommandView, ShellDirectory, ShellProgress};
 #[cfg(test)]
 mod tests;
 
@@ -301,6 +303,7 @@ pub struct TerminalStyledRun {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TerminalStyledLine {
+    pub failed_prompt: bool,
     pub revision: u64,
     pub size: TerminalLineSize,
     /// Empty maps denote identity. Unmapped trailing cells keep their columns.
@@ -447,6 +450,7 @@ pub struct TerminalMouseEvent {
 pub struct TerminalModel {
     term: Term<TerminalEventListener>,
     processor: Processor,
+    shell: shell::ShellIntegration,
     protocol_events: Receiver<TerminalProtocolEvent>,
     protocol_listener: TerminalEventListener,
     query_palette: TerminalQueryPalette,

@@ -184,6 +184,20 @@ pub(super) fn wire_panes(
                 window_id,
             );
         }
+        if command.as_str() == "shell-directory" {
+            super::targets::open_terminal_remote_path(
+                &state_for_command,
+                &router_for_command,
+                window_id,
+                tab_id,
+                super::targets::RemoteLocation::CurrentDirectory,
+                &ui_for_command,
+                &runtime_for_command,
+                &font_registry_for_command,
+                &terminal_font_started_for_command,
+            );
+            return true;
+        }
         if command.as_str() == "close" {
             return close_terminal_child_pane(
                 &router_for_command,

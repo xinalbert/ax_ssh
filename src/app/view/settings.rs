@@ -524,6 +524,7 @@ pub(in crate::app) fn terminal_render_line(line: RenderedTerminalLine) -> Termin
         .map(|column| column as i32)
         .collect::<Vec<_>>();
     TerminalRenderLine {
+        failed_prompt: line.failed_prompt,
         line_size: match line.size {
             ax_ssh::terminal::TerminalLineSize::Normal => 0,
             ax_ssh::terminal::TerminalLineSize::DoubleWidth => 1,

@@ -898,6 +898,9 @@ msgstr "새 이름"
 msgid "Next Tab"
 msgstr "다음 탭"
 
+msgid "Next command"
+msgstr "다음 명령"
+
 msgid "No failed transfers"
 msgstr "실패한 전송 없음"
 
@@ -966,6 +969,9 @@ msgstr "새 로컬 셸 탭 열기"
 
 msgid "Open a saved session or create a new tab."
 msgstr "저장된 세션을 열거나 새 탭을 만드세요."
+
+msgid "Open directory in SFTP"
+msgstr "SFTP에서 디렉터리 열기"
 
 msgid "Open folder"
 msgstr "폴더 열기"
@@ -1077,6 +1083,9 @@ msgstr "미리 보기"
 
 msgid "Previous Tab"
 msgstr "이전 탭"
+
+msgid "Previous command"
+msgstr "이전 명령"
 
 msgid "Primary readable text"
 msgstr "읽기 쉬운 기본 글자"
@@ -1398,6 +1407,9 @@ msgstr "감지된 장치를 선택하거나 포트 이름을 직접 입력하세
 
 msgid "Select all files"
 msgstr "모든 파일 선택"
+
+msgid "Select command output"
+msgstr "명령 출력 선택"
 
 msgid "Select the transport used by this saved connection."
 msgstr "이 저장된 연결에 사용할 전송 방식을 선택하세요."

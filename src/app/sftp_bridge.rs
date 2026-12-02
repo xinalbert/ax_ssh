@@ -8,7 +8,9 @@ mod transfers;
 pub(super) use self::drag::handle_native_dropped_file_on_remote_pane;
 use self::drag::*;
 use self::files::*;
-pub(super) use self::navigation::{load_local_directory, navigate_sftp_tab_to_path};
+pub(super) use self::navigation::{
+    advance_shell_location, load_local_directory, navigate_sftp_tab_to_path,
+};
 pub(in crate::app) use self::transfers::requeue_transfer_intents;
 use self::transfers::*;
 

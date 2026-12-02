@@ -477,3 +477,52 @@ async fn sftp_monitor_routes_directory_transfer_and_write_events_to_the_current_
     }
     finish(sender, task).await;
 }
+
+#[tokio::test]
+async fn sftp_initial_file_location_survives_the_page_before_connected() {
+    let fixture = Fixture::new(ConnectionTarget::Sftp);
+    let peer = state::SshPeer::from_config(fixture.profile.ssh().unwrap());
+    {
+        let mut app = fixture.state.lock().unwrap();
+        let terminal = app.terminal_mut(fixture.tab).unwrap();
+        terminal.ssh_peer = Some(peer.clone());
+        terminal.sftp.shell_location = Some(state::ShellLocation {
+            peer,
+            directory: "/srv/a".into(),
+            entry: Some("error.log".into()),
+            request_id: None,
+        });
+    }
+    let (sender, task) = fixture.monitor(ConnectionTarget::Sftp);
+    for event in [
+        SshSessionEvent::Sftp(SftpBrowserEvent::Opened {
+            home: "/home/test".into(),
+        }),
+        SshSessionEvent::Sftp(SftpBrowserEvent::DirectoryPage {
+            request_id: None,
+            path: "/srv/a".into(),
+            entries: vec![ax_ssh::sftp::SftpEntry {
+                name: "error.log".into(),
+                path: "/srv/a/error.log".into(),
+                is_dir: false,
+                is_symlink: false,
+                size: 8,
+                modified: None,
+            }],
+            append: false,
+            has_more: false,
+            truncated: false,
+        }),
+        SshSessionEvent::Connected,
+    ] {
+        sender.send(event).await.unwrap();
+    }
+    fixture
+        .wait(|t| {
+            t.connected
+                && t.sftp.selected.contains("/srv/a/error.log")
+                && t.sftp.shell_location.is_none()
+        })
+        .await;
+    finish(sender, task).await;
+}

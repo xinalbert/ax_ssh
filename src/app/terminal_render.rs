@@ -113,6 +113,7 @@ pub(super) struct RenderedTerminal {
 }
 
 pub(super) struct RenderedTerminalLine {
+    pub(super) failed_prompt: bool,
     pub(super) size: ax_ssh::terminal::TerminalLineSize,
     pub(super) source_revision: u64,
     pub(super) render_cache_key: u64,
@@ -295,6 +296,7 @@ fn render_line(
     let backgrounds = merged_background_runs(&runs, palette.background);
     let decorations = compact_decoration_runs(&runs);
     RenderedTerminalLine {
+        failed_prompt: line.failed_prompt,
         size: line.size,
         source_revision: line.revision,
         render_cache_key,

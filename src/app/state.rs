@@ -168,6 +168,7 @@ impl WorkspaceTab {
 pub(super) struct TerminalTabState {
     pub(super) media: super::terminal_media::MediaState,
     pub(super) backend: TerminalBackend,
+    pub(super) ssh_peer: Option<SshPeer>,
     pub(super) worker: Option<TerminalWorker>,
     pub(super) terminal: Option<TerminalModel>,
     output_frame_pending: bool,
@@ -318,8 +319,50 @@ struct PendingSftpNavigation {
     requested: String,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct SshPeer {
+    pub(super) host: String,
+    port: u16,
+    username: String,
+}
+
+impl SshPeer {
+    pub(super) fn from_config(config: &ax_ssh::config::SshConfig) -> Self {
+        Self {
+            host: config.host.clone(),
+            port: config.port,
+            username: config.username.clone(),
+        }
+    }
+
+    pub(super) fn matches(&self, config: &ax_ssh::config::SshConfig) -> bool {
+        self.host == config.host && self.port == config.port && self.username == config.username
+    }
+}
+
+/// A user-requested location is consumed by one SFTP connection and directory request.
+pub(super) struct ShellLocation {
+    pub(super) peer: SshPeer,
+    pub(super) directory: String,
+    pub(super) entry: Option<String>,
+    pub(super) request_id: Option<u64>,
+}
+
+impl ShellLocation {
+    pub(super) fn directory_request(&self) -> String {
+        // SFTP address input trims outer whitespace. A final dot keeps a literal
+        // trailing space inside the path until remote path normalization.
+        if self.directory.ends_with(char::is_whitespace) {
+            format!("{}/.", self.directory)
+        } else {
+            self.directory.clone()
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct SftpBrowserState {
+    pub(super) shell_location: Option<ShellLocation>,
     pub(super) open: bool,
     pub(super) loading: bool,
     pub(super) home: String,

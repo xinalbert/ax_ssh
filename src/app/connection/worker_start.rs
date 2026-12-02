@@ -45,9 +45,15 @@ pub(super) fn start_session_worker(
             anyhow::bail!("session profile changed before the worker started");
         }
         if target == ConnectionTarget::Sftp {
-            let initial_path = app
-                .terminal(tab_id)
-                .and_then(|terminal| terminal.sftp_initial_path.clone());
+            let initial_path = app.terminal(tab_id).and_then(|terminal| {
+                terminal
+                    .sftp
+                    .shell_location
+                    .as_ref()
+                    .filter(|location| profile.ssh().is_some_and(|ssh| location.peer.matches(ssh)))
+                    .map(|location| location.directory_request())
+                    .or_else(|| terminal.sftp_initial_path.clone())
+            });
             if let Some(initial_path) = initial_path
                 && let Some(ssh) = profile.ssh_mut()
             {
@@ -100,6 +106,7 @@ pub(super) fn start_session_worker(
         if !terminal.set_ssh_attempt(Some(attempt_id)) {
             anyhow::bail!("terminal tab is not an SSH terminal");
         }
+        terminal.ssh_peer = profile.ssh().map(state::SshPeer::from_config);
         terminal.worker = Some(TerminalWorker::Ssh(worker));
         terminal.enable_reconnect();
         terminal.worker_running = true;

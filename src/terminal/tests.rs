@@ -15,6 +15,7 @@ mod protocol_private_modes;
 mod protocol_protection;
 mod protocol_rectangles;
 mod protocol_vt52;
+mod shell;
 
 #[test]
 fn parses_colored_output_and_carriage_return_updates() {

@@ -116,6 +116,9 @@ impl TerminalModel {
         };
 
         let grid = self.term.grid();
+        if std::mem::take(&mut self.shell.refresh_marks) {
+            damaged.fill(true);
+        }
         let top = -(display_offset as i32);
         let bottom = top + rows as i32;
         if display_offset > 0
@@ -152,7 +155,9 @@ impl TerminalModel {
             for physical in start..end {
                 let row = (physical - top) as usize;
                 let columns = visual.get((physical - paragraph.start) as usize);
-                let line = styled_line(&self.term, &self.query_palette, Line(physical), columns);
+                let mut line =
+                    styled_line(&self.term, &self.query_palette, Line(physical), columns);
+                line.failed_prompt = self.shell.failed_prompt(&grid[Line(physical)][..]);
                 replacements.push((row, line));
                 damaged[row] = false;
             }
@@ -165,6 +170,7 @@ impl TerminalModel {
             let current = &self.snapshot_lines[row];
             if current.revision != 0
                 && current.runs == line.runs
+                && current.failed_prompt == line.failed_prompt
                 && current.size == line.size
                 && current.visual_to_logical == line.visual_to_logical
                 && current.visual_rtl == line.visual_rtl
@@ -261,7 +267,7 @@ pub(super) fn occupied_end_column(
         .find(|column| !is_default_blank(&grid[line][Column(*column)]))
 }
 
-fn is_default_blank(cell: &Cell) -> bool {
+pub(super) fn is_default_blank(cell: &Cell) -> bool {
     cell.c == ' '
         && cell.bidi_prefix().is_empty()
         && cell
@@ -699,6 +705,7 @@ fn styled_line(
     };
     if let Some(visual) = visual.filter(|visual| !visual.is_empty()) {
         return TerminalStyledLine {
+            failed_prompt: false,
             revision: 0,
             size,
             runs: bidi_runs(term, palette, line, columns, canvas_background, visual),

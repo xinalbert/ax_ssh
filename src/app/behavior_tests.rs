@@ -1403,3 +1403,67 @@ fn sftp_all_task_callbacks_follow_the_current_page_and_cancel_unselected_rows() 
         },
     );
 }
+
+#[test]
+fn shell_menu_and_sftp_click_use_the_original_output_directory() {
+    isolated(
+        "shell_menu_and_sftp_click_use_the_original_output_directory",
+        || {
+            let harness = Harness::new();
+            let (id, sftp) = {
+                let mut app = harness.state.lock().unwrap();
+                let id = app.open_terminal_tab(&harness.profile);
+                let tab = app.terminal_mut(id).unwrap();
+                tab.connected = true;
+                let peer = state::SshPeer::from_config(harness.profile.ssh().unwrap());
+                tab.ssh_peer = Some(peer.clone());
+                tab.terminal.as_mut().unwrap().process(b"\x1b]7;file://fixture.invalid/srv/a\x07\x1b]133;A\x07$ \x1b]133;B\x07build\r\n\x1b]133;C\x07./error.log\r\n\x1b]133;D;7\x07\x1b]7;file://fixture.invalid/srv/b\x07\x1b]9;4;1;47\x07");
+                let sftp = app.open_sftp_tab_with_companion(&harness.profile, Some(id));
+                let tab = app.terminal_mut(sftp).unwrap();
+                tab.connected = true;
+                tab.ssh_peer = Some(peer);
+                tab.sftp.open = true;
+                tab.sftp.path = "/srv/a".into();
+                tab.sftp.entries = vec![ax_ssh::sftp::SftpEntry {
+                    name: "error.log".into(),
+                    path: "/srv/a/error.log".into(),
+                    is_dir: false,
+                    is_symlink: false,
+                    size: 5,
+                    modified: None,
+                }];
+                assert!(harness.router.activate_tab(MAIN_WINDOW_ID, id, &mut app));
+                assert!(
+                    app.tab_summaries()
+                        .iter()
+                        .find(|tab| tab.id == id)
+                        .unwrap()
+                        .title
+                        .starts_with("[47%]")
+                );
+                (id.to_string(), sftp)
+            };
+            let shell = harness.ui.global::<TerminalShell>();
+            let info = shell.invoke_info(id.clone().into(), 1, 2);
+            assert!(info.openable && info.command && info.has_marks);
+            assert_eq!(info.directory, "fixture.invalid:/srv/b");
+            assert!(info.exit_status.contains('7'));
+            assert_eq!(
+                shell
+                    .invoke_select(id.clone().into(), "command-output".into(), 1, 2)
+                    .output,
+                "./error.log"
+            );
+            assert!(
+                harness
+                    .ui
+                    .invoke_activate_terminal_target(id.into(), 1, 2, true, false)
+            );
+            let app = harness.state.lock().unwrap();
+            assert_eq!(app.active_tab_id(), Some(sftp));
+            let browser = &app.terminal(sftp).unwrap().sftp;
+            assert!(browser.selected.contains("/srv/a/error.log"));
+            assert!(browser.shell_location.is_none());
+        },
+    );
+}

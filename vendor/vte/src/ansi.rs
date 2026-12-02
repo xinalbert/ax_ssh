@@ -264,6 +264,12 @@ impl<T: Timeout> Processor<T> {
         Self::default()
     }
 
+    /// Discard a partial sequence or UTF-8 scalar when the input stream is replaced.
+    pub fn discard_incomplete_input(&mut self) {
+        self.parser = crate::Parser::new();
+        self.state.preceding_char = None;
+    }
+
     /// Synchronized update timeout.
     pub fn sync_timeout(&self) -> &T {
         &self.state.sync_timeout
@@ -666,6 +672,9 @@ pub trait Handler {
 
     /// Set hyperlink.
     fn set_hyperlink(&mut self, _: Option<Hyperlink>) {}
+
+    /// Shell metadata and progress from complete OSC 7, 9;4, 133 or 633 sequences.
+    fn shell_integration(&mut self, _: &[&[u8]]) {}
 
     /// Set mouse cursor icon.
     fn set_mouse_cursor_icon(&mut self, _: CursorIcon) {}
@@ -1385,6 +1394,9 @@ where
                     }
                 }
             },
+
+            b"7" | b"133" | b"633" => self.handler.shell_integration(params),
+            b"9" if matches!(params, [_, b"4", ..]) => self.handler.shell_integration(params),
 
             // Hyperlink.
             b"8" if params.len() > 2 => {

@@ -52,6 +52,9 @@ pub(in crate::app) fn resume_existing_local_shell(
             return Ok(());
         }
         let (worker, events) = LocalShellHandle::spawn(shell.clone(), columns, rows);
+        if let Some(model) = &mut terminal.terminal {
+            model.clear_shell_integration();
+        }
         terminal.worker = Some(TerminalWorker::Local(worker));
         terminal.worker_running = true;
         terminal.connected = false;

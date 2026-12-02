@@ -54,7 +54,7 @@ pub(super) fn terminal_target_for_pane(
     tab_id: Uuid,
     row: i32,
     column: i32,
-) -> Option<TerminalTarget> {
+) -> Option<(TerminalTarget, state::TerminalConnectionId)> {
     let row = usize::try_from(row).ok()?;
     let column = usize::try_from(column).ok()?;
     let app = state.lock().ok()?;
@@ -67,10 +67,11 @@ pub(super) fn terminal_target_for_pane(
     }
     let terminal_model = terminal.terminal_for_visible_cells()?;
     if let Some((uri, _, _)) = terminal_model.hyperlink_at_cell(row, column) {
-        return Some(TerminalTarget::Url(uri));
+        return Some((TerminalTarget::Url(uri), terminal.connection_id()));
     }
     let context = terminal_model.visible_logical_line_target_context_at_cell(row, column)?;
-    terminal_target_match_at_context(&context).map(|target_match| target_match.target)
+    terminal_target_match_at_context(&context)
+        .map(|target_match| (target_match.target, terminal.connection_id()))
 }
 
 pub(super) fn terminal_target_highlight_for_pane(
@@ -130,13 +131,141 @@ pub(super) fn terminal_target_highlight_for_pane(
     })
 }
 
+pub(super) enum RemoteLocation {
+    Printed {
+        connection: state::TerminalConnectionId,
+        path: String,
+        row: usize,
+        column: usize,
+    },
+    CurrentDirectory,
+}
+
+fn shell_peer_host(app: &AppState, terminal_id: Uuid) -> Option<&str> {
+    let terminal = app.terminal(terminal_id)?;
+    let (profile, _) = terminal.ssh_route()?;
+    let peer = terminal.ssh_peer.as_ref()?;
+    let saved = app
+        .sessions
+        .sessions
+        .iter()
+        .find(|p| p.id == profile)?
+        .ssh()?;
+    if !peer.matches(saved) {
+        return None;
+    }
+    if let Some(companion) = app
+        .sftp_companion_id(terminal_id)
+        .and_then(|id| app.terminal(id))
+        && companion
+            .ssh_peer
+            .as_ref()
+            .is_some_and(|other| other != peer)
+    {
+        return None;
+    }
+    Some(&peer.host)
+}
+
+enum SftpLocation {
+    Path(String),
+    Shell(state::ShellLocation),
+}
+
+impl SftpLocation {
+    fn shell(peer: &state::SshPeer, path: &str, printed: bool) -> Self {
+        let target = path
+            .rsplit_once('/')
+            .filter(|(_, name)| printed && !matches!(*name, "" | "." | ".."));
+        let (directory, entry) = match target {
+            Some((parent, name)) => (
+                if parent.is_empty() { "/" } else { parent },
+                Some(name.to_owned()),
+            ),
+            None => (path, None),
+        };
+        Self::Shell(state::ShellLocation {
+            peer: peer.clone(),
+            directory: directory.to_owned(),
+            entry,
+            request_id: None,
+        })
+    }
+}
+
+fn resolve_remote_location(
+    app: &AppState,
+    tab: Uuid,
+    location: RemoteLocation,
+) -> Option<SftpLocation> {
+    use ax_ssh::terminal::ShellDirectory;
+    let terminal = app.terminal(tab)?;
+    let model = terminal.terminal_for_visible_cells()?;
+    match location {
+        RemoteLocation::CurrentDirectory => {
+            let path = model
+                .reported_directory()
+                .path_for_host(shell_peer_host(app, tab)?)?;
+            Some(SftpLocation::shell(
+                terminal.ssh_peer.as_ref()?,
+                path,
+                false,
+            ))
+        }
+        RemoteLocation::Printed {
+            connection,
+            path,
+            row,
+            column,
+        } => {
+            if terminal.connection_id() != connection {
+                return None;
+            }
+            let context = model.visible_logical_line_target_context_at_cell(row, column)?;
+            let matched = terminal_target_match_at_context(&context)?;
+            if !matches!(&matched.target, TerminalTarget::RemotePath(current) if *current == path) {
+                return None;
+            }
+            let directory = model.directory_at_cell(row, column);
+            for segment in matched.segments {
+                let (from, to) = model.visible_row_cell_span_for_characters(
+                    segment.row,
+                    segment.start,
+                    segment.end,
+                )?;
+                if (from..to).any(|col| model.directory_at_cell(segment.row, col) != directory) {
+                    return None;
+                }
+            }
+            if matches!(directory, ShellDirectory::Unreported) {
+                return Some(SftpLocation::Path(path));
+            }
+            let cwd = directory.path_for_host(shell_peer_host(app, tab)?)?;
+            let full_path = if path.starts_with('/') {
+                path
+            } else {
+                format!(
+                    "{}/{}",
+                    cwd.trim_end_matches('/'),
+                    path.strip_prefix("./").unwrap_or(&path)
+                )
+            };
+            Some(SftpLocation::shell(
+                terminal.ssh_peer.as_ref()?,
+                &full_path,
+                true,
+            ))
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn open_terminal_remote_path(
     state: &Arc<Mutex<AppState>>,
     window_router: &WindowRouter,
     window_id: Uuid,
     terminal_tab_id: Uuid,
-    path: String,
+    location: RemoteLocation,
     ui: &slint::Weak<AppWindow>,
     runtime: &Handle,
     font_registry: &Arc<Mutex<FontRegistry>>,
@@ -147,7 +276,7 @@ pub(super) fn open_terminal_remote_path(
         NewSftp(Uuid),
     }
 
-    let route = (|| -> Result<PathRoute> {
+    let route = (|| -> Result<(PathRoute, SftpLocation)> {
         let mut app = state
             .lock()
             .map_err(|_| anyhow::anyhow!("state lock poisoned"))?;
@@ -166,6 +295,8 @@ pub(super) fn open_terminal_remote_path(
                 .map(|(profile_id, _)| profile_id)
                 .context("remote paths require an SSH terminal")?
         };
+        let location = resolve_remote_location(&app, terminal_tab_id, location)
+            .context("reported directory does not match this SSH connection")?;
         if let Some(sftp_tab_id) = app.sftp_companion_id(terminal_tab_id) {
             if !window_router
                 .tab_ids(window_id, &app)
@@ -176,16 +307,35 @@ pub(super) fn open_terminal_remote_path(
             if !app.activate_tab(sftp_tab_id) {
                 anyhow::bail!("SFTP companion is no longer available");
             }
-            Ok(PathRoute::ExistingSftp(sftp_tab_id))
+            Ok((PathRoute::ExistingSftp(sftp_tab_id), location))
         } else {
-            Ok(PathRoute::NewSftp(profile_id))
+            Ok((PathRoute::NewSftp(profile_id), location))
         }
     })();
 
     match route {
-        Ok(PathRoute::ExistingSftp(sftp_tab_id)) => {
+        Ok((PathRoute::ExistingSftp(sftp_tab_id), location)) => {
             window_router.set_active(window_id, sftp_tab_id);
-            match navigate_sftp_tab_to_path(state, sftp_tab_id, path) {
+            let result = match location {
+                SftpLocation::Shell(location) => state
+                    .lock()
+                    .map_err(|_| anyhow::anyhow!("state lock poisoned"))
+                    .and_then(|mut app| {
+                        let terminal = app
+                            .terminal_mut(sftp_tab_id)
+                            .context("SFTP companion is missing")?;
+                        anyhow::ensure!(
+                            terminal.connected
+                                || terminal.worker_running
+                                || !matches!(terminal.ssh_phase, SshConnectionPhase::Idle),
+                            "SFTP companion is not connected"
+                        );
+                        terminal.sftp.shell_location = Some(location);
+                        advance_shell_location(terminal)
+                    }),
+                SftpLocation::Path(path) => navigate_sftp_tab_to_path(state, sftp_tab_id, path),
+            };
+            match result {
                 Ok(()) => {
                     log_ui_action_outcome("terminal.open-target", "sftp-existing");
                     refresh_workspace(ui, state);
@@ -197,7 +347,7 @@ pub(super) fn open_terminal_remote_path(
                 }
             }
         }
-        Ok(PathRoute::NewSftp(profile_id)) => {
+        Ok((PathRoute::NewSftp(profile_id), location)) => {
             let connection = ConnectionContext::new(
                 ui.clone(),
                 state.clone(),
@@ -205,16 +355,23 @@ pub(super) fn open_terminal_remote_path(
                 font_registry.clone(),
                 terminal_font_started.clone(),
             );
+            let (initial_path, shell_location) = match location {
+                SftpLocation::Path(path) => (Some(path), None),
+                SftpLocation::Shell(location) => (None, Some(location)),
+            };
             let _ = request_profile_connection(
                 &connection,
                 profile_id,
                 ConnectionTarget::Sftp,
                 Some(terminal_tab_id),
-                Some(path),
+                initial_path,
                 None,
                 {
                     let router = window_router.clone();
                     move |new_tab_id, app| {
+                        if let Some(terminal) = app.terminal_mut(new_tab_id) {
+                            terminal.sftp.shell_location = shell_location;
+                        }
                         router.include_tab(window_id, new_tab_id)
                             && router.activate_tab(window_id, new_tab_id, app)
                     }
@@ -256,6 +413,90 @@ pub(super) fn wire_targets(
     window_router: WindowRouter,
     window_id: Uuid,
 ) {
+    let shell = ui.global::<TerminalShell>();
+    let menu_state = state.clone();
+    let menu_router = window_router.clone();
+    shell.on_info(move |id, row, column| {
+        let info = || {
+            let tab = Uuid::parse_str(&id).ok()?;
+            let app = menu_state.lock().ok()?;
+            if !menu_router.owns_terminal_pane(window_id, tab, &app)
+                || menu_router.workspace_actions_locked(window_id, &app)
+            {
+                return None;
+            }
+            let terminal = app.terminal(tab)?;
+            let model = terminal.terminal_for_visible_cells()?;
+            let status = model.command_status_at(row.try_into().ok()?, column.try_into().ok()?);
+            let mut info = ShellMenuInfo {
+                has_marks: model.has_shell_commands(),
+                command: status.is_some(),
+                exit_status: match status {
+                    Some((true, Some(code))) => format!(" · exit {code}").into(),
+                    Some((true, None)) => " · exit ?".into(),
+                    _ => SharedString::default(),
+                },
+                ..Default::default()
+            };
+            if let ax_ssh::terminal::ShellDirectory::Reported { host, path } =
+                model.reported_directory()
+            {
+                info.directory = if host.is_empty() {
+                    path.clone()
+                } else {
+                    format!("{host}:{path}")
+                }
+                .into();
+                info.openable = terminal.connected
+                    && shell_peer_host(&app, tab).is_some_and(|host| {
+                        model.reported_directory().path_for_host(host).is_some()
+                    });
+            }
+            Some(info)
+        };
+        info().unwrap_or_default()
+    });
+    let select_state = state.clone();
+    let select_router = window_router.clone();
+    let select_ui = ui.as_weak();
+    shell.on_select(move |id, action, row, column| {
+        let select = || {
+            let tab = Uuid::parse_str(&id).ok()?;
+            let mut app = select_state.lock().ok()?;
+            if !select_router.owns_terminal_pane(window_id, tab, &app)
+                || select_router.workspace_actions_locked(window_id, &app)
+            {
+                return None;
+            }
+            let terminal = app.terminal_mut(tab)?;
+            terminal.terminal_for_visible_cells()?;
+            let model = terminal.terminal.as_mut()?;
+            let (row, column) = (usize::try_from(row).ok()?, usize::try_from(column).ok()?);
+            let offset = model.display_offset();
+            let (range, output) = match action.as_str() {
+                "previous-command" | "next-command" => (
+                    model.adjacent_prompt(row, column, action == "previous-command")?,
+                    String::new(),
+                ),
+                "command-output" => {
+                    let selection = model.command_output(row, column)?;
+                    (selection.range, selection.output)
+                }
+                _ => return None,
+            };
+            if offset != model.display_offset() {
+                terminal.discard_pending_terminal_snapshot();
+                // The initiating pane installs the returned replacement selection.
+                drop(app);
+                dispatch_terminal_snapshot(&select_ui, &select_state, tab);
+            }
+            Some(ShellSelection {
+                range: terminal_semantic_selection(range),
+                output: output.into(),
+            })
+        };
+        select().unwrap_or_default()
+    });
     let ui_for_selection = ui.as_weak();
     let state_for_selection = state.clone();
     let router_for_selection = window_router.clone();
@@ -376,7 +617,7 @@ pub(super) fn wire_targets(
         let Some(tab_id) = parse_uuid(tab_id.as_str(), "terminal", &ui_for_target_open) else {
             return false;
         };
-        let Some(target) = terminal_target_for_pane(
+        let Some((target, connection)) = terminal_target_for_pane(
             &state_for_target_open,
             &router_for_target_open,
             window_id,
@@ -399,7 +640,12 @@ pub(super) fn wire_targets(
                     &router_for_target_open,
                     window_id,
                     tab_id,
-                    path,
+                    RemoteLocation::Printed {
+                        connection,
+                        path,
+                        row: row as usize,
+                        column: column as usize,
+                    },
                     &ui_for_target_open,
                     &runtime_for_target_open,
                     &font_registry_for_target_open,
@@ -409,4 +655,67 @@ pub(super) fn wire_targets(
         }
         true
     });
+}
+
+#[cfg(test)]
+mod shell_tests {
+    use super::*;
+
+    fn resolved_path(app: &AppState, tab: Uuid, location: RemoteLocation) -> Option<String> {
+        match resolve_remote_location(app, tab, location)? {
+            SftpLocation::Path(path) => Some(path),
+            SftpLocation::Shell(location) => Some(match location.entry {
+                Some(entry) => format!("{}/{}", location.directory.trim_end_matches('/'), entry),
+                None => location.directory,
+            }),
+        }
+    }
+
+    #[test]
+    fn historical_paths_require_the_original_session_and_matching_peer() {
+        let mut app = AppState::new(
+            ConfigStore::new(
+                std::env::temp_dir().join(format!("osc-route-{}.json", Uuid::new_v4())),
+            ),
+            SessionStore::default(),
+        );
+        let profile = SessionProfile::new("Server", "server", "user");
+        let tab = app.open_terminal_tab(&profile);
+        let peer = state::SshPeer::from_config(profile.ssh().unwrap());
+        app.sessions.sessions.push(profile);
+        let terminal = app.terminal_mut(tab).unwrap();
+        terminal.set_ssh_attempt(Some(Uuid::new_v4()));
+        terminal.ssh_peer = Some(peer);
+        let connection = terminal.connection_id();
+        let model = terminal.terminal.as_mut().unwrap();
+        model.process(b"\x1b]7;file://server/srv/a\x07./error.log\r\n\x1b]7;file://server/srv/b\x07./error.log\r\n");
+        let clicked = |row| RemoteLocation::Printed {
+            connection,
+            row,
+            column: 2,
+            path: "./error.log".into(),
+        };
+        assert_eq!(
+            resolved_path(&app, tab, clicked(0)).as_deref(),
+            Some("/srv/a/error.log")
+        );
+        assert_eq!(
+            resolved_path(&app, tab, RemoteLocation::CurrentDirectory).as_deref(),
+            Some("/srv/b")
+        );
+        let model = app.terminal_mut(tab).unwrap().terminal.as_mut().unwrap();
+        model.process(b"\x1b]7;file://nested/srv/c\x07./error.log\r\n");
+        assert!(resolved_path(&app, tab, clicked(2)).is_none());
+        assert!(resolved_path(&app, tab, RemoteLocation::CurrentDirectory).is_none());
+        assert_eq!(
+            resolved_path(&app, tab, clicked(1)).as_deref(),
+            Some("/srv/b/error.log")
+        );
+        app.sessions.sessions[0].ssh_mut().unwrap().port = 2222;
+        assert!(resolved_path(&app, tab, clicked(0)).is_none());
+        app.terminal_mut(tab)
+            .unwrap()
+            .set_ssh_attempt(Some(Uuid::new_v4()));
+        assert!(resolved_path(&app, tab, clicked(0)).is_none());
+    }
 }

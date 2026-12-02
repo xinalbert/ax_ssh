@@ -48,6 +48,7 @@ export struct TerminalDecorationRun {
 }
 
 export struct TerminalRenderLine {
+    failed_prompt: bool,
     // 0 normal, 1 double-width, 2/3 double-height top/bottom half.
     line_size: int,
     blinking: bool,
@@ -127,8 +128,42 @@ export struct TerminalTargetHighlight {
     segments: [TerminalTargetHighlightSegment],
 }
 
+// Rust computes only this bounded viewport-relative range. TerminalPane keeps
+// it as local interaction state, including the single-cell active case.
+export struct TerminalSemanticSelection {
+    active: bool,
+    anchor_row: int,
+    anchor_column: int,
+    focus_row: int,
+    focus_column: int,
+}
+
+export struct ShellMenuInfo {
+    has_marks: bool,
+    command: bool,
+    exit_status: string,
+    directory: string,
+    openable: bool,
+}
+
+export struct ShellSelection {
+    range: TerminalSemanticSelection,
+    output: string,
+}
+
+// Each window binds these callbacks to its own pane router.
+export global TerminalShell {
+    callback info(string, int, int) -> ShellMenuInfo;
+    callback select(string, string, int, int) -> ShellSelection;
+}
+
 export component TerminalGrid inherits Rectangle {
     in property <TerminalGridView> view;
+    in property <string> terminal-id;
+    private property <int> menu-row;
+    private property <int> menu-column;
+    private property <ShellMenuInfo> shell-info;
+    callback shell-action(string, int, int);
     in property <TerminalSelectionView> selection;
     in property <length> cell-width;
     in property <length> cell-height;
@@ -493,6 +528,12 @@ export component TerminalGrid inherits Rectangle {
             }
         }
 
+        if line.failed_prompt : Rectangle {
+            width: Theme.hairline * 2;
+            height: root.cell-height;
+            background: Theme.danger;
+        }
+
         // Paint selection one terminal cell at a time. Independent cell edges
         // keep fractional logical widths aligned when CJK and Latin share a row.
         selection-overlay := Rectangle {
@@ -693,9 +734,12 @@ export component TerminalGrid inherits Rectangle {
                     root.click-timeout-ticks = 0;
                 }
                 if event.button == PointerEventButton.right
-                    && !root.right-click-pastes
+                    && (!root.right-click-pastes || event.modifiers.shift)
                     && (!root.view.mouse_button_reporting || event.modifiers.shift
                         || (root.mouse-local-selection-priority && !event.modifiers.alt)) {
+                    root.menu-row = row;
+                    root.menu-column = column;
+                    root.shell-info = TerminalShell.info(root.terminal-id, row, column);
                     terminal-context-menu.show-at({ x: self.mouse-x, y: self.mouse-y });
                 } else {
                     root.pointer-down(
@@ -836,8 +880,17 @@ export component TerminalGrid inherits Rectangle {
     private property <bool> menu-connected: root.view.connected;
     private property <bool> menu-has-rows: root.view.row_count > 0;
     terminal-context-menu := FlatActionMenu {
-        context-enabled: !root.right-click-pastes;
-        actions: [
+        context-enabled: true;
+        actions: root.shell-info.has_marks || !root.shell-info.directory.is-empty ? [
+            MenuActions.item("copy", @tr("Copy"), root.selection.active),
+            MenuActions.item("paste", @tr("Paste"), root.menu-connected),
+            MenuActions.item("select-all", @tr("Select All"), root.menu-has-rows),
+            MenuActions.separator(),
+            MenuActions.item("previous-command", @tr("Previous command"), root.shell-info.has_marks),
+            MenuActions.item("next-command", @tr("Next command"), root.shell-info.has_marks),
+            MenuActions.item("command-output", @tr("Select command output") + root.shell-info.exit_status, root.shell-info.command),
+            MenuActions.item("shell-directory", @tr("Open directory in SFTP") + (root.shell-info.directory.is-empty ? "" : " · " + root.shell-info.directory), root.shell-info.openable),
+        ] : [
             MenuActions.item("copy", @tr("Copy"), root.selection.active),
             MenuActions.item("paste", @tr("Paste"), root.menu-connected),
             MenuActions.item("select-all", @tr("Select All"), root.menu-has-rows),
@@ -846,6 +899,7 @@ export component TerminalGrid inherits Rectangle {
             if action == "copy" { root.copy-request(); }
             else if action == "paste" { root.paste-request(); }
             else if action == "select-all" { root.select-all-request(); }
+            else { root.shell-action(action, root.menu-row, root.menu-column); }
         }
     }
 }

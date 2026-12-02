@@ -28,6 +28,7 @@ impl TerminalModel {
         Self {
             term: Term::new(config, &dimensions, protocol_listener.clone()),
             processor: Processor::new(),
+            shell: Default::default(),
             protocol_events,
             protocol_listener,
             query_palette: TerminalQueryPalette::default(),
@@ -80,6 +81,7 @@ impl TerminalModel {
     ) {
         let mut handler = ProtocolHandler {
             term: &mut self.term,
+            shell: &mut self.shell,
             events: &self.protocol_listener,
             mouse_modes: &mut self.extended_mouse_modes,
             saved_private_modes: &mut self.saved_private_modes,
@@ -198,6 +200,7 @@ impl TerminalModel {
         );
         let mut terminal = Self::new(columns, restored_rows, scrollback_lines);
         terminal.process(replay.as_bytes());
+        terminal.clear_shell_integration();
         terminal
     }
 
@@ -645,7 +648,7 @@ impl TerminalModel {
         responses
     }
 
-    fn is_alternate_screen(&self) -> bool {
+    pub(super) fn is_alternate_screen(&self) -> bool {
         self.term.mode().contains(TermMode::ALT_SCREEN)
     }
 }

@@ -6,6 +6,10 @@ pub(in crate::app) fn process_terminal_output(
     terminal: &mut TerminalTabState,
     data: &[u8],
 ) -> Result<TerminalOutputEffects> {
+    let previous_progress = terminal
+        .terminal
+        .as_ref()
+        .and_then(TerminalModel::shell_progress);
     let previous_size = terminal.terminal.as_ref().map(TerminalModel::backend_size);
     let (was_synchronized, previous_sync_revision) = terminal
         .terminal
@@ -55,6 +59,11 @@ pub(in crate::app) fn process_terminal_output(
             terminal.invalidate_selection();
         }
     }
+    let progress_changed = previous_progress
+        != terminal
+            .terminal
+            .as_ref()
+            .and_then(TerminalModel::shell_progress);
     let clipboard_permission_generation = terminal
         .terminal
         .as_ref()
@@ -84,6 +93,7 @@ pub(in crate::app) fn process_terminal_output(
         return Ok(TerminalOutputEffects {
             presentation_hold,
             title_update,
+            progress_changed,
             bell,
             clipboard_store,
             clipboard_generation,
@@ -104,6 +114,7 @@ pub(in crate::app) fn process_terminal_output(
             .context("cannot queue terminal protocol response")?;
     }
     Ok(TerminalOutputEffects {
+        progress_changed,
         presentation_hold,
         title_update,
         bell,
@@ -116,6 +127,7 @@ pub(in crate::app) fn process_terminal_output(
 
 #[derive(Default)]
 pub(in crate::app) struct TerminalOutputEffects {
+    progress_changed: bool,
     pub(in crate::app) presentation_hold: Option<Duration>,
     pub(in crate::app) title_update: Option<Option<String>>,
     pub(in crate::app) bell: bool,
@@ -131,7 +143,8 @@ pub(in crate::app) fn apply_terminal_output_effects(
     tab_id: Uuid,
     effects: TerminalOutputEffects,
 ) {
-    if effects.title_update.is_none()
+    if !effects.progress_changed
+        && effects.title_update.is_none()
         && !effects.bell
         && effects.clipboard_store.is_none()
         && !effects.clipboard_read_requested
@@ -185,5 +198,7 @@ pub(in crate::app) fn apply_terminal_output_effects(
     }
     if title_changed || effects.bell {
         refresh_workspace(ui, state);
+    } else if effects.progress_changed {
+        view::refresh_workspace_tabs(ui, state);
     }
 }

@@ -8,6 +8,8 @@ import {
 import {
     TerminalGrid,
     TerminalGridView,
+    TerminalSemanticSelection,
+    TerminalShell,
     TerminalShortcutFonts,
     TerminalRenderLine,
     TerminalShapedText,
@@ -47,15 +49,7 @@ export struct TerminalNoticeViewState {
     secondary_action: string,
 }
 
-// Rust computes only this bounded viewport-relative range. TerminalPane keeps
-// it as local interaction state, including the single-cell active case.
-export struct TerminalSemanticSelection {
-    active: bool,
-    anchor_row: int,
-    anchor_column: int,
-    focus_row: int,
-    focus_column: int,
-}
+export { TerminalSemanticSelection } from "components/terminal-grid.slint";
 
 // This is the small UI-to-application input contract. `button` uses the
 // portable button mapping established by TerminalGrid and `kind` is press,
@@ -646,7 +640,9 @@ export component TerminalPane inherits Rectangle {
         };
     }
 
+    private property <string> selected-output;
     function clear-selection() {
+        root.selected-output = "";
         root.selecting = false;
         root.selection-valid = false;
         root.cursor-blink = true;
@@ -656,7 +652,7 @@ export component TerminalPane inherits Rectangle {
 
     function copy-selection() {
         if root.selection-active {
-            root.write-clipboard(root.selection-text(
+            root.write-clipboard(!root.selected-output.is-empty ? root.selected-output : root.selection-text(
                 root.selection-first-row,
                 root.selection-first-column,
                 root.selection-last-row,
@@ -667,6 +663,7 @@ export component TerminalPane inherits Rectangle {
     }
 
     function select-all-visible() {
+        root.selected-output = "";
         if root.render-lines.length <= 0 || root.content-columns <= 0 {
             root.clear-selection();
             return;
@@ -692,10 +689,11 @@ export component TerminalPane inherits Rectangle {
             && (!root.mouse-local-selection-priority || alt);
     }
 
-    function apply-selection-range(selection: TerminalSemanticSelection) {
+    function apply-selection-range(selection: TerminalSemanticSelection, output: string, copy-on-select: bool) {
         if !selection.active {
             return;
         }
+        root.selected-output = output;
         root.selection-anchor-index = selection.anchor_row * root.selection-column-count
             + selection.anchor_column;
         root.selection-focus-index = selection.focus_row * root.selection-column-count
@@ -703,7 +701,7 @@ export component TerminalPane inherits Rectangle {
         root.selection-valid = true;
         root.selecting = false;
         root.clear-terminal-target-highlight();
-        if root.copy-selection-on-select {
+        if copy-on-select && root.copy-selection-on-select {
             root.copy-selection();
         }
         root.focus-input();
@@ -715,7 +713,7 @@ export component TerminalPane inherits Rectangle {
             || root.last-pointer-forwarded {
             return;
         }
-        root.apply-selection-range(root.semantic-selection-range(row, column));
+        root.apply-selection-range(root.semantic-selection-range(row, column), "", true);
     }
 
     function apply-line-selection(row: int, column: int) {
@@ -724,7 +722,7 @@ export component TerminalPane inherits Rectangle {
             || root.last-pointer-forwarded {
             return;
         }
-        root.apply-selection-range(root.line-selection-range(row, column));
+        root.apply-selection-range(root.line-selection-range(row, column), "", true);
     }
 
     function queue-mouse-motion(
@@ -830,6 +828,7 @@ export component TerminalPane inherits Rectangle {
         root.sync-terminal-focus-report();
     }
     changed connection-id => {
+        root.clear-selection();
         root.mouse-motion-pending = false;
         root.pressed-button = -1;
         root.sync-terminal-focus-report();
@@ -1260,6 +1259,15 @@ export component TerminalPane inherits Rectangle {
                 mouse-drag-pan-enabled: false;
 
             TerminalGrid {
+                terminal-id: root.terminal-id;
+                shell-action(action, row, column) => {
+                    if action == "shell-directory" {
+                        root.pane-command(root.terminal-id, action);
+                    } else {
+                        let result = TerminalShell.select(root.terminal-id, action, row, column);
+                        root.apply-selection-range(result.range, result.output, action == "command-output");
+                    }
+                }
                 width: grid-scroll.content-width;
                 height: grid-scroll.visible-height;
                 view: root.grid-view;
@@ -1309,6 +1317,7 @@ export component TerminalPane inherits Rectangle {
                         root.last-primary-target-activated = true;
                         root.clear-selection();
                     } else if !forward-pointer-input && left {
+                        root.selected-output = "";
                         root.selection-anchor-index = row * root.selection-column-count
                             + boundary-column;
                         root.selection-focus-index = root.selection-anchor-index;

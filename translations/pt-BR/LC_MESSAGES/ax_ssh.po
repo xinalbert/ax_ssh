@@ -898,6 +898,9 @@ msgstr "Novo nome"
 msgid "Next Tab"
 msgstr "Próxima aba"
 
+msgid "Next command"
+msgstr "Próximo comando"
+
 msgid "No failed transfers"
 msgstr "Nenhuma transferência com falha"
 
@@ -966,6 +969,9 @@ msgstr "Abrir uma nova aba de shell local"
 
 msgid "Open a saved session or create a new tab."
 msgstr "Abra uma sessão salva ou crie uma nova aba."
+
+msgid "Open directory in SFTP"
+msgstr "Abrir diretório no SFTP"
 
 msgid "Open folder"
 msgstr "Abrir pasta"
@@ -1077,6 +1083,9 @@ msgstr "Visualizar"
 
 msgid "Previous Tab"
 msgstr "Aba anterior"
+
+msgid "Previous command"
+msgstr "Comando anterior"
 
 msgid "Primary readable text"
 msgstr "Texto principal legível"
@@ -1398,6 +1407,9 @@ msgstr "Selecione um dispositivo detectado ou insira o nome da porta manualmente
 
 msgid "Select all files"
 msgstr "Selecionar todos os arquivos"
+
+msgid "Select command output"
+msgstr "Selecionar saída do comando"
 
 msgid "Select the transport used by this saved connection."
 msgstr "Selecione o transporte usado por esta conexão salva."

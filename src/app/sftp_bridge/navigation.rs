@@ -510,6 +510,60 @@ pub(super) fn queue_local_navigation(
     Ok((tab_id, request_id, request_path))
 }
 
+/// Resolve a text target against the real directory listing. A regular file is
+/// selected in its parent. A directory is opened through the ordinary worker.
+pub(in crate::app) fn advance_shell_location(terminal: &mut TerminalTabState) -> Result<()> {
+    if !terminal.connected || !terminal.sftp.open || terminal.sftp.loading {
+        return Ok(());
+    }
+    let Some(mut location) = terminal.sftp.shell_location.take() else {
+        return Ok(());
+    };
+    anyhow::ensure!(
+        terminal.ssh_peer.as_ref() == Some(&location.peer),
+        "SFTP connection changed"
+    );
+    if let Some(request) = location.request_id {
+        if terminal.sftp.request_id != request {
+            return Ok(());
+        }
+    } else if terminal.sftp.path != location.directory
+        || location.entry.as_ref().is_some_and(|name| {
+            !terminal
+                .sftp
+                .entries
+                .iter()
+                .any(|entry| entry.name == *name)
+        })
+    {
+        queue_remote_navigation_for_terminal(
+            terminal,
+            SftpNavigation::Direct,
+            Some(location.directory_request()),
+        )?;
+        location.request_id = Some(terminal.sftp.request_id);
+        terminal.sftp.shell_location = Some(location);
+        return Ok(());
+    }
+    let Some(name) = location.entry else {
+        return Ok(());
+    };
+    let entry = terminal
+        .sftp
+        .entries
+        .iter()
+        .find(|entry| entry.name == name)
+        .context("terminal path was not found in the remote directory")?;
+    let path = entry.path.clone();
+    if entry.is_dir {
+        queue_remote_navigation_for_terminal(terminal, SftpNavigation::Direct, Some(path))
+    } else {
+        terminal.sftp.select_all(false);
+        terminal.sftp.toggle_selection(&path, true);
+        Ok(())
+    }
+}
+
 pub(in crate::app) fn navigate_sftp_tab_to_path(
     state: &Arc<Mutex<AppState>>,
     tab_id: Uuid,

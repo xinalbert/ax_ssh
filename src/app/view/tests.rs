@@ -1016,6 +1016,7 @@ fn terminal_render_lines_reuse_existing_rows_when_output_is_unchanged() {
     assert!(update_terminal_render_lines(
         &current,
         &[TerminalRenderLine {
+            failed_prompt: false,
             line_size: 0,
             blinking: false,
             source_revision_low: 0,
@@ -1075,6 +1076,7 @@ fn terminal_pane_snapshots_reset_existing_nested_models_when_row_counts_change()
     let mut updated_pane = terminal_pane_view(tab_id, 0.0, 1.0);
     updated_pane.terminal.render_lines = ModelRc::new(VecModel::from(vec![
         TerminalRenderLine {
+            failed_prompt: false,
             line_size: 0,
             blinking: false,
             source_revision_low: 0,
@@ -1351,6 +1353,7 @@ fn terminal_render_line_with_revision(
     render_cache_key: u64,
 ) -> TerminalRenderLine {
     TerminalRenderLine {
+        failed_prompt: false,
         line_size: 0,
         blinking: false,
         source_revision_low: source_revision as u32 as i32,
