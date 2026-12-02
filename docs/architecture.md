@@ -587,8 +587,14 @@ Unicode paths/hosts, IPv6, query strings and fragments are supported, and the
 original spelling is retained instead of replacing it with a normalized URL.
 The same character span drives double-click selection and Cmd/Ctrl target
 interaction, mapped through the terminal's existing wide-cell/soft-wrap logic.
-Explicit OSC 8 metadata is not trimmed. URLs are handed to the local default opener
-on a blocking worker, never fetched by AxSSH. A remote path stays within
+Explicit OSC 8 metadata takes precedence over interpreting the visible label.
+HTTP(S) and local PTY file links use the default opener on a blocking worker.
+The local file route validates the authority and canonical path, checks for a
+regular file or directory, and rejects executable files and launcher types.
+The SSH file route requires the active connection to match its saved endpoint
+and checks the URI authority. A hostless file URI uses the current SSH
+connection unless the cell's OSC 7 report identifies a different host. A
+remote path stays within
 the existing SSH/SFTP companion route: an available companion is activated and
 navigated, while a companion still in trust, authentication, or SFTP-browser
 startup keeps the bounded path on that runtime Tab until its normal flow is
@@ -1104,6 +1110,14 @@ tab-local terminal connection notice deliberately remains non-blocking.
    Wide glyphs are handled as pairs. DECERA blanks cells with the current
    background. DECSERA retains their original rendition and skips protected
    glyphs. The cursor remains in place and destination row sizes are preserved.
+   OSC 7 directory reports and OSC 133/633 command phases live in the terminal
+   model. Written cells share a runtime context key through reflow, scrolling
+   and grid edits. The model retains 2,048 contexts and 2,048 command exits.
+   The application checks the actual SSH peer and saved destination before
+   routing an explicit click to its SFTP companion. A one-shot location is
+   bound to the destination and directory request, then resolved against the
+   returned entries. Progress from OSC 9;4 feeds runtime tab summaries.
+   Replacing the input connection clears shell metadata and partial input sequences.
    Terminal-local `OSC 4`, `OSC 10`, `OSC 11`, and `OSC 12` queries resolve
    against the palette in effect at dispatch. Replies echo the sequence's BEL
    or ST terminator. `CSI 14 t`
@@ -1123,8 +1137,10 @@ tab-local terminal connection notice deliberately remains non-blocking.
    stack, and an empty title is valid. Dynamic titles are never persisted to
    profiles or workspaces. `BEL` produces a short-lived visual hint. `OSC 8`
    hyperlinks are bounded to a 2 KiB URI and an optional 256-byte ID before
-   entering the grid. Hit ranges group contiguous cells of the same link on
-   the current row. Only an explicit user action opens HTTP(S) links. `OSC 52`
+   entering the grid. The modifier-key highlight groups visible cells with
+   the same ID and URI, up to 128 spans. An omitted ID is unique to each
+   opening sequence. Activation requires an explicit click. File links carry a
+   runtime scope that expires on reconnect and workspace restore. `OSC 52`
    clipboard access is an explicit opt-in under **Settings > Terminal**. When
    enabled, the terminal accepts the single `c` target or its empty-target alias
    with a 64 KiB decoded-text bound. Malformed payloads are ignored. A remote

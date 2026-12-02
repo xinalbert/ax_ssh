@@ -27,6 +27,8 @@
 
 | Step | Status | Deliverable | Verification | Notes |
 | --- | --- | --- | --- | --- |
+| OSC1 | completed | 接入 OSC 7、133、9;4 及 633 兼容子集 | 已验证历史路径的 SFTP 定位、主机与重连隔离、命令跳转、输出复制和标签页进度 | 原生视觉与外部 SSH 交互归入 P0J |
+| OSC2 | completed | 接入 OSC 8 的 `file://` 文件与目录链接及可见跨行高亮 | 已验证协议分片、URI 校验、连接代次与 Slint→SFTP 文件定位 | 原生视觉与外部 SSH 交互归入 P0J |
 | V1 | blocked | 恢复 RustSec 审计与严格 Clippy | 同版工具链、公告库快照、锁文件与平台验证 | 本机门禁和已验证交叉目标通过，待新提交的原生 CI |
 | B0 | completed | base 参考、来源与入口归档 | 文档/tracker/skill/diff 检查 | 文档完成不代表能力补齐 |
 | B1 | completed | 最小复现样本与支持范围决定 | 分片/同批时序/逐字节应答，冻结期望和政策 | 本机字节样本完成 |
@@ -85,6 +87,8 @@
 
 ## 验证
 
+- 已完成：OSC2 的 8 项专项与 macOS ARM64 的 1,258 项仓库测试通过，含单字符标签、重排、按 ID 分组、主机校验与会话失效。macOS Intel 和 Windows x64 交叉检查、严格 Clippy 和构建通过。
+- 已完成：OSC1 在 macOS ARM64 通过 1,251 项仓库测试。Slint 回调测试验证切换目录后点击历史路径仍会选中原文件。单次输出可复制恰好 1 MiB，追加空行后触发上限。
 - 已完成：2026-11-29 macOS ARM64 / Rust 1.97.1，fmt、locked/offline check、严格 all-target Clippy、1,166 项 Rust 测试（565 library、594 binary、7 integration）和可执行文件 build/link；本轮 13 项保护/选择性擦除回归通过。
 - 已完成：隔离临时副本搭配当前 patched VTE 的 Alacritty 132 项单元 + 1 项 doctest、VTE std/ansi/serde 55 项；未增加 workspace 成员或修改仓库锁文件。
 - 已完成：57 个 Markdown 本地链接/中英配对与源入口、4 项仓库检查器回归、741 条消息的 11 种翻译校验、tracker、项目 skill、diff。
@@ -152,3 +156,5 @@
 - 2026-11-30：接通古吉拉特文跨 ANSI 前景色成形，五种复杂文字补齐 Slint 真彩色范围断言。
 - 2026-12-01：接通复杂文字块光标的整段成形与格内裁剪，修正 DEC 尺寸行的左缘对齐。
 - 2026-12-01：补充 Indic virama 连字的跨分片、ANSI 成形和逻辑复制回归。
+- 2026-12-02：完成 OSC 目录、命令标记和标签页进度接入。 [12 月实施记录](changes/2026/12.md)
+- 2026-12-02：接入 OSC 8 文件链接和按 ID 与 URI 分组的可见高亮。 [12 月实施记录](changes/2026/12.md)

@@ -799,7 +799,7 @@ end the repeat chain. A multi-codepoint emoji repeats only its final printable
 scalar, not the full grapheme.
 OSC color queries use the palette at the point of the query, including when a
 single output batch contains several palette changes. OSC 8 links accept URIs
-up to 2 KiB and open HTTP(S) targets only after explicit user action.
+up to 2 KiB. HTTP(S) and supported file targets require an explicit user click.
 Remote OSC 52 clipboard access is disabled by default. To
 allow a remote program to copy text into the local default clipboard, enable
 **Settings > Terminal > Allow remote OSC 52 clipboard access**. Remote writes
@@ -903,11 +903,34 @@ recognizes remote Unix paths beginning with `/`, `./`, or `../`, including
 diagnostic locations such as `/srv/app/main.rs:42:7`. A path activates its SSH
 Tab's SFTP companion and navigates to that location. If no companion exists,
 AxSSH opens a separate SFTP Tab at that initial location through the ordinary
-SSH host-key and authentication flow. Relative paths use the current SFTP
-directory when an already-open companion is available. If the companion is
+SSH host-key and authentication flow. Until the shell reports a directory,
+relative paths use the current SFTP directory of an already-open companion. If the companion is
 still completing host-key confirmation, authentication, or browser startup,
 the path is held only on that runtime Tab and applied when the normal flow is
 ready.
+
+A shell can report its working directory using OSC 7 (`file://host/path`).
+AxSSH remembers the directory of the original output as the text scrolls or
+rewraps. For example, clicking `./error.log` printed in `/srv/a` after a later
+`cd /srv/b` selects `error.log` in the SFTP listing for `/srv/a`. Clicking a
+directory enters it. The reported host must match the configured host used by
+the live SSH connection. Hostless directories, including VS Code
+`OSC 633;P;Cwd=`, and directories reported by a different host are available
+for display. Right-click the terminal to see the reported directory or choose
+**Open directory in SFTP**. Use **Shift+right-click** when ordinary right-click
+pastes or belongs to a mouse-reporting application.
+
+Shells that emit OSC 133 or 633 markers (`A/B/C/D`) enable **Previous command**,
+**Next command** and **Select command output** in that menu. Right-click the
+command or its output. Copy includes retained output outside the visible pane.
+A failed command has a colored mark beside its prompt. The menu shows its exit
+code, or `exit ?` if the shell omitted it. Selection and navigation search up to
+4,096 rows in either direction. A command output selection must fit within
+1 MiB of UTF-8 text, including line breaks.
+Applications can also report tab progress with OSC 9;4. For example,
+`printf '\033]9;4;1;47\007'` displays 47%, and `printf '\033]9;4;0\007'`
+clears it. These features consume sequences emitted by the running shell or program.
+
 Textual URLs use the same range for double-click selection and modifier-key
 activation. Chinese sentence punctuation and quotation marks end that range:
 `https://www.rfc-editor.org/rfc/rfc9110.html#section-15)。HTTP` selects only the
@@ -915,6 +938,25 @@ URL through `#section-15`. Balanced ASCII parentheses, IPv6 brackets, Unicode
 hosts/paths, query parameters, and fragments remain supported. If a URL needs
 literal Chinese prose punctuation, percent-encode it. Explicit OSC 8 links keep
 the URI supplied by the program.
+
+OSC 8 can attach a file or directory to any label, including a single symbol.
+For example, this prints a link to an absolute path with a space in its name.
+
+```sh
+printf '\033]8;id=report;file:///srv/project/my%%20report.md\033\\↗\033]8;;\033\\\n'
+```
+
+Hold **Cmd** on macOS or **Ctrl** on Windows/Linux and click the label. Add
+**Shift** if the terminal program has captured the mouse. In a local shell,
+AxSSH opens a local document or directory with the system default handler.
+On Windows, use a drive URI such as `file:///C:/project/report.md`. In an SSH
+terminal, the same click selects the file in its parent SFTP listing or enters
+the directory. A hostless URI uses the emitting session. An explicit host
+must match the local hostname or `localhost` for a local terminal, or the
+connected host for SSH. Percent-encode spaces and literal `#` or `?` in paths.
+An OSC 7 report from a different host blocks a hostless SSH file link.
+Visible runs sharing the same OSC 8 `id` and URI highlight together.
+
 Optional semantic highlighting uses regex rules for standard log severity names
 and HTTP status codes with explicit context. It is disabled by default.
 `TRACE`, `DEBUG`, `INFO`, `NOTICE`, and `INFORMATIONAL` use Information;

@@ -433,7 +433,7 @@ EOF/Close 的 SSH transport 断开，以及非主动 Telnet/Serial 断开，都�
 Kitty 标志生效时优先采用 Kitty。终端输入沿用应用快捷键和 Option-as-Meta 设置。标准终端事件也会保留：OSC 0/2 可更新运行时 Terminal Tab 标题，CSI 22/23
 恢复标题栈，BEL 产生短暂视觉提示。动态标题只存在运行时，不写入 profile 或 workspace。OSC 颜色查询按查询时的
 调色板应答，同批包含多次颜色设置也按输入顺序处理。OSC 8 超链接的 URI 上限为 2 KiB，用户显式操作才能打开
-HTTP(S) 目标。SGR 21 绘制双下划线并保留粗体。应用启用 LNM（`CSI 20 h`）后，Return 发送 CRLF，
+HTTP(S) 和受支持的 `file://` 目标。SGR 21 绘制双下划线并保留粗体。应用启用 LNM（`CSI 20 h`）后，Return 发送 CRLF，
 LF、VT、FF 移到下一行行首。DEC 私有模式 1048 在当前屏保存和恢复光标。
 程序可用 `CSI ? Pm s` 保存支持的 DEC 私有模式，再用 `CSI ? Pm r` 恢复。每个列出的模式或模式组保留最近一次保存值。
 例如，`CSI ? 1 ; 2004 s` 保存应用光标键和括号粘贴模式。软重置保留这些模式值，完整重置清空。
@@ -507,12 +507,33 @@ Windows/Linux 中普通 `Ctrl+A`、`Ctrl+C`、`Ctrl+V` 继续作为终端输入�
 它也识别以 `/`、`./` 或 `../` 开头的 Unix 远端路径，包括
 `/srv/app/main.rs:42:7` 这类诊断位置。路径会激活对应 SSH Tab 的 SFTP companion 并导航到该位置。
 没有 companion 时，AxSSH 会以该位置作为初始目录新建独立 SFTP Tab，仍执行常规 SSH host-key 与
-认证流程。已有 companion 时，相对路径相对于当前 SFTP 目录解释；如果 companion 仍在主机密钥确认、
+认证流程。已有 companion 且 shell 尚未上报目录时，相对路径按当前 SFTP 目录解释；如果 companion 仍在主机密钥确认、
 认证或 browser 启动阶段，路径只保留在该运行时 Tab，正常流程就绪后再处理。
+
+Shell 可以通过 OSC 7（`file://host/path`）上报工作目录。AxSSH 按输出产生时的目录解释路径，滚屏和调整终端宽度后仍能定位。例如在 `/srv/a` 输出 `./error.log`，再切到 `/srv/b`，点击旧路径会在 SFTP 的 `/srv/a` 列表中选中 `error.log`；点击目录会进入该目录。上报主机需与当前 SSH 连接使用的配置主机匹配。嵌套 SSH 上报的其他主机目录和缺少主机的目录（包括 VS Code 的 `OSC 633;P;Cwd=`）可在右键菜单查看。选择**在 SFTP 中打开目录**可进入当前上报的匹配目录。右键已用于粘贴或由远程应用接管时，请用 **Shift+右键**。
+
+Shell 发送 OSC 133 或 633 的 `A/B/C/D` 标记后，右键点击命令或它的输出，可选择**上一条命令**、**下一条命令**或**选择命令输出**。复制选区会包含视口外仍保留的输出。失败命令在提示符行侧边显示色标。菜单显示退出码，shell 省略退出码时显示 `exit ?`。跳转和选择向每个方向最多查找 4,096 行。单次选择的命令输出须在 1 MiB 以内，按 UTF-8 字节计数，含换行。
+
+程序可通过 OSC 9;4 上报标签页进度。例如运行 `printf '\033]9;4;1;47\007'` 显示 47%，运行 `printf '\033]9;4;0\007'` 清除进度。这些功能由 shell 或程序主动发送的序列驱动。
+
 文字 URL 的双击选区和修饰键激活共用同一范围，中文句号、逗号和引号等行文标点会结束该范围：
 `https://www.rfc-editor.org/rfc/rfc9110.html#section-15)。HTTP` 只选中截至 `#section-15` 的 URL。
 支持平衡的 ASCII 括号、IPv6 方括号、Unicode 主机/路径、查询参数及片段；需要在 URL 中使用中文行文
 标点时可采用 percent encoding。显式 OSC 8 链接继续使用程序提供的 URI。
+
+OSC 8 可以把文件或目录绑定到任意文字，包括一个符号。下面的命令输出一个指向带空格文件名的链接。
+
+```sh
+printf '\033]8;id=report;file:///srv/project/my%%20report.md\033\\↗\033]8;;\033\\\n'
+```
+
+按住 **Cmd**（macOS）或 **Ctrl**（Windows/Linux）点击符号。终端程序接管鼠标时，同时按住 **Shift**。
+本地终端用系统默认程序打开文档或目录。Windows 本地路径采用 `file:///C:/project/report.md`。
+SSH 终端会在当前连接的 SFTP 中选中文件，或直接进入目标目录。URI 省略主机名时沿用输出所在会话。
+如果写了主机名，本地终端要求匹配本机名或 `localhost`，SSH 则要求匹配连接主机。
+在 SSH 终端中，OSC 7 已标记为其他主机的输出需要在文件 URI 中明确填写当前连接主机。
+路径中的空格、`#` 和 `?` 要做百分号编码。可见区域里 `id` 和 URI 相同的链接会一起高亮。
+
 可选语义高亮使用 regex 规则识别标准日志等级词和有明确上下文的 HTTP 状态码；该功能默认关闭。
 `TRACE`、`DEBUG`、`INFO`、`NOTICE`、`INFORMATIONAL` 使用 Information；`WARN`/`WARNING` 使用
 Warning；`ERROR`、`FATAL`、`CRITICAL`、`ALERT`、`EMERGENCY` 使用 Error。识别完整 ASCII 单词，
