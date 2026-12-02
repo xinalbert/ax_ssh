@@ -1,5 +1,7 @@
 # 项目研究记录
 
+2026 年 11 月 28 至 30 日补录的 `00:00 +0800` 表示原记录仅精确到日期。
+
 ## 2026-11-30 REP 与字素边界
 
 - 时间：2026-11-30 07:22 +0800
@@ -12,7 +14,7 @@
 
 ## 2026-11-29 DECSCA 与选择性擦除
 
-- 时间：2026-11-29
+- 时间：2026-11-29 00:00 +0800
 - 检索问题：字符保护由哪种状态控制，选择性擦除与普通 ED/EL 的作用范围及 DECSC 保存关系是什么？
 - 检索原因：base D16/D17 相互依赖；需要避免把保护误做成视觉 SGR、影响普通擦除或跨越未选入的矩形擦除协议。
 - 来源列表：[DEC VT520 Programmer Reference Manual](https://vt100.net/dec/ek-vt520-rm.pdf) 的 DECSC、DECSCA、DECSED 和 DECSEL 条目；[XTerm Control Sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html) 对 DECSCA 参数的定义；此前下载的 [xterm 411 源归档](https://invisible-island.net/archives/xterm/xterm-411.tgz) 中 `charproc.c` 的 CASE_DECSCA/DECSED/DECSEL 与 `util.c` 的 ClearInLine2/ClearRight/do_erase_display。
@@ -22,7 +24,7 @@
 
 ## 2026-11-28 DECCOLM 与页宽策略
 
-- 时间：2026-11-28
+- 时间：2026-11-28 00:00 +0800
 - 检索问题：80/132 列模式的清屏、home、边界复位及与桌面窗口尺寸的关系。
 - 检索原因：用户继续 P0F，原实现只清屏且模式查询为不支持，不能据此声明列模式。
 - 来源列表：[DEC VT510 DECCOLM](https://vt100.net/docs/vt510-rm/DECCOLM.html)、[DEC DECSCPP](https://vt100.net/docs/vt510-rm/DECSCPP.html)、[xterm 411 源归档](https://invisible-island.net/archives/xterm/xterm-411.tgz) 的 charproc.c DECCOLM 与 set_column_mode。
@@ -1059,7 +1061,7 @@
 
 ## 2026-11-28 P0 文字闪烁与备用屏语义
 
-- 时间：2026-11-28
+- 时间：2026-11-28 00:00 +0800
 - 检索问题：SGR 5/25 和 DEC 47/1047/1049 的具体语义。
 - 检索原因：实施必须区分文字属性、保留备用屏和清除/保存恢复，不能复用 1049 冒充所有模式。
 - 来源列表：[XTerm Control Sequences patch 411](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html)，SGR、DECSET/DECRST 和 Alternate Screen Buffer 节。
@@ -1069,7 +1071,7 @@
 
 ## 2026-11-28 DECSC 状态与 CPR 原点
 
-- 时间：2026-11-28
+- 时间：2026-11-28 00:00 +0800
 - 检索问题：保存/恢复光标是否包括模式与字符集；原点开启时查询坐标应采用何种边界。
 - 检索原因：新增原点/保存联动用例复现只保存位置/格模板的缺口。
 - 来源列表：[DEC VT510 DECSC](https://vt100.net/docs/vt510-rm/DECSC.html)、[DEC VT510 DSR-CPR](https://vt100.net/docs/vt510-rm/DSR-CPR.html)、[XTerm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html)。
@@ -1079,7 +1081,7 @@
 
 ## 2026-11-28 DECSCNM 与 DECSTR 范围
 
-- 时间：2026-11-28
+- 时间：2026-11-28 00:00 +0800
 - 检索问题：反显的颜色范围和软重置应恢复/保留的状态。
 - 检索原因：P0F 继续实施 D13/D15，需区分屏幕呈现与格数据、软重置与 RIS。
 - 来源列表：[DEC VT510 DECSCNM](https://vt100.net/docs/vt510-rm/DECSCNM.html)、[DEC VT510 DECSTR 表 5–9](https://vt100.net/docs/vt510-rm/DECSTR.html)、[xterm 411 源归档](https://invisible-island.net/archives/xterm/xterm-411.tgz) 的 util.c ReverseVideo 与 charproc.c ReallyReset、[XTerm control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html)。
@@ -1089,7 +1091,7 @@
 
 ## 2026-11-28 DECLRMM 与 DECSLRM
 
-- 时间：2026-11-28
+- 时间：2026-11-28 00:00 +0800
 - 检索问题：左右边界的启停、默认/无效参数、ANSI 保存光标歧义，以及与原点/编辑/滚动的组合。
 - 检索原因：用户继续授权 P0F，需要核对行为后实施矩形操作。
 - 来源列表：[DEC DECSLRM](https://vt100.net/docs/vt510-rm/DECSLRM.html)、[DEC DECLRMM](https://vt100.net/docs/vt510-rm/DECLRMM.html)、[xterm 411 源归档](https://invisible-island.net/archives/xterm/xterm-411.tgz) 的 charproc.c、cursor.c、util.c 和 tabs.c。
@@ -1099,7 +1101,7 @@
 
 ## 2026-11-28 DEC 双尺寸行
 
-- 时间：2026-11-28
+- 时间：2026-11-28 00:00 +0800
 - 检索问题：双宽和双高上下半是否共享内容、影响哪些坐标，以及和左右边界的关系。
 - 检索原因：P0F 实施 ESC #3/#4/#5/#6 必须同时定义网格容量、行生命周期和呈现。
 - 来源列表：[DEC DECDWL](https://vt100.net/docs/vt510-rm/DECDWL.html)、[DECDHL](https://vt100.net/docs/vt510-rm/DECDHL.html)、[DECSWL](https://vt100.net/docs/vt510-rm/DECSWL.html)、[xterm 411 源归档](https://invisible-island.net/archives/xterm/xterm-411.tgz) doublechr.c/charproc.c；联网工具未返回文档，改用 HTTPS 读取原始 DEC 页面和此前已核对的上游归档。
@@ -1109,7 +1111,7 @@
 
 ## 2026-11-29 D23 私有模式保存与恢复
 
-- 时间：2026-11-29
+- 时间：2026-11-29 00:00 +0800
 - 检索问题：XTSAVE/XTRESTORE 的保存深度、别名和恢复副作用。
 - 检索原因：确定与现有 DEC 模式切换和扩展鼠标状态的接合方式。
 - 来源列表：[XTerm Control Sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html)、[xterm 411 charproc.c](https://github.com/ThomasDickey/xterm-snapshots/blob/xterm-411/charproc.c) 的 savemodes 与 restoremodes。
@@ -1119,7 +1121,7 @@
 
 ## 2026-11-29 D14 VT52 兼容模式
 
-- 时间：2026-11-29
+- 时间：2026-11-29 00:00 +0800
 - 检索问题：VT100 软件兼容模式的进出命令、地址边界、应答及按键。
 - 检索原因：将 D14 接入 AxSSH 的 ANSI/VTE、网格和实际终端输入。
 - 来源列表：[DEC VT100 User Guide 第 3 章](https://vt100.net/docs/vt100-ug/chapter3.html#S3.3.5)、[xterm VT52 Mode](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-VT52-Mode)、[xterm 411 charproc.c](https://github.com/ThomasDickey/xterm-snapshots/blob/xterm-411/charproc.c)。
@@ -1129,7 +1131,7 @@
 
 ## 2026-11-29 D20 DEC 矩形编辑
 
-- 时间：2026-11-29
+- 时间：2026-11-29 00:00 +0800
 - 检索问题：DECCRA、DECFRA、DECERA 与 DECSERA 的默认值、属性和 DECOM 坐标。
 - 检索原因：冻结活动页范围并补齐 P0F。
 - 来源列表：[DEC DECCRA](https://vt100.net/docs/vt510-rm/DECCRA.html)、[DEC DECFRA](https://vt100.net/docs/vt510-rm/DECFRA.html)、[DEC DECERA](https://vt100.net/docs/vt510-rm/DECERA.html)、[DEC DECSERA](https://vt100.net/docs/vt510-rm/DECSERA.html)、[xterm 411 screen.c](https://github.com/ThomasDickey/xterm-snapshots/blob/xterm-411/screen.c)。
@@ -1139,7 +1141,7 @@
 
 ## 2026-11-30 P1 交互式工具补齐依据
 
-- 时间：2026-11-30
+- 时间：2026-11-30 00:00 +0800
 - 检索问题：Kitty 键盘协商、xterm modifyOtherKeys、PTY Raw Mode 与 ConPTY 的契约。
 - 检索原因：确定缺失功能的实施顺序、状态归属及平台验收。
 - 来源列表：[Kitty 键盘协议](https://sw.kovidgoyal.net/kitty/keyboard-protocol/)、[xterm 修饰键](https://invisible-island.net/xterm/modified-keys.html)、[RFC 4254 §6.2 与 §8](https://datatracker.ietf.org/doc/html/rfc4254#section-6.2)、[termios(3)](https://man7.org/linux/man-pages/man3/termios.3.html)、[Microsoft ConPTY](https://learn.microsoft.com/en-us/windows/console/creating-a-pseudoconsole-session)。
@@ -1149,7 +1151,7 @@
 
 ## 2026-11-30 P1 键盘协议实现复核
 
-- 时间：2026-11-30
+- 时间：2026-11-30 00:00 +0800
 - 检索问题：Kitty 设置与栈的关系、事件布局、xterm 模式查询与默认修饰键格式。
 - 检索原因：确定切屏及 pop 后状态、修饰键编码和同键对照样本。
 - 来源列表：[Kitty 键盘协议](https://sw.kovidgoyal.net/kitty/keyboard-protocol/)、[Kitty screen.c](https://github.com/kovidgoyal/kitty/blob/master/kitty/screen.c)、[xterm 控制序列](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html)、[xterm 修饰键](https://invisible-island.net/xterm/modified-keys.html)、[xterm input.c](https://github.com/ThomasDickey/xterm-snapshots/blob/master/input.c)。
