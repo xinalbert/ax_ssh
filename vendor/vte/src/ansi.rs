@@ -2154,7 +2154,7 @@ fn attrs_from_sgr_parameters<H: Handler>(handler: &mut H, params: &mut ParamsIte
             [36] => Some(Attr::Foreground(Color::Named(NamedColor::Cyan))),
             [37] => Some(Attr::Foreground(Color::Named(NamedColor::White))),
             [38] => {
-                let mut iter = params.map(|param| param[0]);
+                let mut iter = params.map(scalar_sgr_parameter);
                 parse_sgr_color(&mut iter).map(Attr::Foreground)
             },
             [38, params @ ..] => handle_colon_rgb(params).map(Attr::Foreground),
@@ -2168,13 +2168,13 @@ fn attrs_from_sgr_parameters<H: Handler>(handler: &mut H, params: &mut ParamsIte
             [46] => Some(Attr::Background(Color::Named(NamedColor::Cyan))),
             [47] => Some(Attr::Background(Color::Named(NamedColor::White))),
             [48] => {
-                let mut iter = params.map(|param| param[0]);
+                let mut iter = params.map(scalar_sgr_parameter);
                 parse_sgr_color(&mut iter).map(Attr::Background)
             },
             [48, params @ ..] => handle_colon_rgb(params).map(Attr::Background),
             [49] => Some(Attr::Background(Color::Named(NamedColor::Background))),
             [58] => {
-                let mut iter = params.map(|param| param[0]);
+                let mut iter = params.map(scalar_sgr_parameter);
                 parse_sgr_color(&mut iter).map(|color| Attr::UnderlineColor(Some(color)))
             },
             [58, params @ ..] => {
@@ -2212,20 +2212,31 @@ fn attrs_from_sgr_parameters<H: Handler>(handler: &mut H, params: &mut ParamsIte
 fn handle_colon_rgb(params: &[u16]) -> Option<Color> {
     let rgb_start = if params.len() > 4 { 2 } else { 1 };
     let rgb_iter = params[rgb_start..].iter().copied();
-    let mut iter = iter::once(params[0]).chain(rgb_iter);
+    let mut iter = iter::once(params[0]).chain(rgb_iter).map(Some);
 
     parse_sgr_color(&mut iter)
 }
 
 /// Parse a color specifier from list of attributes.
-fn parse_sgr_color(params: &mut dyn Iterator<Item = u16>) -> Option<Color> {
-    match params.next() {
-        Some(2) => Some(Color::Spec(Rgb {
-            r: u8::try_from(params.next()?).ok()?,
-            g: u8::try_from(params.next()?).ok()?,
-            b: u8::try_from(params.next()?).ok()?,
-        })),
-        Some(5) => Some(Color::Indexed(u8::try_from(params.next()?).ok()?)),
+fn parse_sgr_color(params: &mut impl Iterator<Item = Option<u16>>) -> Option<Color> {
+    match params.next().flatten() {
+        Some(2) => {
+            // Each component belongs to the color even if an earlier one is invalid.
+            let (r, g, b) = (params.next(), params.next(), params.next());
+            Some(Color::Spec(Rgb {
+                r: u8::try_from(r.flatten()?).ok()?,
+                g: u8::try_from(g.flatten()?).ok()?,
+                b: u8::try_from(b.flatten()?).ok()?,
+            }))
+        },
+        Some(5) => Some(Color::Indexed(u8::try_from(params.next().flatten()?).ok()?)),
+        _ => None,
+    }
+}
+
+fn scalar_sgr_parameter(param: &[u16]) -> Option<u16> {
+    match param {
+        [value] => Some(*value),
         _ => None,
     }
 }

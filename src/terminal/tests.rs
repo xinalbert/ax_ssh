@@ -59,6 +59,42 @@ fn utf8_continuations_preserve_following_text_controls_and_replies() {
 }
 
 #[test]
+fn invalid_sgr_colors_consume_their_own_components() {
+    for color in [38, 48, 58] {
+        for invalid in [
+            "2;999;0;7",
+            "2;0;999;7",
+            "2;0;7;999",
+            "5;999",
+            "2;999",
+            "2;1:2;0;7",
+        ] {
+            for trailing in ["", ";3"] {
+                if invalid == "2;999" && !trailing.is_empty() {
+                    continue;
+                }
+                let sequence = format!("\x1b[{color};{invalid}{trailing}m");
+                for split in 0..=sequence.len() {
+                    let mut terminal = TerminalModel::new(20, 3, 10);
+                    terminal.process(b"\x1b[1;31;44;4;58;5;6mA");
+                    let mut expected = terminal.snapshot().lines[0].runs[0].style;
+                    expected.italic = !trailing.is_empty();
+                    terminal.process(&sequence.as_bytes()[..split]);
+                    terminal.process(&sequence.as_bytes()[split..]);
+                    terminal.process(b"B");
+                    let snapshot = terminal.snapshot();
+                    assert_eq!(
+                        snapshot.lines[0].runs.last().unwrap().style,
+                        expected,
+                        "{sequence:?} split {split}",
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn captures_standard_title_reset_and_bell_events() {
     let mut terminal = TerminalModel::new(80, 3, 10);
     terminal.process(b"\x1b]0;build\x07\x07");
