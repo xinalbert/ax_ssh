@@ -41,8 +41,8 @@
 
 ## P1G Kitty、Mode 2026 与 Mouse / Focus 集成验收
 
-- 基线按现有代码和 P1A–P1F 记录冻结。Kitty 协商、CSI-u 编码和桌面事件已接通；Mode 2026 已由 VTE 按同步序列缓存输出、由应用层延迟发布快照；xterm 鼠标模式和 1004 focus report 已接入 TerminalModel、Slint callback 与当前 Tab 的 worker。现有单项字节和状态测试保留为回归基线，不列作待实现功能。
-- 先做协议层交叉回归。Kitty 覆盖 flags 1/2/4/8/16、查询、push/pop、press/repeat/release、文本提交与 legacy / modifyOtherKeys 优先级。Mode 2026 覆盖 `CSI ?2026h/l` 分片、重复 begin/end、DECRQM、2 MiB 缓冲上限、结束和超时后的最终快照与光标状态。现实现采用 150 ms 超时，Contour 文档指出超时长度尚无统一约定，因此本轮验证此项目策略及上限，不将 150 ms 当作跨终端标准要求。 [Kitty Keyboard Protocol](https://sw.kovidgoyal.net/kitty/keyboard-protocol/) · [Contour Synchronized Output](https://contour-terminal.org/vt-extensions/synchronized-output/)
+- 基线按现有代码和 P1A–P1F 记录冻结。Kitty 协商、CSI-u 编码和桌面事件已接通。Mode 2026 由 VTE 实时解析输出，应用层延迟发布快照。xterm 鼠标模式和 1004 focus report 已接入 TerminalModel、Slint callback 与当前 Tab 的 worker。现有单项字节和状态测试保留为回归基线。
+- 先做协议层交叉回归。Kitty 覆盖 flags 1/2/4/8/16、查询、push/pop、press/repeat/release、文本提交与 legacy / modifyOtherKeys 优先级。Mode 2026 覆盖独立与组合开关的字节分片、重复开启、实时 DSR/DECRQM、结束和超时后的快照与光标。AxSSH 从首次开启起算 150 ms，应用层在此期间保留已发布帧。 [Kitty Keyboard Protocol](https://sw.kovidgoyal.net/kitty/keyboard-protocol/) · [Contour Synchronized Output](https://contour-terminal.org/vt-extensions/synchronized-output/)
 - 再验证 Mouse / Focus 的应用路由。鼠标模式覆盖 1000/1002/1003，坐标编码覆盖 1005/1006/1015/1016，检查 cell 与 physical pixel 坐标、DPI、Bidi 视觉列逆映射和 DEC 双宽/双高行变换。验证 press/release/drag、wheel 在远端报告、alternate scroll 和本地滚动/选区之间的路由；切换模式后新事件必须按当前模式编码。Focus 1004 逐字节核对 `CSI I` / `CSI O`，覆盖重复焦点通知、pane/Tab/主窗口/独立窗口切换、失焦、断线和重连。 [XTerm Control Sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html)
 - 应用行为回归组合三组状态：在 Kitty event-types 下切换 pane 或窗口，检查 release 只归属原按键会话且不会向新焦点 Tab 泄漏；在 Mode 2026 hold 期间继续发送键盘、鼠标和 focus report，确认协议输入/应答及 shutdown 不被渲染冻结；两 Tab 分别启用/关闭鼠标与 focus mode，检查 parser、快照和 worker 状态隔离。IME 提交与物理键继续分别断言，确保不重复输入。
 - 验证顺序为 `src/terminal/tests/` 的模型/字节矩阵、`src/app/terminal_bridge/tests.rs` 与 `src/app/behavior_tests.rs` 的无窗口路由测试，再进行 macOS、Windows、Linux 原生输入验收。原生矩阵记录系统版本、键盘布局、输入法、窗口类型、终端尺寸/DPI、触发事件、预期和实际字节。Windows 使用原生 runner，其他目标使用 CI 对应原生 runner；交叉编译不替代运行证据。

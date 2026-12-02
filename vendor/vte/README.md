@@ -37,6 +37,11 @@ The source is based on the crates.io VTE 0.15.0 package with SHA-256
   unsupported values without routing them to ordinary ED/EL.
 - End printable runs at control boundaries and implement REP using the last
   printable scalar. Zero-width suffixes do not replace its source character.
+- Backport the UTF-8 continuation fix from upstream
+  [80d9877](https://github.com/alacritty/vte/commit/80d98771184e0c159f47cd899e4ba15896d3bbd0).
+- Consume all declared SGR color components before rejecting an invalid value.
+- Handle synchronized output through the normal DEC private mode dispatch.
+  Parse immediately and expose a 150 ms presentation deadline.
 - Limit OSC payload and parameter counts, require complete BEL or ST
   termination, and discard canceled or overlong sequences.
 - Pass the full OSC 52 target to the handler and keep raw OSC data out of

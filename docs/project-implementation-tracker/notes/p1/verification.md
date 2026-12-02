@@ -10,7 +10,7 @@
 | P1D Raw Mode | 使用本地 shell worker，另经认证的 loopback SSH worker 转发给服务器端原生 Unix PTY；输入和恢复逐字节验证，Raw Mode 中停止后重开 | 部署在另一台主机的 SSH 客户端/服务器组合由 P0J 验收 |
 | P1E ConPTY | CI #184 的 Windows x64 和 ARM64 均通过目标 check、严格 Clippy 和 build，Test 步骤失败。ConPTY 生命周期探针已接入协议应答和分阶段超时诊断 | 在 Windows x64 和 ARM64 runner 重跑修订后的探针，另验收原生键、IME、粘贴和控制台输入模式 |
 | P1F 差分呈现 | Rust 可见行快照、Slint 行 model identity 和光标测试；隔离运行 CoreGraphics/softbuffer 13 项单测 | 软件与 Skia 在真实窗口中的单行、光标、resize、DPI、遮挡恢复及用户视觉验收 |
-| P1G 协议集成 | 同步输出重复 begin/end、150 ms 超时发布、2 MiB 缓冲释放和 DECRQM 分片；同 profile 双 Tab 状态隔离；Telnet loopback 在同步输出期间转发 Kitty 键盘、粘贴、SGR 鼠标和 1004 focus；覆盖 Tab 切换、独立窗口路由迟到 focus 通知及重连合并刷新 | macOS、Windows、Linux 原生键盘/IME、鼠标与焦点矩阵待验证 |
+| P1G 协议集成 | 同步输出支持独立与组合开关、150 ms 期限、实时 DSR/DECRQM 和冻结快照；同 profile 双 Tab 状态隔离；Telnet loopback 在同步输出期间转发 Kitty 键盘、粘贴、SGR 鼠标和 1004 focus；覆盖 Tab 切换、独立窗口路由迟到 focus 通知及重连合并刷新 | macOS、Windows、Linux 原生键盘/IME、鼠标与焦点矩阵待验证 |
 
 ## 字节与呈现证据
 

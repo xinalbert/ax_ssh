@@ -466,8 +466,13 @@ position. Both changes reach the next ordinary presentation without a separate
 cursor timer or a retained-frame grace period. Visibility is independent of
 the local blink preference and does not declare a redraw transaction.
 Beyond ordinary frame coalescing, [synchronized output](https://github.com/contour-terminal/vt-extensions/blob/master/synchronized-output.md)
-(`CSI ?2026h` / `CSI ?2026l`) retains the last complete published frame until
-the end sequence or the locked upstream 150 ms timeout.
+retains the last published frame while DEC private mode 2026 is set. The
+same VTE parser applies incoming text and control sequences immediately.
+DSR and DECRQM replies use the current protocol state and return through the
+session worker. Individual and combined DEC mode resets end the hold, as do
+RIS, entry into VT52, and a 150 ms deadline measured from the first set.
+Repeated sets within a hold keep the original deadline. Cell selection reads
+and link activation resume when the updated frame is published.
 
 Before scheduling a terminal redraw, all four protocol monitors process up to
 64 already queued worker events in order. They then yield to Tokio and give an

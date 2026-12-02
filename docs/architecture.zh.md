@@ -305,7 +305,10 @@ deadline。没有脏输出时没有 timer 唤醒。parser、协议应答、worke
 `CSI ?25l` 隐藏模型光标，`CSI ?25h` 在当前协议位置显示光标，两者直接进入下一次普通呈现，
 没有独立光标 timer 或旧帧保留窗口。显隐独立于本地闪烁偏好，也不表示重绘事务。
 普通帧合并之外，[同步输出](https://github.com/contour-terminal/vt-extensions/blob/master/synchronized-output.md)
-（`CSI ?2026h` / `CSI ?2026l`）保留最近的完整发布帧，直到结束序列或锁定上游的 150ms 超时。
+在 DEC 私有模式 2026 开启期间保留上一发布帧。同一个 VTE 解析器继续处理文本和控制序列，
+DSR 和 DECRQM 按当前协议状态通过会话 worker 即时应答。独立或组合的 DEC 模式复位、
+RIS、进入 VT52，以及从首次开启起算的 150 ms 期限均结束冻结。同一次冻结期间重复开启
+沿用原期限。选区读取和链接激活在更新帧发布后恢复。
 
 四协议 monitor 在安排终端重绘前，按顺序处理最多 64 个已经到达的 worker 事件，随后让出 Tokio，
 并让已经到期的重绘优先于接收更多事件。此策略在 AxSSH 的 worker channel 边界内采用 Alacritty

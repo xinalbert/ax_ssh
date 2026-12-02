@@ -6,6 +6,7 @@
 - 目标：按 base 计划逐步复现并补齐选定终端协议行为。
 - 交付物：最小字节回归、各阶段支持决策、实现、双语说明、验证记录，以及 P0 八类能力的范围、实施与验收记录。
 - P1 单独跟踪高级键盘、Raw Mode、ConPTY、差分呈现及 Kitty / Mode 2026 / Mouse / Focus 集成验收。 [P1 实施计划](notes/p1/plan.md)
+- UTF-8 分片、SGR 非法颜色参数和 Mode 2026 实时应答修复接入同一个 VTE 处理器。原始 8 位 C1 保持为独立兼容项。
 
 ## 项目边界
 
@@ -107,7 +108,7 @@
 - 已完成：天城文、孟加拉文、古吉拉特文 virama 连字的任意 UTF-8 分片、快照续接、双格复制及 ANSI 跨色成形回归通过。macOS ARM64 1,231 项全量测试、CI 可用的 macOS ARM64/Intel 与 Windows x64 target Clippy/check/build 通过。
 - 已完成：StyledText 转义回归扩展为完整 ASCII 标点集，解析后保留原始 Unicode。最终 fmt、locked/offline check、严格 all-target Clippy、1,226 项测试及 build/link 再次通过。
 - 已完成：Arabic 与 Devanagari 单色及逐色排字的 FontData/glyph ID 一致性通过；终端标点经 StyledText Markdown 转义后可无损还原。
-- 已完成：P1G 自动化交叉验收通过，包含真实 loopback worker、同步输出 hold/超时/缓冲上限、双 Tab 状态隔离和双 worker focus 切换；60 个 Markdown 文件及 Rust/Slint 入口检查、`git diff --check` 通过。
+- 已完成：P1G 自动化交叉验收通过，包含 Telnet loopback、本地 PTY 的同步期间回包、超时发布、双 Tab 状态隔离和双 worker focus 切换。 [12 月实施记录](changes/2026/12.md)
 - 已完成：macOS ARM64 fmt、locked/offline check、严格 all-target Clippy、全量 1,236 项 Cargo 测试及 build/link 通过。
 - 未完成：外部真实 SSH 服务器、vttest/UAX 全套、用户原生 GUI 和其它 CI 原生平台。本轮结果不能用旧 Windows 交叉编译记录替代。
 - 已完成：P1G 独立窗口迟到 FocusIn 和重连合并刷新回归均覆盖 Kitty 按键释放。重连时旧连接的 repeat/release 被拦截，新连接收到新的 FocusIn 和完整的 press/repeat/release。
@@ -130,6 +131,8 @@
 - 前序 SFTP 的 R3 进度保留在[月度记录](changes/2026/11.md)。
 
 ## 最后更新时间
+
+- 2026-12-02：回移 UTF-8 修复，补齐 SGR 参数消费和 Mode 2026 即时应答。1,240 项仓库测试通过。
 
 - 2026-11-29：D20 活动页矩形编辑及 9 项回归完成，P0F 选定范围收口。已同步 Base 矩阵、双语说明和项目地图。
 - 2026-11-30：P1 实施计划归档，活动表加入 P1A–P1F。
