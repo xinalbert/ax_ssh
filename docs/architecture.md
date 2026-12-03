@@ -2068,7 +2068,7 @@ model. A prewarm batch that
 resolves no new icon does not request another workspace refresh.
 
 `src/ssh/worker/sftp/operations.rs` owns one ordered background write worker
-and a 16-operation queue per connection. Remote editing, rename, delete, and
+and a 16-operation queue per connection. Remote editing, directory creation, rename, delete, and
 metadata polling therefore do not suspend the SFTP main command/event loop.
 Shutdown cancels and joins this worker before reclaiming the connection.
 Upload subsystem opening belongs to the cancellable upload task and holds its
@@ -2100,7 +2100,7 @@ transfers or a remote file dragged to Finder: that file is downloaded directly
 to its explicit destination through the normal local writer.
 
 File-row menus use the pane's local/remote identity independently of directory
-navigation. Remote rows offer Download/Rename/Delete; local rows offer
+navigation. Remote rows offer Download, Rename, Delete, and New folder. Local rows offer
 Open (or Open folder), Show in Folder, and Upload.
 
 Each remote file row owns a Slint-only context menu backed by the shared
@@ -2111,8 +2111,13 @@ entry or an unselected row that will become the sole selection. `OverlayHost`
 owns its modal draft and original Tab/path; Enter confirms and Escape cancels,
 and SSH security prompts retain priority. The application revalidates the
 originating window's active Tab, stable directory, visible path, and sole
-selection before passing the existing rename operation to the worker. No
-network handles or filesystem operations enter Slint. Selecting remote files or directories for
+selection before passing the rename to the worker. The remote list background
+also offers New folder and Refresh. The folder dialog captures the source
+window's Tab, connection attempt, and original directory. Rust revalidates
+them and the single path component before submitting an SFTP mkdir through
+the ordered write worker. The normal write completion refreshes the affected
+directory. Network and filesystem operations stay in Rust.
+Selecting remote files or directories for
 Download sends a small download-root intent to the worker. Directory intents
 lease an SFTP session for worker-owned recursive discovery; eligible single files
 enter transfer validation directly. Discovery rejects

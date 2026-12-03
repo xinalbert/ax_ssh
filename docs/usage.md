@@ -335,7 +335,7 @@ the existing file intact.
 Right-click an active transfer for its applicable Pause, Resume, or Cancel
 action. Right-click a failed, cancelled, or successful record to remove it, or
 to reveal its local source or downloaded file when that path is available.
-After an upload, remote deletion, rename, or external edit upload succeeds, AxSSH
+After a remote folder creation, upload, deletion, rename, or external edit upload succeeds, AxSSH
 refreshes **Remote files** when that pane still shows the affected directory or
 an ancestor. After a download succeeds, it likewise refreshes **Local files**
 when that pane still shows the destination directory or an ancestor. Changes
@@ -358,8 +358,12 @@ or host-key confirmation may still be required by the normal SSH security flow.
 The remote row context menu offers **Download**, **Rename**, and **Delete**
 (directory deletion is non-recursive). **Rename** accepts one selected entry
 and opens a dialog with its current name; Enter confirms and Escape cancels.
-On an unselected row, choosing an action selects only that row. Rename is
-disabled on a selected row when multiple entries are selected. The directory
+On an unselected row, file actions select only that row. Rename is
+disabled on a selected row when multiple entries are selected.
+Right-click a remote row or empty space in the remote list and choose **New folder**
+to create a folder in the displayed directory. Enter a single folder name and
+confirm. AxSSH refreshes the list after success. The empty-space menu also
+offers **Refresh**. The directory
 toolbar retains **Edit** in the system-associated application. Edit downloads
 a private local copy and opens the program associated with its extension on
 Windows, macOS, or Linux. AxSSH has no built-in SFTP editor. Text encodings and
