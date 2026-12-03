@@ -651,6 +651,12 @@ export component AppWindow inherits Window {
     callback upload-selected-local-sftp();
     callback resolve-sftp-transfer-conflict(string, string, bool);
     callback rename-remote-sftp(string, string, string);
+    callback new-remote-sftp-folder(string);
+    callback create-remote-sftp-folder(string, string, string, string);
+
+    public function show-sftp-new-folder(tab-id: string, attempt-id: string, path: string) {
+        overlay-host.show-sftp-new-folder(tab-id, attempt-id, path);
+    }
     callback edit-remote-sftp();
     callback terminal-key(TerminalKeyboardEvent) -> bool;
     callback terminal-key-direct(TerminalDirectKeyboardEvent) -> bool;
@@ -1198,6 +1204,7 @@ export component AppWindow inherits Window {
                 root.begin-native-remote-file-drag-sftp(path);
             }
             upload-selected-local-sftp => { root.upload-selected-local-sftp(); }
+            new-remote-sftp-folder(path) => { root.new-remote-sftp-folder(path); }
             rename-remote-sftp(path, name) => {
                 overlay-host.show-sftp-rename(root.active-tab-id, path, name);
             }
@@ -1317,6 +1324,9 @@ export component AppWindow inherits Window {
         }
         openssh-import-action(action, path, revision) => { root.openssh-import-action(action, path, revision); }
         rename-remote-sftp(tab-id, path, name) => { root.rename-remote-sftp(tab-id, path, name); }
+        create-remote-sftp-folder(tab-id, attempt-id, path, name) => {
+            root.create-remote-sftp-folder(tab-id, attempt-id, path, name);
+        }
     }
 
 }

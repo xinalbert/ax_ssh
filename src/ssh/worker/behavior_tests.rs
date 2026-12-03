@@ -23,6 +23,7 @@ mod transfer_controls;
 
 struct RemoteFiles {
     files: Mutex<HashMap<String, Vec<u8>>>,
+    created_directories: Mutex<HashSet<String>>,
     read_started: Notify,
     read_gate: Semaphore,
     write_started: Notify,
@@ -414,6 +415,29 @@ impl russh_sftp::server::Handler for FilePeer {
         files.insert(new, bytes);
         Ok(success(id))
     }
+    async fn mkdir(
+        &mut self,
+        id: u32,
+        path: String,
+        _: FileAttributes,
+    ) -> Result<Status, StatusCode> {
+        if self
+            .files
+            .files
+            .lock()
+            .expect("fixture files")
+            .contains_key(&path)
+            || !self
+                .files
+                .created_directories
+                .lock()
+                .expect("fixture directories")
+                .insert(path)
+        {
+            return Err(StatusCode::Failure);
+        }
+        Ok(success(id))
+    }
     async fn remove(&mut self, id: u32, path: String) -> Result<Status, StatusCode> {
         self.files
             .files
@@ -455,6 +479,7 @@ impl Fixture {
                 ("/remote/file.txt".into(), CONTENT.to_vec()),
                 ("/remote/slow.bin".into(), vec![42; 256 * 1024]),
             ])),
+            created_directories: Mutex::default(),
             read_started: Notify::new(),
             read_gate: Semaphore::new(0),
             write_started: Notify::new(),
@@ -1061,6 +1086,56 @@ async fn sftp_worker_lists_downloads_uploads_and_executes_writes() {
         .await,
         SshSessionEvent::Disconnected
     ));
+}
+
+#[tokio::test]
+async fn sftp_new_folder_uses_mkdir_and_reports_a_duplicate() {
+    let fixture = Fixture::new(false).await;
+    let (worker, mut events) = fixture.worker().await;
+    until(&mut events, |event| {
+        matches!(
+            event,
+            SshSessionEvent::Sftp(SftpBrowserEvent::DirectoryPage { .. })
+        )
+    })
+    .await;
+    let path = "/remote/Team files";
+    for duplicate in [false, true] {
+        let operation = Uuid::new_v4();
+        worker
+            .request_sftp_write(
+                operation,
+                SftpWriteOperation::CreateDirectory { path: path.into() },
+            )
+            .expect("queue mkdir");
+        let result = until(&mut events, |event| match event {
+            SshSessionEvent::SftpWrite(
+                SftpWriteEvent::Completed { operation_id, .. }
+                | SftpWriteEvent::Failed { operation_id, .. },
+            ) => *operation_id == operation,
+            _ => false,
+        })
+        .await;
+        if duplicate {
+            assert!(matches!(
+                result,
+                SshSessionEvent::SftpWrite(SftpWriteEvent::Failed { .. })
+            ));
+        } else {
+            assert!(
+                matches!(result, SshSessionEvent::SftpWrite(SftpWriteEvent::Completed { path: actual, .. }) if actual == path)
+            );
+        }
+    }
+    assert!(
+        fixture
+            .files
+            .created_directories
+            .lock()
+            .unwrap()
+            .contains(path)
+    );
+    worker.shutdown().await.expect("worker shutdown");
 }
 
 #[tokio::test]

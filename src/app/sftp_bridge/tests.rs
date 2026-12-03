@@ -364,3 +364,35 @@ fn global_transfer_actions_only_mutate_the_target_page_and_invalidate_old_batche
         0
     );
 }
+
+#[test]
+fn sftp_new_folder_revalidates_the_original_directory_and_connection() {
+    let mut app = test_state();
+    let profile = SessionProfile::new("remote", "remote.example", "alice");
+    let tab_id = app.open_sftp_tab(&profile);
+    let attempt = Uuid::new_v4();
+    let terminal = app.terminal_mut(tab_id).unwrap();
+    terminal.set_ssh_attempt(Some(attempt));
+    terminal.connected = true;
+    terminal.sftp.open = true;
+    terminal.sftp.path = "/remote".into();
+
+    assert_eq!(
+        remote_folder_target(terminal, "/remote", None).unwrap(),
+        attempt
+    );
+    assert!(remote_folder_target(terminal, "/remote", Some(attempt)).is_ok());
+    assert!(remote_folder_target(terminal, "/old", Some(attempt)).is_err());
+    terminal.sftp.loading = true;
+    assert!(remote_folder_target(terminal, "/remote", Some(attempt)).is_err());
+    terminal.sftp.loading = false;
+    terminal.set_ssh_attempt(Some(Uuid::new_v4()));
+    assert!(remote_folder_target(terminal, "/remote", Some(attempt)).is_err());
+    assert_eq!(
+        validate_remote_entry_name(" 项目资料 ").unwrap(),
+        "项目资料"
+    );
+    for name in ["", ".", "..", "a/b", "a\\b", "bad\nname"] {
+        assert!(validate_remote_entry_name(name).is_err());
+    }
+}

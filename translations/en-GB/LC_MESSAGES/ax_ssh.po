@@ -358,6 +358,9 @@ msgstr "Copy selection on select"
 msgid "Copy version and build information without connection data"
 msgstr "Copy version and build information without connection data"
 
+msgid "Create"
+msgstr "Create"
+
 msgid "Credential storage"
 msgstr "Credential storage"
 
@@ -606,6 +609,9 @@ msgstr "Focused refresh rate"
 
 msgid "Focused terminal refresh rate"
 msgstr "Focused terminal refresh rate"
+
+msgid "Folder name"
+msgstr "Folder name"
 
 msgid "Follow system"
 msgstr "Follow system"
@@ -891,6 +897,9 @@ msgstr "New Server"
 
 msgid "New Server shortcut"
 msgstr "New Server shortcut"
+
+msgid "New folder"
+msgstr "New folder"
 
 msgid "New forwarding"
 msgstr "New forwarding"

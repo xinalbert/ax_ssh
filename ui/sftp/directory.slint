@@ -164,6 +164,7 @@ component SftpEntry inherits Rectangle {
     callback download-selected();
     callback remove-selected();
     callback rename-entry(string, string);
+    callback new-folder();
     callback upload-selected();
     callback reveal-local(string);
     callback begin-native-file-drag(string);
@@ -189,6 +190,7 @@ component SftpEntry inherits Rectangle {
             root.action("download", @tr("Download"), true),
             root.action("rename", @tr("Rename"), !root.entry.selected || root.selection-count == 1),
             root.action("delete", @tr("Delete"), true),
+            root.action("new-folder", @tr("New folder"), true),
         ]
         : (root.local-actions
             ? [
@@ -416,6 +418,10 @@ component SftpEntry inherits Rectangle {
         actions: root.context-actions;
         context-enabled: root.shown && root.interactive && (root.remote-actions || root.local-actions);
         triggered(action-id) => {
+            if action-id == "new-folder" {
+                root.new-folder();
+                return;
+            }
             if !root.entry.selected {
                 root.replace-selection(root.entry.path);
             }
@@ -517,6 +523,7 @@ export component SftpDirectoryPane inherits Rectangle {
     callback upload-selected();
     callback edit-selected();
     callback rename-entry(string, string);
+    callback new-folder();
     callback reveal-local(string);
     callback sort(string);
     callback dropped(data-transfer);
@@ -651,58 +658,87 @@ export component SftpDirectoryPane inherits Rectangle {
             sort(column) => { root.sort(column); }
         }
 
-        if root.entries.length > 0 : ListView {
+        Rectangle {
             vertical-stretch: 1;
             min-height: 0px;
 
-            // The direct ListView delegate owns its height. Keeping this
-            // geometry outside SftpEntry makes virtualized rows advance even
-            // when the entry is nested in another reusable component.
-            for entry in root.entries : Rectangle {
-                width: parent.width;
-                height: root.show-hidden || !entry.hidden
-                    ? Theme.sftp-row-height : 0px;
-                clip: true;
-
-                SftpEntry {
-                    width: parent.width;
-                    height: parent.height;
-                    entry: entry;
-                    shown: root.show-hidden || !entry.hidden;
-                    interactive: root.interactive && !root.loading;
-                    drag-enabled: root.allow-drag;
-                    native-file-drag-enabled: root.native-file-drag-enabled;
-                    // Pane identity selects row actions independently of navigation.
-                    remote-actions: !root.local-actions;
-                    local-actions: root.local-actions;
-                    selection-count: root.selection-count;
-                    open-directory(path) => { root.list-directory(path); }
-                    open-file(path) => { root.open-file(path); }
-                    toggle-selection(path, selected) => { root.toggle-selection(path, selected); }
-                    replace-selection(path) => {
-                        root.select-all(false);
-                        root.toggle-selection(path, true);
+            directory-actions := FlatActionMenu {
+                context-enabled: !root.local-actions && root.interactive
+                    && !root.loading && !root.path.is-empty;
+                actions: [
+                    { action-id: "new-folder", title: @tr("New folder"), enabled: true },
+                    { action-id: "refresh", title: @tr("Refresh"), enabled: root.allow-refresh },
+                ];
+                triggered(action-id) => {
+                    if action-id == "new-folder" {
+                        root.new-folder();
+                    } else if action-id == "refresh" {
+                        root.refresh();
                     }
-                    download-selected => { root.download-selected(); }
-                    remove-selected => { root.remove-selected(); }
-                    rename-entry(path, name) => { root.rename-entry(path, name); }
-                    upload-selected => { root.upload-selected(); }
-                    reveal-local(path) => { root.reveal-local(path); }
-                    begin-native-file-drag(path) => { root.begin-native-file-drag(path); }
-                    drag-data(path) => { return root.drag-data(path); }
-                    drag-diagnostic(stage) => { root.drag-diagnostic(stage); }
                 }
             }
-        }
 
-        if root.entries.length == 0 : Rectangle {
-            vertical-stretch: 1;
-            Text {
-                text: root.loading ? @tr("Loading...") : @tr("No files");
-                color: Theme.muted;
-                font-size: Theme.font-body;
-                horizontal-alignment: center;
-                vertical-alignment: center;
+            TouchArea {
+                enabled: directory-actions.context-enabled;
+                pointer-event(event) => {
+                    if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
+                        directory-actions.show-at({ x: self.mouse-x, y: self.mouse-y });
+                    }
+                }
+            }
+
+            if root.entries.length > 0 : ListView {
+                min-height: 0px;
+
+                // The direct ListView delegate owns its height. Keeping this
+                // geometry outside SftpEntry makes virtualized rows advance even
+                // when the entry is nested in another reusable component.
+                for entry in root.entries : Rectangle {
+                    width: parent.width;
+                    height: root.show-hidden || !entry.hidden
+                        ? Theme.sftp-row-height : 0px;
+                    clip: true;
+
+                    SftpEntry {
+                        width: parent.width;
+                        height: parent.height;
+                        entry: entry;
+                        shown: root.show-hidden || !entry.hidden;
+                        interactive: root.interactive && !root.loading;
+                        drag-enabled: root.allow-drag;
+                        native-file-drag-enabled: root.native-file-drag-enabled;
+                        // Pane identity selects row actions independently of navigation.
+                        remote-actions: !root.local-actions;
+                        local-actions: root.local-actions;
+                        selection-count: root.selection-count;
+                        open-directory(path) => { root.list-directory(path); }
+                        open-file(path) => { root.open-file(path); }
+                        toggle-selection(path, selected) => { root.toggle-selection(path, selected); }
+                        replace-selection(path) => {
+                            root.select-all(false);
+                            root.toggle-selection(path, true);
+                        }
+                        download-selected => { root.download-selected(); }
+                        remove-selected => { root.remove-selected(); }
+                        rename-entry(path, name) => { root.rename-entry(path, name); }
+                        new-folder => { root.new-folder(); }
+                        upload-selected => { root.upload-selected(); }
+                        reveal-local(path) => { root.reveal-local(path); }
+                        begin-native-file-drag(path) => { root.begin-native-file-drag(path); }
+                        drag-data(path) => { return root.drag-data(path); }
+                        drag-diagnostic(stage) => { root.drag-diagnostic(stage); }
+                    }
+                }
+            }
+
+            if root.entries.length == 0 : Rectangle {
+                Text {
+                    text: root.loading ? @tr("Loading...") : @tr("No files");
+                    color: Theme.muted;
+                    font-size: Theme.font-body;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
             }
         }
 

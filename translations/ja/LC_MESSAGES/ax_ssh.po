@@ -358,6 +358,9 @@ msgstr "選択時にコピー"
 msgid "Copy version and build information without connection data"
 msgstr "接続データを含めずバージョンとビルド情報をコピー"
 
+msgid "Create"
+msgstr "作成"
+
 msgid "Credential storage"
 msgstr "認証情報の保存先"
 
@@ -606,6 +609,9 @@ msgstr "フォーカス時の更新頻度"
 
 msgid "Focused terminal refresh rate"
 msgstr "フォーカス時の端末更新頻度"
+
+msgid "Folder name"
+msgstr "フォルダー名"
 
 msgid "Follow system"
 msgstr "システムに従う"
@@ -891,6 +897,9 @@ msgstr "新しいサーバー"
 
 msgid "New Server shortcut"
 msgstr "新しいサーバーのショートカット"
+
+msgid "New folder"
+msgstr "新規フォルダー"
 
 msgid "New forwarding"
 msgstr "転送を新規作成"

@@ -358,6 +358,9 @@ msgstr "선택 시 복사"
 msgid "Copy version and build information without connection data"
 msgstr "연결 데이터 없이 버전 및 빌드 정보 복사"
 
+msgid "Create"
+msgstr "만들기"
+
 msgid "Credential storage"
 msgstr "자격 증명 저장 위치"
 
@@ -606,6 +609,9 @@ msgstr "포커스 상태 새로 고침 빈도"
 
 msgid "Focused terminal refresh rate"
 msgstr "포커스 상태 터미널 새로 고침 빈도"
+
+msgid "Folder name"
+msgstr "폴더 이름"
 
 msgid "Follow system"
 msgstr "시스템 설정 따르기"
@@ -891,6 +897,9 @@ msgstr "새 서버"
 
 msgid "New Server shortcut"
 msgstr "새 서버 단축키"
+
+msgid "New folder"
+msgstr "새 폴더"
 
 msgid "New forwarding"
 msgstr "새 포워딩"

@@ -59,11 +59,12 @@ export component OverlayHost inherits Rectangle {
     callback openssh-import-action(string, string, int);
     callback resolve-sftp-transfer-conflict(string, string, bool);
     callback rename-remote-sftp(string, string, string);
+    callback create-remote-sftp-folder(string, string, string, string);
 
     private property <bool> security-open: root.security.host_key_open || root.security.password_open;
     out property <bool> modal-open: root.security-open
         || root.workspace-file-open || root.session-management-open || root.transfer-conflict-open
-        || root.sftp-rename-open || !root.ssh-tool-mode.is-empty || root.openssh-import-open
+        || root.sftp-name-open || !root.ssh-tool-mode.is-empty || root.openssh-import-open
         || !root.forwarding-manager-action.is-empty;
 
     private property <string> forwarding-manager-action;
@@ -322,17 +323,28 @@ export component OverlayHost inherits Rectangle {
         root.session-management-open = true;
     }
 
-    private property <bool> sftp-rename-open: false;
-    private property <string> sftp-rename-tab-id;
-    private property <string> sftp-rename-path;
-    private property <string> sftp-rename-value;
+    private property <bool> sftp-name-open: false;
+    private property <string> sftp-name-attempt-id;
+    private property <string> sftp-name-tab-id;
+    private property <string> sftp-name-path;
+    private property <string> sftp-name-value;
+
+    public function show-sftp-new-folder(tab-id: string, attempt-id: string, path: string) {
+        if root.modal-open { return; }
+        root.sftp-name-attempt-id = attempt-id;
+        root.sftp-name-tab-id = tab-id;
+        root.sftp-name-path = path;
+        root.sftp-name-value = "";
+        root.sftp-name-open = true;
+    }
 
     public function show-sftp-rename(tab-id: string, path: string, name: string) {
         if root.modal-open { return; }
-        root.sftp-rename-tab-id = tab-id;
-        root.sftp-rename-path = path;
-        root.sftp-rename-value = name;
-        root.sftp-rename-open = true;
+        root.sftp-name-attempt-id = "";
+        root.sftp-name-tab-id = tab-id;
+        root.sftp-name-path = path;
+        root.sftp-name-value = name;
+        root.sftp-name-open = true;
     }
 
     if !root.modal-open && root.terminal-notice.visible
@@ -384,16 +396,22 @@ export component OverlayHost inherits Rectangle {
         cancel => { root.workspace-file-open = false; }
     }
 
-    if !root.security-open && root.sftp-rename-open : SftpRenameDialog {
-        value <=> root.sftp-rename-value;
+    if !root.security-open && root.sftp-name-open : SftpRenameDialog {
+        value <=> root.sftp-name-value;
+        create-folder: !root.sftp-name-attempt-id.is-empty;
         confirm(value) => {
-            root.sftp-rename-open = false;
-            root.rename-remote-sftp(root.sftp-rename-tab-id, root.sftp-rename-path, value);
+            root.sftp-name-open = false;
+            if root.sftp-name-attempt-id.is-empty {
+                root.rename-remote-sftp(root.sftp-name-tab-id, root.sftp-name-path, value);
+            } else {
+                root.create-remote-sftp-folder(
+                    root.sftp-name-tab-id, root.sftp-name-attempt-id, root.sftp-name-path, value);
+            }
         }
-        cancel => { root.sftp-rename-open = false; }
+        cancel => { root.sftp-name-open = false; }
     }
 
-    if !root.security-open && !root.workspace-file-open && !root.session-management-open && !root.sftp-rename-open
+    if !root.security-open && !root.workspace-file-open && !root.session-management-open && !root.sftp-name-open
         && root.ssh-tool-mode.is-empty && !root.openssh-import-open && root.transfer-conflict-open : SftpTransferConflictDialog {
         upload: root.transfer-conflict-upload;
         conflict-id: root.transfer-conflict-id;

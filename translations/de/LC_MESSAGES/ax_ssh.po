@@ -358,6 +358,9 @@ msgstr "Beim Auswählen kopieren"
 msgid "Copy version and build information without connection data"
 msgstr "Versions- und Build-Informationen ohne Verbindungsdaten kopieren"
 
+msgid "Create"
+msgstr "Erstellen"
+
 msgid "Credential storage"
 msgstr "Speicherung der Zugangsdaten"
 
@@ -606,6 +609,9 @@ msgstr "Aktualisierungsrate bei Fokus"
 
 msgid "Focused terminal refresh rate"
 msgstr "Aktualisierungsrate des fokussierten Terminals"
+
+msgid "Folder name"
+msgstr "Ordnername"
 
 msgid "Follow system"
 msgstr "Systemeinstellung folgen"
@@ -891,6 +897,9 @@ msgstr "Neuer Server"
 
 msgid "New Server shortcut"
 msgstr "Tastenkürzel für neuen Server"
+
+msgid "New folder"
+msgstr "Neuer Ordner"
 
 msgid "New forwarding"
 msgstr "Neue Weiterleitung"

@@ -358,6 +358,9 @@ msgstr "选中后复制"
 msgid "Copy version and build information without connection data"
 msgstr "复制不含连接数据的版本和构建信息"
 
+msgid "Create"
+msgstr "创建"
+
 msgid "Credential storage"
 msgstr "凭据存储"
 
@@ -606,6 +609,9 @@ msgstr "聚焦刷新率"
 
 msgid "Focused terminal refresh rate"
 msgstr "聚焦终端刷新率"
+
+msgid "Folder name"
+msgstr "文件夹名称"
 
 msgid "Follow system"
 msgstr "跟随系统"
@@ -891,6 +897,9 @@ msgstr "新建服务器"
 
 msgid "New Server shortcut"
 msgstr "新建服务器快捷键"
+
+msgid "New folder"
+msgstr "新建文件夹"
 
 msgid "New forwarding"
 msgstr "新建转发"

@@ -160,6 +160,70 @@ pub(super) fn wire_files(
         }
     });
 
+    let ui_for_new_folder = ui.as_weak();
+    let state_for_new_folder = state.clone();
+    let router_for_new_folder = window_router.clone();
+    ui.on_new_remote_sftp_folder(move |path| {
+        let result = (|| {
+            let tab_id = router_for_new_folder
+                .active_tab(window_id)
+                .context("no active SFTP tab for this window")?;
+            let attempt_id =
+                with_sftp_terminal_for_tab(&state_for_new_folder, tab_id, |terminal| {
+                    remote_folder_target(terminal, path.as_str(), None)
+                })?;
+            if let Some(ui) = ui_for_new_folder.upgrade() {
+                ui.invoke_show_sftp_new_folder(
+                    tab_id.to_string().into(),
+                    attempt_id.to_string().into(),
+                    path,
+                );
+            }
+            Ok::<_, anyhow::Error>(())
+        })();
+        if let Err(error) = result {
+            set_status(
+                &ui_for_new_folder,
+                &format!("Cannot create remote folder: {error}"),
+            );
+        }
+    });
+
+    let ui_for_create_folder = ui.as_weak();
+    let state_for_create_folder = state.clone();
+    let router_for_create_folder = window_router.clone();
+    ui.on_create_remote_sftp_folder(move |tab_id, attempt_id, directory, name| {
+        log_ui_action("sftp.create-remote-folder");
+        let result = (|| {
+            let tab_id = tab_id.parse::<Uuid>().context("invalid SFTP tab")?;
+            let attempt_id = attempt_id
+                .parse::<Uuid>()
+                .context("invalid SFTP connection")?;
+            if router_for_create_folder.active_tab(window_id) != Some(tab_id) {
+                anyhow::bail!("the original SFTP tab is no longer active in this window");
+            }
+            with_sftp_terminal_for_tab(&state_for_create_folder, tab_id, |terminal| {
+                remote_folder_target(terminal, directory.as_str(), Some(attempt_id))?;
+                let name = validate_remote_entry_name(name.as_str())?;
+                let path = format!("{}/{name}", directory.trim_end_matches('/'));
+                terminal
+                    .worker
+                    .as_ref()
+                    .context("active SFTP tab has no worker")?
+                    .request_sftp_write(
+                        Uuid::new_v4(),
+                        ax_ssh::sftp::SftpWriteOperation::CreateDirectory { path },
+                    )
+            })
+        })();
+        if let Err(error) = result {
+            set_status(
+                &ui_for_create_folder,
+                &format!("Cannot create remote folder: {error}"),
+            );
+        }
+    });
+
     let ui_for_rename = ui.as_weak();
     let state_for_rename = state.clone();
     let router_for_rename = window_router.clone();
@@ -173,15 +237,7 @@ pub(super) fn wire_files(
             tab_id.as_str(),
             path.as_str(),
             |terminal, entry| {
-                let new_name = new_name.trim().to_owned();
-                if new_name.is_empty()
-                    || new_name == "."
-                    || new_name == ".."
-                    || new_name.contains(['/', '\\'])
-                    || new_name.chars().any(char::is_control)
-                {
-                    anyhow::bail!("remote name is invalid");
-                }
+                let new_name = validate_remote_entry_name(new_name.as_str())?;
                 let parent = entry
                     .path
                     .rsplit_once('/')
@@ -602,6 +658,40 @@ pub(super) fn finish_local_file_open(
     {
         terminal.sftp.local.status = status;
     }
+}
+
+pub(super) fn remote_folder_target(
+    terminal: &TerminalTabState,
+    directory: &str,
+    expected_attempt: Option<Uuid>,
+) -> Result<Uuid> {
+    let (_, Some(attempt)) = terminal.ssh_route().context("missing SSH session")? else {
+        anyhow::bail!("SFTP connection is no longer available");
+    };
+    if expected_attempt.is_some_and(|expected| expected != attempt) {
+        anyhow::bail!("SFTP connection changed while the dialog was open");
+    }
+    if !terminal.sftp.open
+        || terminal.sftp.loading
+        || directory.is_empty()
+        || terminal.sftp.path != directory
+    {
+        anyhow::bail!("the original remote directory is no longer ready");
+    }
+    Ok(attempt)
+}
+
+pub(super) fn validate_remote_entry_name(name: &str) -> Result<&str> {
+    let name = name.trim();
+    if name.is_empty()
+        || name == "."
+        || name == ".."
+        || name.contains(['/', '\\'])
+        || name.chars().any(char::is_control)
+    {
+        anyhow::bail!("remote name is invalid");
+    }
+    Ok(name)
 }
 
 pub(super) fn with_window_sftp_rename_target<T>(

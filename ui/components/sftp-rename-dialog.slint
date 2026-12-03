@@ -5,6 +5,7 @@ import { Theme } from "../theme.slint";
 
 export component SftpRenameDialog inherits ModalFrame {
     in-out property <string> value;
+    in property <bool> create-folder;
     callback confirm(string);
     callback cancel();
 
@@ -17,7 +18,7 @@ export component SftpRenameDialog inherits ModalFrame {
         padding: Theme.dialog-padding;
         spacing: Theme.space-xl;
         Text {
-            text: @tr("Rename selected remote entry");
+            text: root.create-folder ? @tr("New folder") : @tr("Rename selected remote entry");
             color: Theme.text;
             font-size: Theme.font-title;
             font-weight: 700;
@@ -25,8 +26,8 @@ export component SftpRenameDialog inherits ModalFrame {
         }
         name-input := FlatTextInput {
             text <=> root.value;
-            placeholder-text: @tr("New name");
-            accessible-label: @tr("New name");
+            placeholder-text: root.create-folder ? @tr("Folder name") : @tr("New name");
+            accessible-label: self.placeholder-text;
             accepted(value) => {
                 if !value.is-empty { root.confirm(value); }
             }
@@ -37,7 +38,7 @@ export component SftpRenameDialog inherits ModalFrame {
             spacing: Theme.space-md;
             ElidedButton { text: @tr("Cancel"); clicked => { root.cancel(); } }
             ElidedButton {
-                text: @tr("Rename");
+                text: root.create-folder ? @tr("Create") : @tr("Rename");
                 enabled: !root.value.is-empty;
                 clicked => { root.confirm(root.value); }
             }

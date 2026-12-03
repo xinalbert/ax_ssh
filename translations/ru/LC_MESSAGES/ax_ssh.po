@@ -358,6 +358,9 @@ msgstr "Копировать при выделении"
 msgid "Copy version and build information without connection data"
 msgstr "Копировать версию и сведения о сборке без данных подключения"
 
+msgid "Create"
+msgstr "Создать"
+
 msgid "Credential storage"
 msgstr "Хранение учётных данных"
 
@@ -606,6 +609,9 @@ msgstr "Частота обновления в фокусе"
 
 msgid "Focused terminal refresh rate"
 msgstr "Частота обновления терминала в фокусе"
+
+msgid "Folder name"
+msgstr "Имя папки"
 
 msgid "Follow system"
 msgstr "Как в системе"
@@ -891,6 +897,9 @@ msgstr "Новый сервер"
 
 msgid "New Server shortcut"
 msgstr "Сочетание клавиш для нового сервера"
+
+msgid "New folder"
+msgstr "Новая папка"
 
 msgid "New forwarding"
 msgstr "Новое перенаправление"

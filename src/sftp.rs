@@ -69,6 +69,9 @@ pub enum SftpBrowserEvent {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SftpWriteOperation {
+    CreateDirectory {
+        path: String,
+    },
     Remove {
         path: String,
         directory: bool,
@@ -190,6 +193,17 @@ where
         .context("SFTP handshake failed")?;
     let result = async {
         Ok::<_, anyhow::Error>(match operation {
+            SftpWriteOperation::CreateDirectory { path } => {
+                validate_remote_path(&path)?;
+                timeout(
+                    REQUEST_TIMEOUT,
+                    session.mkdir(path.clone(), FileAttributes::default()),
+                )
+                .await
+                .context("SFTP directory creation timed out")?
+                .context("SFTP server could not create the directory")?;
+                SftpWriteResult::Completed { path }
+            }
             SftpWriteOperation::Remove { path, directory } => {
                 validate_remote_path(&path)?;
                 let attrs = timeout(REQUEST_TIMEOUT, session.lstat(path.clone()))

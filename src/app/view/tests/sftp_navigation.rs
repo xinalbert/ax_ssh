@@ -356,3 +356,65 @@ fn sftp_middle_elision_fits_real_font_width_and_restores_full_path_on_resize() {
     .join()
     .expect("path fitting assertions should pass");
 }
+
+#[test]
+fn sftp_new_folder_menu_routes_from_empty_and_populated_remote_lists() {
+    std::thread::spawn(|| {
+        use slint::platform::{PointerEventButton, WindowAdapter, WindowEvent};
+        use std::{cell::RefCell, rc::Rc};
+
+        let harness = LayoutTestHarness::new();
+        let ui = &harness.ui;
+        wire_menu_helpers(ui);
+        ui.set_detached_window(true);
+        ui.set_active_tab_kind("sftp".into());
+        ui.set_sftp_available(true);
+        ui.set_sftp_open(true);
+        ui.set_sftp_path("/remote".into());
+        ui.set_local_sftp_loaded(true);
+        ui.set_local_sftp_path("/local".into());
+
+        let requests = Rc::new(RefCell::new(Vec::new()));
+        let captured = requests.clone();
+        ui.on_new_remote_sftp_folder(move |path| captured.borrow_mut().push(path));
+        ui.show().unwrap();
+        harness.window.set_size(slint::PhysicalSize::new(1180, 740));
+        harness.settle();
+
+        let local = ui.invoke_native_sftp_local_drop_region();
+        let position = slint::LogicalPosition::new(local.x - 100.0, local.y + 200.0);
+        let open_menu = || {
+            let window = harness.window.window();
+            window.dispatch_event(WindowEvent::PointerMoved { position });
+            window.dispatch_event(WindowEvent::PointerPressed {
+                position,
+                button: PointerEventButton::Right,
+            });
+            window.dispatch_event(WindowEvent::PointerReleased {
+                position,
+                button: PointerEventButton::Right,
+            });
+            harness.settle();
+        };
+        open_menu();
+        harness.press_key(slint::platform::Key::Return);
+        assert_eq!(
+            requests.borrow().as_slice(),
+            &[SharedString::from("/remote")]
+        );
+
+        ui.set_sftp_entries(ModelRc::new(VecModel::from(vec![SftpEntryRow {
+            path: "/remote/file".into(),
+            name: "file".into(),
+            kind: "file".into(),
+            ..Default::default()
+        }])));
+        harness.settle();
+        open_menu();
+        harness.press_key(slint::platform::Key::Return);
+        assert_eq!(requests.borrow().len(), 2);
+        ui.hide().unwrap();
+    })
+    .join()
+    .unwrap();
+}

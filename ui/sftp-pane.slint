@@ -163,6 +163,7 @@ export component SftpPane inherits Rectangle {
     callback remove-selected-remote();
     callback upload-selected-local();
     callback rename-remote(string, string);
+    callback new-remote-folder(string);
     callback edit-remote();
     callback upload-edited-file();
     callback stop-editing-file();
@@ -359,6 +360,7 @@ export component SftpPane inherits Rectangle {
                 download-selected => { root.download-selected-remote(); }
                 remove-selected => { root.remove-selected-remote(); }
                 rename-entry(path, name) => { root.rename-remote(path, name); }
+                new-folder => { root.new-remote-folder(root.view.path); }
                 edit-selected => { root.edit-remote(); }
                 toggle-selection(path, selected) => {
                     root.toggle-remote-selection(path, selected);

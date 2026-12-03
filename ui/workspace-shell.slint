@@ -428,6 +428,7 @@ component DetachedWorkspaceContent inherits Rectangle {
     callback begin-native-remote-file-drag-sftp(string);
     callback upload-selected-local-sftp();
     callback rename-remote-sftp(string, string);
+    callback new-remote-sftp-folder(string);
     callback edit-remote-sftp();
     callback terminal-key(TerminalKeyboardEvent) -> bool;
     callback terminal-key-direct(TerminalDirectKeyboardEvent) -> bool;
@@ -601,6 +602,7 @@ component DetachedWorkspaceContent inherits Rectangle {
             remove-selected-remote => { root.remove-selected-remote-sftp(); }
             upload-selected-local => { root.upload-selected-local-sftp(); }
             rename-remote(path, name) => { root.rename-remote-sftp(path, name); }
+            new-remote-folder(path) => { root.new-remote-sftp-folder(path); }
             edit-remote => { root.edit-remote-sftp(); }
             upload-edited-file => { root.upload-edited-sftp-file(); }
             stop-editing-file => { root.stop-editing-sftp-file(); }
@@ -736,6 +738,7 @@ export component WorkspaceShell inherits Rectangle {
     callback begin-native-remote-file-drag-sftp(string);
     callback upload-selected-local-sftp();
     callback rename-remote-sftp(string, string);
+    callback new-remote-sftp-folder(string);
     callback edit-remote-sftp();
     callback terminal-key(TerminalKeyboardEvent) -> bool;
     callback terminal-key-direct(TerminalDirectKeyboardEvent) -> bool;
@@ -921,6 +924,7 @@ export component WorkspaceShell inherits Rectangle {
         remove-selected-remote-sftp => { root.remove-selected-remote-sftp(); }
         upload-selected-local-sftp => { root.upload-selected-local-sftp(); }
         rename-remote-sftp(path, name) => { root.rename-remote-sftp(path, name); }
+        new-remote-sftp-folder(path) => { root.new-remote-sftp-folder(path); }
         edit-remote-sftp => { root.edit-remote-sftp(); }
         upload-edited-sftp-file => { root.upload-edited-sftp-file(); }
             stop-editing-sftp-file => { root.stop-editing-sftp-file(); }
@@ -1216,6 +1220,7 @@ export component WorkspaceShell inherits Rectangle {
                         remove-selected-remote => { root.remove-selected-remote-sftp(); }
                         upload-selected-local => { root.upload-selected-local-sftp(); }
                         rename-remote(path, name) => { root.rename-remote-sftp(path, name); }
+                        new-remote-folder(path) => { root.new-remote-sftp-folder(path); }
                         edit-remote => { root.edit-remote-sftp(); }
                         upload-edited-file => { root.upload-edited-sftp-file(); }
             stop-editing-file => { root.stop-editing-sftp-file(); }
