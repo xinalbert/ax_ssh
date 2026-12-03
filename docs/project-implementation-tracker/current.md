@@ -7,6 +7,7 @@
 - 交付物：最小字节回归、各阶段支持决策、实现、双语说明、验证记录，以及 P0 八类能力的范围、实施与验收记录。
 - P1 单独跟踪高级键盘、Raw Mode、ConPTY、差分呈现及 Kitty / Mode 2026 / Mouse / Focus 集成验收。 [P1 实施计划](notes/p1/plan.md)
 - UTF-8 分片、SGR 非法颜色参数和 Mode 2026 实时应答修复接入同一个 VTE 处理器。原始 8 位 C1 保持为独立兼容项。
+- OSC 后续兼容按用户的 P0–P3 优先级分批交付。 [OSC 兼容性实施计划](notes/osc/plan.md)
 
 ## 项目边界
 
@@ -29,6 +30,12 @@
 | --- | --- | --- | --- | --- |
 | OSC1 | completed | 接入 OSC 7、133、9;4 及 633 兼容子集 | 已验证历史路径的 SFTP 定位、主机与重连隔离、命令跳转、输出复制和标签页进度 | 原生视觉与外部 SSH 交互归入 P0J |
 | OSC2 | completed | 接入 OSC 8 的 `file://` 文件与目录链接及可见跨行高亮 | 已验证协议分片、URI 校验、连接代次与 Slint→SFTP 文件定位 | 原生视觉与外部 SSH 交互归入 P0J |
+| OSC3 | completed | OSC 22 基本鼠标指针形状 | 分片、切屏、重连和主/独立窗口增量快照通过 | 原生指针外观归入 P0J |
+| OSC4 | pending | OSC 9 / 777 / 99 桌面通知 | 通知与进度分派、权限、限流、连接失效及平台通知交付 | 先 9/777，再验证 99 文本子集 |
+| OSC5 | pending | OSC 66 文字尺寸 | 网格、重排、Bidi、光标及选区 | 以真实应用输出核定子集 |
+| OSC6 | pending | OSC 1337 行内图片 | 解码预算、分片、滚屏、历史清理和三平台呈现 | 以行内图片为范围 |
+| OSC7 | pending | 评估 OSC 5113 文件传输 | 授权边界、冲突、取消与 SFTP 对照 | 按终端内传输需要确定范围 |
+| OSC8 | pending | 评估 OSC 5522 多格式剪贴板 | MIME、分片、授权和代次隔离 | 以现有 OSC 52 为回归基线 |
 | V1 | blocked | 恢复 RustSec 审计与严格 Clippy | 同版工具链、公告库快照、锁文件与平台验证 | 本机门禁和已验证交叉目标通过，待新提交的原生 CI |
 | B0 | completed | base 参考、来源与入口归档 | 文档/tracker/skill/diff 检查 | 文档完成不代表能力补齐 |
 | B1 | completed | 最小复现样本与支持范围决定 | 分片/同批时序/逐字节应答，冻结期望和政策 | 本机字节样本完成 |
@@ -87,6 +94,7 @@
 
 ## 验证
 
+- 已完成：OSC3 的两个专项与 macOS ARM64 全量 1,260 项测试通过。VTE 独立 53 项及 `no_std` 检查通过。
 - 已完成：OSC2 的 8 项专项与 macOS ARM64 的 1,258 项仓库测试通过，含单字符标签、重排、按 ID 分组、主机校验与会话失效。macOS Intel 和 Windows x64 交叉检查、严格 Clippy 和构建通过。
 - 已完成：OSC1 在 macOS ARM64 通过 1,251 项仓库测试。Slint 回调测试验证切换目录后点击历史路径仍会选中原文件。单次输出可复制恰好 1 MiB，追加空行后触发上限。
 - 已完成：2026-11-29 macOS ARM64 / Rust 1.97.1，fmt、locked/offline check、严格 all-target Clippy、1,166 项 Rust 测试（565 library、594 binary、7 integration）和可执行文件 build/link；本轮 13 项保护/选择性擦除回归通过。
@@ -127,6 +135,7 @@
 
 ## 下一步
 
+- OSC4 先完成 `9`、`777` 与 `9;4` 分派回归，再确定平台通知出口。 [通知的交付步骤](notes/osc/plan.md#通知的交付步骤)
 - P1B/E/F 等待对应平台的原生输入、ConPTY 和软件/Skia 呈现记录，以及用户 GUI 确认。
 - P1G 按原生复测表收集各平台的键盘/IME、鼠标、焦点、重连和 Mode 2026 证据。 [P1 验证记录](notes/p1/verification.md#p1g-窗口路由及原生复测)
 

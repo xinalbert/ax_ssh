@@ -288,6 +288,8 @@
 
 ## 最后更新时间
 
+- 2026-12-02：OSC 22 指针由 `src/terminal/protocol.rs` 按屏接收，随快照进入 `src/app/view/terminal.rs` 和 Slint 网格。 [后续 OSC 计划](notes/osc/plan.md)
+
 - 2026-12-02：`src/terminal/shell.rs` 负责 OSC 7/133/633/9;4 字节解释、目录/命令归属与输出选区；`src/app/terminal_bridge/targets.rs` 和 `src/app/sftp_bridge/navigation.rs` 做窗口、实时 SSH 端点核对及 SFTP 列表定位。
 - 2026-12-02：`src/terminal/hyperlinks.rs` 提供 OSC 8 URI 校验和可见网格命中。应用从 `src/app/terminal_bridge/targets.rs` 按会话选择本地文件打开或同端点 SFTP。阻塞文件检查与打开位于 `src/app/local_files.rs`。
 - 2026-11-29：P0F D20 活动页矩形编辑、共用双格边界与回归入口。
