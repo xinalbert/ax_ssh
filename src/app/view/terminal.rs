@@ -1,5 +1,43 @@
 use super::*;
 use crate::app::state::TerminalConnectionId;
+use ax_ssh::terminal::TerminalPointerShape;
+use i_slint_core::{cursor::MouseCursorInner, items::BuiltInMouseCursor};
+
+fn terminal_pointer_shape(shape: TerminalPointerShape) -> MouseCursorInner {
+    use BuiltInMouseCursor as Cursor;
+    use TerminalPointerShape as Shape;
+
+    MouseCursorInner::BuiltIn(match shape {
+        Shape::Default => Cursor::Default,
+        Shape::Help => Cursor::Help,
+        Shape::Pointer => Cursor::Pointer,
+        Shape::Progress => Cursor::Progress,
+        Shape::Wait => Cursor::Wait,
+        Shape::Crosshair => Cursor::Crosshair,
+        Shape::Alias => Cursor::Alias,
+        Shape::Copy => Cursor::Copy,
+        Shape::Move => Cursor::Move,
+        Shape::NoDrop => Cursor::NoDrop,
+        Shape::NotAllowed => Cursor::NotAllowed,
+        Shape::Grab => Cursor::Grab,
+        Shape::Grabbing => Cursor::Grabbing,
+        Shape::ColResize => Cursor::ColResize,
+        Shape::RowResize => Cursor::RowResize,
+        Shape::NResize => Cursor::NResize,
+        Shape::EResize => Cursor::EResize,
+        Shape::SResize => Cursor::SResize,
+        Shape::WResize => Cursor::WResize,
+        Shape::NeResize => Cursor::NeResize,
+        Shape::NwResize => Cursor::NwResize,
+        Shape::SeResize => Cursor::SeResize,
+        Shape::SwResize => Cursor::SwResize,
+        Shape::EwResize => Cursor::EwResize,
+        Shape::NsResize => Cursor::NsResize,
+        Shape::NeswResize => Cursor::NeswResize,
+        Shape::NwseResize => Cursor::NwseResize,
+        _ => Cursor::Text,
+    })
+}
 
 fn terminal_connection_id(id: Option<TerminalConnectionId>) -> SharedString {
     match id {
@@ -509,6 +547,7 @@ fn terminal_pane_shallow_eq(current: &TerminalPaneView, updated: &TerminalPaneVi
         && current_terminal.selection_background == updated_terminal.selection_background
         && current_terminal.compact_rendering == updated_terminal.compact_rendering
         && current_terminal.row_render_cache == updated_terminal.row_render_cache
+        && current_terminal.pointer_shape == updated_terminal.pointer_shape
         && current_terminal.mouse_button_reporting == updated_terminal.mouse_button_reporting
         && current_terminal.mouse_wheel_reporting == updated_terminal.mouse_wheel_reporting
         && current_terminal.bell_revision == updated_terminal.bell_revision
@@ -692,6 +731,7 @@ pub(super) fn terminal_view_from_snapshot(
         selection_background: to_slint_color(renderer.selection_background()),
         compact_rendering: ui.get_terminal_compact_rendering(),
         row_render_cache: ui.get_terminal_row_render_cache(),
+        pointer_shape: terminal_pointer_shape(snapshot.pointer_shape),
         mouse_button_reporting: snapshot.mouse_button_reporting_active,
         mouse_wheel_reporting: snapshot.mouse_wheel_reporting_active,
         bell_revision: snapshot.bell_revision.min(i32::MAX as u64) as i32,
@@ -811,6 +851,7 @@ fn terminal_view_from_snapshot_incremental(
     terminal.selection_background = to_slint_color(renderer.selection_background());
     terminal.compact_rendering = ui.get_terminal_compact_rendering();
     terminal.row_render_cache = ui.get_terminal_row_render_cache();
+    terminal.pointer_shape = terminal_pointer_shape(snapshot.pointer_shape);
     terminal.mouse_button_reporting = snapshot.mouse_button_reporting_active;
     terminal.mouse_wheel_reporting = snapshot.mouse_wheel_reporting_active;
     terminal.bell_revision = snapshot.bell_revision.min(i32::MAX as u64) as i32;

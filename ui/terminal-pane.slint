@@ -100,6 +100,7 @@ export struct TerminalViewState {
     copy_selection_shortcut: string,
     paste_shortcut: string,
     select_all_shortcut: string,
+    pointer_shape: MouseCursor,
     mouse_button_reporting: bool,
     mouse_wheel_reporting: bool,
     mouse_local_selection_priority: bool,
@@ -512,6 +513,7 @@ export component TerminalPane inherits Rectangle {
         selection_background: root.terminal-selection-background,
         compact_rendering: root.view.compact_rendering,
         row_render_cache: root.view.row_render_cache,
+        pointer_shape: root.connected ? root.view.pointer_shape : text,
         mouse_button_reporting: root.view.mouse_button_reporting,
     };
     private property <TerminalSelectionView> grid-selection: {
@@ -1273,6 +1275,7 @@ export component TerminalPane inherits Rectangle {
                 height: grid-scroll.visible-height;
                 view: root.grid-view;
                 selection: root.grid-selection;
+                selecting: root.selecting;
                 cell-width: root.cell-width;
                 cell-height: root.cell-height;
                 font-cell-height: root.font-cell-height;

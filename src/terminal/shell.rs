@@ -274,6 +274,7 @@ impl TerminalModel {
     pub fn clear_shell_integration(&mut self) {
         self.shell.clear();
         self.file_hyperlink_scope += 1;
+        self.pointer_shapes.fill(super::TerminalPointerShape::Text);
         self.processor.discard_incomplete_input();
     }
 

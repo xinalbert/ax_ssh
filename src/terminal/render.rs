@@ -82,6 +82,7 @@ impl TerminalModel {
             cursor_text,
             display_offset: content.display_offset,
             viewport_mode: self.viewport_mode(),
+            pointer_shape: self.pointer_shapes[usize::from(self.is_alternate_screen())],
             mouse_reporting: self.mouse_reporting(),
             mouse_button_reporting_active: self.mouse_button_reporting_active(),
             mouse_wheel_reporting_active: self.mouse_wheel_reporting_active(),

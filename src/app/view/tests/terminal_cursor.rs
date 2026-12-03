@@ -2,11 +2,12 @@ use super::*;
 use crate::app::panes::PanePlacement;
 use crate::app::window_router::WindowTerminalPane;
 use ax_ssh::terminal::TerminalModel;
+use i_slint_core::cursor::MouseCursorInner;
 use i_slint_core::input::{InternalKeyEvent, KeyEventType};
 use i_slint_core::item_tree::{ItemRc, ParentItemTraversalMode};
 use i_slint_core::items::{
-    BasicBorderRectangle, BorderRectangle, Clip, ComplexText, KeyEvent, StyledTextItem, TextInput,
-    Transform,
+    BasicBorderRectangle, BorderRectangle, BuiltInMouseCursor, Clip, ComplexText, KeyEvent,
+    StyledTextItem, TextInput, Transform,
 };
 use i_slint_core::window::WindowInner;
 use slint::platform::WindowEvent;
@@ -46,6 +47,45 @@ fn mount(harness: &LayoutTestHarness, detached: bool, id: Uuid, terminal: &mut T
     ui.show().expect("terminal cursor window");
     harness.window.set_size(slint::PhysicalSize::new(900, 600));
     harness.settle();
+}
+
+#[test]
+fn osc22_pointer_only_snapshot_updates_the_terminal_pane() {
+    for detached in [false, true] {
+        std::thread::spawn(move || {
+            let harness = LayoutTestHarness::new();
+            let ui = &harness.ui;
+            let id = Uuid::from_u128(22);
+            let mut terminal = TerminalModel::new(20, 4, 10);
+            mount(&harness, detached, id, &mut terminal);
+            let pane = || ui.get_terminal_panes().row_data(0).unwrap().terminal;
+            let initial = pane();
+            assert_eq!(
+                initial.pointer_shape,
+                MouseCursorInner::BuiltIn(BuiltInMouseCursor::Text)
+            );
+            terminal.process(b"\x1b]22;crosshair\x07");
+            let update = window_pane(id, &mut terminal);
+            assert!(
+                update
+                    .snapshot
+                    .terminal
+                    .as_ref()
+                    .unwrap()
+                    .dirty_rows
+                    .is_empty()
+            );
+            apply_terminal_panes(ui, vec![update], vec![]);
+            let changed = pane();
+            assert_eq!(
+                changed.pointer_shape,
+                MouseCursorInner::BuiltIn(BuiltInMouseCursor::Crosshair)
+            );
+            assert_eq!(changed.render_lines, initial.render_lines);
+        })
+        .join()
+        .expect("OSC 22 view thread");
+    }
 }
 
 #[test]

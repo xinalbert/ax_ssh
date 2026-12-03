@@ -1471,10 +1471,14 @@ where
 
             // Set mouse cursor shape.
             b"22" if params.len() == 2 => {
-                let shape = String::from_utf8_lossy(params[1]);
-                match CursorIcon::from_str(&shape) {
-                    Ok(cursor_icon) => self.handler.set_mouse_cursor_icon(cursor_icon),
-                    Err(_) => debug!("[osc 22] unrecognized cursor icon shape"),
+                let shape = params[1].strip_prefix(b"=").unwrap_or(params[1]);
+                let cursor = match shape {
+                    b"" => Some(CursorIcon::Text),
+                    name => str::from_utf8(name).ok().and_then(|name| name.parse().ok()),
+                };
+                match cursor {
+                    Some(cursor) => self.handler.set_mouse_cursor_icon(cursor),
+                    None => debug!("[osc 22] unrecognized cursor icon shape"),
                 }
             },
 

@@ -957,6 +957,13 @@ connected host for SSH. Percent-encode spaces and literal `#` or `?` in paths.
 An OSC 7 report from a different host blocks a hostless SSH file link.
 Visible runs sharing the same OSC 8 `id` and URI highlight together.
 
+Applications can set the mouse pointer over the terminal grid with OSC 22.
+For example, `printf '\033]22;crosshair\007'` requests a crosshair and
+`printf '\033]22;\007'` restores the text pointer. The primary and alternate
+screens keep separate shapes. Link hover and local text selection take
+precedence. Shape names without a Slint equivalent use the text pointer.
+This subset supports a single shape per sequence.
+
 Optional semantic highlighting uses regex rules for standard log severity names
 and HTTP status codes with explicit context. It is disabled by default.
 `TRACE`, `DEBUG`, `INFO`, `NOTICE`, and `INFORMATIONAL` use Information;

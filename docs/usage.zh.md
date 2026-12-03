@@ -534,6 +534,10 @@ SSH 终端会在当前连接的 SFTP 中选中文件，或直接进入目标目�
 在 SSH 终端中，OSC 7 已标记为其他主机的输出需要在文件 URI 中明确填写当前连接主机。
 路径中的空格、`#` 和 `?` 要做百分号编码。可见区域里 `id` 和 URI 相同的链接会一起高亮。
 
+程序可用 OSC 22 设置终端网格内的鼠标指针。运行 `printf '\033]22;crosshair\007'` 切换到十字指针，
+运行 `printf '\033]22;\007'` 恢复文本指针。主屏与备用屏分别保留形状。链接悬停和本地拖选时优先显示对应指针。
+Slint 无对应样式的形状回退为文本指针。每条序列可设置一个形状。
+
 可选语义高亮使用 regex 规则识别标准日志等级词和有明确上下文的 HTTP 状态码；该功能默认关闭。
 `TRACE`、`DEBUG`、`INFO`、`NOTICE`、`INFORMATIONAL` 使用 Information；`WARN`/`WARNING` 使用
 Warning；`ERROR`、`FATAL`、`CRITICAL`、`ALERT`、`EMERGENCY` 使用 Error。识别完整 ASCII 单词，

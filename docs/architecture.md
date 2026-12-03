@@ -1140,7 +1140,12 @@ tab-local terminal connection notice deliberately remains non-blocking.
    entering the grid. The modifier-key highlight groups visible cells with
    the same ID and URI, up to 128 spans. An omitted ID is unique to each
    opening sequence. Activation requires an explicit click. File links carry a
-   runtime scope that expires on reconnect and workspace restore. `OSC 52`
+   runtime scope that expires on reconnect and workspace restore. `OSC 22`
+   carries a single requested mouse pointer shape per screen in the normal
+   terminal snapshot. A pointer-only update leaves the rendered rows intact.
+   Slint applies it inside the grid and gives link hover and local selection
+   their own pointer shapes. RIS and input-stream replacement clear both
+   screens' requests. `OSC 52`
    clipboard access is an explicit opt-in under **Settings > Terminal**. When
    enabled, the terminal accepts the single `c` target or its empty-target alias
    with a 64 KiB decoded-text bound. Malformed payloads are ignored. A remote

@@ -3,6 +3,7 @@
 pub use self::input::{
     TerminalKey, TerminalKeyEvent, TerminalKeyPhase, TerminalModifiers, encode_key,
 };
+pub use alacritty_terminal::vte::ansi::cursor_icon::CursorIcon as TerminalPointerShape;
 
 mod bidi;
 mod hyperlinks;
@@ -359,6 +360,7 @@ pub struct TerminalSnapshot {
     pub cursor_text: String,
     pub display_offset: usize,
     pub viewport_mode: TerminalViewportMode,
+    pub pointer_shape: TerminalPointerShape,
     pub mouse_reporting: TerminalMouseReporting,
     pub mouse_button_reporting_active: bool,
     pub mouse_wheel_reporting_active: bool,
@@ -454,6 +456,7 @@ pub struct TerminalModel {
     processor: Processor,
     shell: shell::ShellIntegration,
     file_hyperlink_scope: u64,
+    pointer_shapes: [TerminalPointerShape; 2],
     protocol_events: Receiver<TerminalProtocolEvent>,
     protocol_listener: TerminalEventListener,
     query_palette: TerminalQueryPalette,

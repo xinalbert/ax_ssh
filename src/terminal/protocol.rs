@@ -12,8 +12,8 @@ use alacritty_terminal::vte::ansi::{
 
 use super::{
     Event, EventListener, GridSizeQuery, MAX_HYPERLINK_URI_BYTES, MAX_OSC52_CLIPBOARD_BYTES,
-    MouseCoordinateEncoding, TerminalEventListener, TerminalProtocolEvent, TerminalQueryColor,
-    TerminalQueryPalette,
+    MouseCoordinateEncoding, TerminalEventListener, TerminalPointerShape, TerminalProtocolEvent,
+    TerminalQueryColor, TerminalQueryPalette,
 };
 
 const MAX_HYPERLINK_ID_BYTES: usize = 256;
@@ -129,6 +129,7 @@ pub(super) struct ProtocolHandler<'a> {
     pub(super) term: &'a mut Term<TerminalEventListener>,
     pub(super) shell: &'a mut super::shell::ShellIntegration,
     pub(super) file_hyperlink_scope: u64,
+    pub(super) pointer_shapes: &'a mut [TerminalPointerShape; 2],
     pub(super) events: &'a TerminalEventListener,
     pub(super) mouse_modes: &'a mut ExtendedMouseModes,
     pub(super) saved_private_modes: &'a mut SavedPrivateModes,
@@ -261,6 +262,11 @@ impl Handler for ProtocolHandler<'_> {
         }
     }
 
+    fn set_mouse_cursor_icon(&mut self, shape: TerminalPointerShape) {
+        let screen = usize::from(self.term.mode().contains(TermMode::ALT_SCREEN));
+        self.pointer_shapes[screen] = shape;
+    }
+
     fn input(&mut self, character: char) {
         self.update_shell_template();
         self.term.input(character);
@@ -349,6 +355,7 @@ impl Handler for ProtocolHandler<'_> {
         *self.saved_private_modes = SavedPrivateModes::default();
         let fixed = self.term.mode().contains(TermMode::FIXED_COLUMNS);
         self.shell.clear();
+        self.pointer_shapes.fill(TerminalPointerShape::Text);
         self.term.reset_state();
         if fixed {
             self.term

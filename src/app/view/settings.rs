@@ -446,6 +446,7 @@ pub(in crate::app) fn empty_terminal_snapshot() -> TerminalSnapshot {
         cursor_text: " ".to_owned(),
         display_offset: 0,
         viewport_mode: ax_ssh::terminal::TerminalViewportMode::Follow,
+        pointer_shape: ax_ssh::terminal::TerminalPointerShape::Text,
         mouse_reporting: Default::default(),
         mouse_button_reporting_active: false,
         mouse_wheel_reporting_active: false,

@@ -75,6 +75,42 @@ fn extended_mouse_mode_queries_follow_sequence_order() {
 }
 
 #[test]
+fn osc22_pointer_changes_require_complete_sequences_and_keep_screen_state() {
+    use TerminalPointerShape::{Crosshair, Pointer, Text, Wait};
+
+    for sequence in [b"\x1b]22;pointer\x07".as_slice(), b"\x1b]22;=pointer\x1b\\"] {
+        for split in 0..sequence.len() {
+            let mut terminal = TerminalModel::new(20, 4, 10);
+            terminal.process(&sequence[..split]);
+            assert_eq!(terminal.snapshot().pointer_shape, Text);
+            terminal.process(&sequence[split..]);
+            assert_eq!(terminal.snapshot().pointer_shape, Pointer);
+        }
+    }
+
+    let mut terminal = TerminalModel::new(20, 4, 10);
+    terminal.process(b"\x1b]22;pointer\x07\x1b]22;unknown\x07");
+    assert_eq!(terminal.snapshot().pointer_shape, Pointer);
+    terminal.process(b"\x1b[?1049h");
+    assert_eq!(terminal.snapshot().pointer_shape, Text);
+    terminal.process(b"\x1b]22;crosshair\x07");
+    assert_eq!(terminal.snapshot().pointer_shape, Crosshair);
+    terminal.process(b"\x1b[?1049l");
+    assert_eq!(terminal.snapshot().pointer_shape, Pointer);
+    terminal.process(b"\x1b[?1049h");
+    assert_eq!(terminal.snapshot().pointer_shape, Crosshair);
+    terminal.process(b"\x1b]22;\x07");
+    assert_eq!(terminal.snapshot().pointer_shape, Text);
+    terminal.process(b"\x1bc");
+    assert_eq!(terminal.snapshot().pointer_shape, Text);
+    terminal.process(b"\x1b]22;wait\x07\x1b]22;poi");
+    assert_eq!(terminal.snapshot().pointer_shape, Wait);
+    terminal.clear_shell_integration();
+    terminal.process(b"nter\x07");
+    assert_eq!(terminal.snapshot().pointer_shape, Text);
+}
+
+#[test]
 fn saved_cursor_is_independent_on_each_screen() {
     let mut terminal = TerminalModel::new(20, 4, 10);
     terminal.process(b"primary\x1b[?1048h\r\x1b[?1048l!");

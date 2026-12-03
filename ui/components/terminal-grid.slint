@@ -94,6 +94,7 @@ export struct TerminalGridView {
     cursor_text: string,
     cursor_font_role: int,
     cursor_shaped_run: TerminalShapedText,
+    pointer_shape: MouseCursor,
     mouse_button_reporting: bool,
     font_family: string,
     emoji_font_family: string,
@@ -165,6 +166,7 @@ export component TerminalGrid inherits Rectangle {
     private property <ShellMenuInfo> shell-info;
     callback shell-action(string, int, int);
     in property <TerminalSelectionView> selection;
+    in property <bool> selecting;
     in property <length> cell-width;
     in property <length> cell-height;
     in property <length> font-cell-height;
@@ -709,7 +711,8 @@ export component TerminalGrid inherits Rectangle {
     }
 
     body-touch := TouchArea {
-        mouse-cursor: root.target-highlight.active ? pointer : text;
+        mouse-cursor: root.target-highlight.active ? pointer
+            : root.selecting ? text : root.view.pointer_shape;
         changed has-hover => { root.pointer-hovered(self.has-hover); }
         pointer-event(event) => {
             if event.kind == PointerEventKind.down {
