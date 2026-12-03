@@ -426,6 +426,9 @@ pub trait Handler {
     /// End a run of printable scalars before interpreting a control.
     fn input_boundary(&mut self) {}
 
+    /// Dispatch an application-owned terminal extension.
+    fn osc_extension(&mut self, _params: &[&[u8]]) {}
+
     /// Set cursor to position.
     fn goto(&mut self, _line: i32, _col: usize) {}
 
@@ -675,6 +678,9 @@ pub trait Handler {
 
     /// Shell metadata and progress from complete OSC 7, 9;4, 133 or 633 sequences.
     fn shell_integration(&mut self, _: &[&[u8]]) {}
+
+    /// Desktop notifications from complete OSC 9, 99 or 777 sequences.
+    fn desktop_notification(&mut self, _: &[&[u8]]) {}
 
     /// Set mouse cursor icon.
     fn set_mouse_cursor_icon(&mut self, _: CursorIcon) {}
@@ -1397,6 +1403,8 @@ where
 
             b"7" | b"133" | b"633" => self.handler.shell_integration(params),
             b"9" if matches!(params, [_, b"4", ..]) => self.handler.shell_integration(params),
+            b"9" | b"99" | b"777" => self.handler.desktop_notification(params),
+            b"66" | b"1337" | b"5113" | b"5522" => self.handler.osc_extension(params),
 
             // Hyperlink.
             b"8" if params.len() > 2 => {

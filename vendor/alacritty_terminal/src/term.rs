@@ -1135,6 +1135,132 @@ impl<T> Term<T> {
         self.damage_cursor();
     }
 
+    /// Place a bounded image on ordinary cells so edits and scrollback move its tiles.
+    pub fn input_image(&mut self, image: std::sync::Arc<cell::InlineImage>, rows: u16, columns: u16)
+    where
+        T: EventListener,
+    {
+        self.reset_print_context();
+        if self.grid.cursor.input_needs_wrap {
+            self.wrapline();
+        }
+        let start = self.grid.cursor.point.column;
+        for row in 0..rows {
+            if row != 0 {
+                let previous = self.grid.cursor.point.line;
+                self.linefeed();
+                if self.grid.cursor.point.line == previous
+                    && previous != self.scroll_region.end - 1
+                {
+                    break;
+                }
+            }
+            let right = self.right_margin();
+            self.grid.cursor.point.column = start.min(right);
+            self.grid.cursor.input_needs_wrap = false;
+            let available = right.0 + 1 - self.grid.cursor.point.column.0;
+            for col in 0..columns.min(available as u16) {
+                if let Some(lead) = self.print_cell(' ', 1) {
+                    self.grid[lead].set_image(cell::ImageTile {
+                        image: image.clone(),
+                        row,
+                        column: col,
+                        rows,
+                        columns,
+                    });
+                }
+            }
+        }
+        self.reset_print_context();
+    }
+
+    /// Write one protocol-sized run with the same wrapping and damage as ordinary text.
+    pub fn input_sized(&mut self, text: &str, width: usize, size: u16)
+    where
+        T: EventListener,
+    {
+        self.reset_print_context();
+        if width == 0 {
+            for c in text.chars() {
+                self.input(c);
+                if let Some(lead) = self.printed_grapheme {
+                    self.grid[lead].set_text_size(size);
+                }
+            }
+        } else if let Some((first, rest)) = text.chars().next().map(|c| (c, &text[c.len_utf8()..]))
+            && let Some(lead) = self.print_cell(first, width)
+        {
+            self.grid[lead].set_text_size(size);
+            for c in rest.chars() {
+                self.append_cell_suffix(lead, c);
+            }
+        }
+        self.reset_print_context();
+    }
+
+    fn print_cell(&mut self, c: char, width: usize) -> Option<Point>
+    where
+        T: EventListener,
+    {
+        // Move cursor to next line.
+        if self.grid.cursor.input_needs_wrap {
+            self.wrapline();
+        }
+
+        // If in insert mode, first shift cells to the right.
+        let mut columns = self.right_margin().0 + 1;
+        if self.mode.contains(TermMode::INSERT) && self.column_in_region() {
+            self.insert_blank(width);
+        }
+
+        if width > 1 {
+            // A double-sized row can have just one logical cell on tiny pages.
+            if columns < width {
+                return None;
+            }
+            if self.grid.cursor.point.column + 1 >= columns {
+                if self.mode.contains(TermMode::LINE_WRAP) {
+                    // Insert placeholder before wide char if glyph does not fit in this row.
+                    let full_width = self.horizontal_region == (Column(0)..Column(self.columns()))
+                        && self.grid[self.grid.cursor.point.line].line_size.is_normal();
+                    if full_width {
+                        self.grid.cursor.template.flags.insert(Flags::LEADING_WIDE_CHAR_SPACER);
+                    }
+                    self.write_at_cursor(' ');
+                    self.grid.cursor.template.flags.remove(Flags::LEADING_WIDE_CHAR_SPACER);
+                    self.wrapline();
+                    columns = self.right_margin().0 + 1;
+                    if columns < width {
+                        return None;
+                    }
+                } else {
+                    // Prevent out of bounds crash when linewrapping is disabled.
+                    self.grid.cursor.input_needs_wrap = true;
+                    return None;
+                }
+            }
+        }
+
+        let lead = self.grid.cursor.point;
+        if width == 1 {
+            self.write_at_cursor(c);
+        } else {
+            self.grid.cursor.template.flags.insert(Flags::WIDE_CHAR);
+            self.write_at_cursor(c);
+            self.grid.cursor.template.flags.remove(Flags::WIDE_CHAR);
+
+            self.grid.cursor.point.column += 1;
+            self.write_wide_spacer();
+        }
+
+        self.printed_grapheme = Some(lead);
+        if !self.pending_bidi_prefix.is_empty() {
+            self.grid[lead].set_bidi_prefix(mem::take(&mut self.pending_bidi_prefix));
+        }
+        self.advance_print_cursor(columns);
+        Some(lead)
+    }
+
     /// Write `c` to the cell at the cursor position.
     #[inline(always)]
     fn write_at_cursor(&mut self, c: char) {
@@ -1303,62 +1429,7 @@ impl<T: EventListener> Handler for Term<T> {
             return;
         }
 
-        // Move cursor to next line.
-        if self.grid.cursor.input_needs_wrap {
-            self.wrapline();
-        }
-
-        // If in insert mode, first shift cells to the right.
-        let mut columns = self.right_margin().0 + 1;
-        if self.mode.contains(TermMode::INSERT) && self.column_in_region() {
-            self.insert_blank(width);
-        }
-
-        if width > 1 {
-            // A double-sized row can have just one logical cell on tiny pages.
-            if columns < width {
-                return;
-            }
-            if self.grid.cursor.point.column + 1 >= columns {
-                if self.mode.contains(TermMode::LINE_WRAP) {
-                    // Insert placeholder before wide char if glyph does not fit in this row.
-                    let full_width = self.horizontal_region == (Column(0)..Column(self.columns()))
-                        && self.grid[self.grid.cursor.point.line].line_size.is_normal();
-                    if full_width {
-                        self.grid.cursor.template.flags.insert(Flags::LEADING_WIDE_CHAR_SPACER);
-                    }
-                    self.write_at_cursor(' ');
-                    self.grid.cursor.template.flags.remove(Flags::LEADING_WIDE_CHAR_SPACER);
-                    self.wrapline();
-                    columns = self.right_margin().0 + 1;
-                    if columns < width {
-                        return;
-                    }
-                } else {
-                    // Prevent out of bounds crash when linewrapping is disabled.
-                    self.grid.cursor.input_needs_wrap = true;
-                    return;
-                }
-            }
-        }
-
-        let lead = self.grid.cursor.point;
-        if width == 1 {
-            self.write_at_cursor(c);
-        } else {
-            self.grid.cursor.template.flags.insert(Flags::WIDE_CHAR);
-            self.write_at_cursor(c);
-            self.grid.cursor.template.flags.remove(Flags::WIDE_CHAR);
-
-            self.grid.cursor.point.column += 1;
-            self.write_wide_spacer();
-        }
-
-        self.printed_grapheme = Some(lead);
-        if !self.pending_bidi_prefix.is_empty() {
-            self.grid[lead].set_bidi_prefix(mem::take(&mut self.pending_bidi_prefix));
-        }
-        self.advance_print_cursor(columns);
+        self.print_cell(c, width);
     }
 
     fn input_boundary(&mut self) {

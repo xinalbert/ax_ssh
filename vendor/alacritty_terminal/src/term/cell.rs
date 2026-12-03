@@ -133,6 +133,33 @@ impl ResetDiscriminant<Color> for Cell {
 
 /// Dynamically allocated cell content.
 ///
+/// Decoded, runtime-only pixels shared among the occupied terminal cells.
+#[derive(Debug)]
+pub struct InlineImage {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+#[derive(Clone, Debug)]
+pub struct ImageTile {
+    pub image: Arc<InlineImage>,
+    pub row: u16,
+    pub column: u16,
+    pub rows: u16,
+    pub columns: u16,
+}
+
+impl PartialEq for ImageTile {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.image, &other.image)
+            && (self.row, self.column, self.rows, self.columns)
+                == (other.row, other.column, other.rows, other.columns)
+    }
+}
+
+impl Eq for ImageTile {}
+
 /// This storage is reserved for cell attributes which are rarely set. This allows reducing the
 /// allocation required ahead of time for every cell, with some additional overhead when the extra
 /// storage is actually required.
@@ -147,11 +174,15 @@ pub struct CellExtra {
     /// Opaque, runtime-only shell context for the text written into this cell.
     #[cfg_attr(feature = "serde", serde(skip))]
     shell_context: u64,
+    #[cfg_attr(feature = "serde", serde(skip))]
+    text_size: u16,
+    #[cfg_attr(feature = "serde", serde(skip))]
+    image: Option<ImageTile>,
 }
 
 impl CellExtra {
     fn has_text(&self) -> bool {
-        !self.bidi_prefix.is_empty() || !self.zerowidth.is_empty()
+        !self.bidi_prefix.is_empty() || !self.zerowidth.is_empty() || self.text_size != 0 || self.image.is_some()
     }
 }
 
@@ -180,6 +211,24 @@ impl Default for Cell {
 }
 
 impl Cell {
+    pub fn image(&self) -> Option<&ImageTile> {
+        self.extra.as_ref()?.image.as_ref()
+    }
+
+    pub(super) fn set_image(&mut self, image: ImageTile) {
+        Arc::make_mut(self.extra.get_or_insert_with(Default::default)).image = Some(image);
+    }
+
+    pub fn text_size(&self) -> u16 {
+        self.extra.as_ref().map_or(0, |extra| extra.text_size)
+    }
+
+    pub(super) fn set_text_size(&mut self, size: u16) {
+        if size != self.text_size() {
+            Arc::make_mut(self.extra.get_or_insert_with(Default::default)).text_size = size;
+        }
+    }
+
     pub fn shell_context(&self) -> u64 {
         self.extra.as_ref().map_or(0, |extra| extra.shell_context)
     }
@@ -229,6 +278,7 @@ impl Cell {
             let extra = Arc::make_mut(extra);
             extra.zerowidth = Vec::new();
             extra.bidi_prefix = Vec::new();
+            extra.text_size = 0;
         }
         self.c = ' ';
     }

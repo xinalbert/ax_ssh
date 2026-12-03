@@ -445,11 +445,8 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
     fn advance_osc_string<P: Perform>(&mut self, performer: &mut P, byte: u8) {
         match byte {
             0x00..=0x06 | 0x08..=0x17 | 0x19 | 0x1C..=0x1F => {
-                // Keep invalid OSC 8 URI bytes visible to target validation.
-                if self.osc_num_params >= 2
-                    && self.osc_params[0] == (0, 1)
-                    && self.osc_raw.first() == Some(&b'8')
-                {
+                // Extended payload validators need to see invalid control bytes.
+                if matches!(self.osc_code(), b"8" | b"9" | b"66" | b"99" | b"777" | b"1337" | b"5113" | b"5522") {
                     self.action_osc_put(byte);
                 }
             },
@@ -465,6 +462,9 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
             0x1B => {
                 self.reset_params();
                 self.state = State::OscEscape
+            },
+            b';' if self.osc_num_params >= 2 && self.osc_code() == b"66" => {
+                self.action_osc_put(byte)
             },
             0x3B => self.action_osc_put_param(),
             _ => self.action_osc_put(byte),
@@ -566,6 +566,14 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
             // Continue collecting bytes into param.
             self.param = self.param.saturating_mul(10);
             self.param = self.param.saturating_add((byte - b'0') as u16);
+        }
+    }
+
+    fn osc_code(&self) -> &[u8] {
+        if self.osc_num_params == 0 {
+            &[]
+        } else {
+            &self.osc_raw[..self.osc_params[0].1]
         }
     }
 
