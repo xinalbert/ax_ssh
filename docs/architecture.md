@@ -1153,17 +1153,30 @@ tab-local terminal connection notice deliberately remains non-blocking.
    tab-local confirmation notice; Allow reads only the default clipboard and
    sends the bounded formatter response to the current worker, while Deny,
    timeout (20 seconds), disconnect, retry, or tab close invalidates it.
-   Selection clipboard access and graphical protocols remain disabled. The
-   bounded event is consumed by the terminal monitor and dispatched to Slint's
+   The bounded event is consumed by the terminal monitor and dispatched to Slint's
    UI thread, so worker tasks never call platform clipboard APIs and clipboard
    contents are never logged or persisted. The remaining terminal protocol
    boundary is intentional: tertiary device attributes, DSR queries other than
    status/cursor (`5`/`6`), and window-position/full-screen queries (`CSI 13 t`,
    `CSI 15 t`, and `CSI 19 t`) remain unanswered when AxSSH does not own the
-   corresponding device or geometry. Sixel, Kitty graphics, and iTerm2
-   inline-image protocols remain disabled. OSC 52
+   corresponding device or geometry. Sixel and Kitty graphics remain disabled. OSC 52
    selection targets remain disabled even when default-clipboard access is
    enabled.
+   OSC 9, 99 and 777 produce bounded text notifications. The application
+   rechecks the connection and the default-off permission before delivering a
+   notice through the desktop service. It limits delivery per tab and for
+   the application as a whole. OSC 9;4 continues to update tab progress.
+   OSC 66 carries single-row sizing from grid cells through the styled runs
+   to Slint. OSC 1337 decodes bounded PNG/JPEG data on the terminal output
+   path. Editing and scrolling move or erase the image tiles with the cells.
+   Slint consumes bounded visible spans and their shared pixels.
+   OSC 5113 receives a single regular file after a tab-local confirmation.
+   The parser assembles payloads in memory. The application checks the
+   connection and offer token before publishing a temporary file in the local
+   Downloads directory with no replacement. OSC 5522 reuses the existing
+   clipboard setting, tab-local read confirmation and generation checks for
+   plain text and HTML. MIME discovery returns the available types.
+   Input-stream replacement clears incomplete OSC transactions.
    The small-screen window floor is `520x360`; terminal layout, persisted
    default sizes, and the model use the same non-zero `10x3` grid floor. The
    Rust `terminal_dimensions` module is the source for the model, settings,

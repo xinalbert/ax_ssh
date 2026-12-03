@@ -31,4 +31,13 @@
 3. 接入平台通知。macOS 验证打包应用的通知权限和身份。Windows 分别验证打包与便携运行的通知身份。Linux 验证桌面通知服务可用和缺失两种情形。用应用名与会话来源标识通知，并确认权限拒绝与投递失败可诊断。
 4. 在相同出口接入 OSC 99 的纯文本标题和正文。按 ID 组装并限制并发组装数量、总长度和超时。能力应答以已交付字段为准。点击回报、动作、图标、声音及替换规则由实际兼容需求决定。
 
+## OSC4–OSC8 已接入范围
+
+- OSC4 支持 OSC 9/777 文本通知和 OSC 99 标题、正文分片与能力应答。应用默认关闭，按标签页及全局限流，由桌面服务投递。
+- OSC5 支持单行分数缩放、对齐及宽度为 1 或 2 的显式格。网格继续拥有复制、选区和换行。
+- OSC6 支持 PNG/JPEG 的单包与分片行内图片，解码、画布、图片存活数量有上限，格子随编辑与滚动移动。
+- OSC7 支持确认后接收单个未压缩普通文件。应用只取安全文件名，在下载目录独占发布，按连接和请求令牌清理取消及超时状态。
+- OSC8 支持普通剪贴板的纯文本和 HTML、格式枚举与分片写入。采用既有开关和 20 秒读取确认，单次负载上限为 1 MiB。
+- 各项原生验收可参考 [扩展 OSC 测试方法](../../../usage.zh.md#扩展-osc)。原生通知身份、渲染及真实客户端互通仍需在目标平台确认。
+
 协议来源：[kitty 指针形状](https://sw.kovidgoyal.net/kitty/pointer-shapes/) · [iTerm2 通知](https://iterm2.com/documentation-escape-codes.html) · [WezTerm OSC 表](https://wezterm.org/escape-sequences.html#operating-system-command-sequences) · [kitty 通知](https://sw.kovidgoyal.net/kitty/desktop-notifications/) · [kitty 文本尺寸](https://sw.kovidgoyal.net/kitty/text-sizing-protocol/) · [iTerm2 图片](https://iterm2.com/documentation-images.html) · [kitty 文件传输](https://sw.kovidgoyal.net/kitty/file-transfer-protocol/) · [kitty 剪贴板](https://sw.kovidgoyal.net/kitty/clipboard/)

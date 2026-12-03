@@ -689,7 +689,14 @@ callback 竞争。按 Tab 归属的 terminal connection notice 刻意继续保�
    `OSC 52` 剪贴板访问必须在 **Settings > Terminal** 中显式开启。有效目标为单个 `c` 或空目标别名，
    解码文本上限为 64 KiB，畸形负载被忽略。远端读取默认剪贴板时，先在对应 Tab 显示确认提示。
    只有 Allow 会读取默认剪贴板并向当前 worker 回写有界响应；Deny、20 秒超时、断开、重试或关闭 Tab 都会使请求失效。selection clipboard 访问和图形协议仍关闭。
-   有界事件由终端 monitor 取得后投递到 Slint UI 线程，worker 不直接调用平台剪贴板 API，剪贴板内容也不会写入日志或持久化配置。其余终端协议边界也是有意保留的：tertiary device attributes、除状态/光标（`5`/`6`）以外的 DSR 查询，以及窗口位置/完整屏幕查询（`CSI 13 t`、`CSI 15 t`、`CSI 19 t`）在 AxSSH 不拥有对应设备或几何时保持不应答。Sixel、Kitty graphics 和 iTerm2 inline-image 协议保持关闭；即使开启默认剪贴板访问，OSC 52 selection 目标也仍关闭。
+   有界事件由终端 monitor 取得后投递到 Slint UI 线程，worker 不直接调用平台剪贴板 API，剪贴板内容也不会写入日志或持久化配置。其余终端协议边界也是有意保留的：tertiary device attributes、除状态/光标（`5`/`6`）以外的 DSR 查询，以及窗口位置/完整屏幕查询（`CSI 13 t`、`CSI 15 t`、`CSI 19 t`）在 AxSSH 不拥有对应设备或几何时保持不应答。Sixel 和 Kitty graphics 保持关闭；即使开启默认剪贴板访问，OSC 52 selection 目标也仍关闭。
+
+   OSC 9、99、777 产生有界文本通知，应用按标签页和全局限流，并在交给桌面服务前复查开关及连接代次。
+   OSC 9;4 继续更新标签页进度。OSC 66 单行缩放属性随字符格和样式段进入 Slint。OSC 1337 在终端输出路径解码
+   有界的 PNG/JPEG，图片分块随网格滚动和编辑，Slint 只消费可见片段与共享像素。
+   OSC 5113 在当前标签页确认后接收一个普通文件。模型在内存中组装负载，应用核对连接及请求令牌，
+   将临时文件发布到本机下载目录并阻止覆盖。OSC 5522 复用默认关闭的剪贴板开关、标签页读取确认和代次校验，
+   支持纯文本和 HTML，格式枚举只回传可用类型。更换输入流时清除未完成的 OSC 会话。
    小屏窗口下限为 `520x360`；终端布局、持久化默认尺寸和模型统一使用非零的 `10x3`
    网格下限。Rust 的 `terminal_dimensions` 模块是模型、设置和各后端最大值的共享来源；由于
    Slint 不能导入 Rust 常量，Theme 保留编译期镜像。PTY 和 worker 入口继续保留独立的非零

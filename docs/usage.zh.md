@@ -459,8 +459,8 @@ OSC 设置/查询调色板保持不变。`CSI ! p` 软重置已支持的输入/�
 程序还可在活动屏用 DECCRA 复制矩形、DECFRA 填充矩形或 DECERA 擦除矩形。DECSERA 只擦除矩形内的可擦文字，
 并保留原有文字属性。复制的页号 0 或 1 指活动页。
 终端根据实测文本区和单格尺寸应答 `CSI 14 t` 和 `CSI 16 t`，按当前行列数应答 `CSI 18 t`。远端 OSC 52
-剪贴板访问默认关闭；要允许远端程序访问本机默认剪贴板，请在 **Settings > Terminal > Allow remote OSC 52 clipboard access**
-中开启。远端写入默认剪贴板使用单个 `c` 或空目标，解码文本上限为 64 KiB。远端读取会在对应 Tab 显示 Allow/Deny 提示，只有 Allow 才读取默认剪贴板，Deny、20 秒超时、断开、重试或关闭 Tab 都会取消请求。selection clipboard 访问和图形协议仍关闭。普通终端纵向放大时，可用的真实 scrollback 会显示在当前视图上方；没有历史时，
+剪贴板访问默认关闭；要允许远端程序访问本机默认剪贴板，请在 **Settings > Terminal > Allow remote terminal clipboard access**
+中开启。远端写入默认剪贴板使用单个 `c` 或空目标，解码文本上限为 64 KiB。远端读取会在对应 Tab 显示 Allow/Deny 提示，只有 Allow 才读取默认剪贴板，Deny、20 秒超时、断开、重试或关闭 Tab 都会取消请求。此开关同时控制 OSC 52 与 OSC 5522 的默认剪贴板访问。普通终端纵向放大时，可用的真实 scrollback 会显示在当前视图上方；没有历史时，
 已有输出保持在顶部，新增空行留在底部。调整宽度使双格字符换到下一行时，光标会保留在文字中的位置，后续输出从该位置继续。
 `CSI Ps b` 会重复前一个可打印 Unicode 码点，零宽附标不会替换重复目标。控制/转义序列和 REP 本身会结束重复链。
 多码点 emoji 只重复其中最后一个可打印码点，不会重放整个字素。
@@ -537,6 +537,36 @@ SSH 终端会在当前连接的 SFTP 中选中文件，或直接进入目标目�
 程序可用 OSC 22 设置终端网格内的鼠标指针。运行 `printf '\033]22;crosshair\007'` 切换到十字指针，
 运行 `printf '\033]22;\007'` 恢复文本指针。主屏与备用屏分别保留形状。链接悬停和本地拖选时优先显示对应指针。
 Slint 无对应样式的形状回退为文本指针。每条序列可设置一个形状。
+
+### 扩展 OSC
+
+| 协议 | AxSSH 支持范围 |
+| --- | --- |
+| OSC 9 / 99 / 777 | 纯文本桌面通知。在 **设置 > 终端 > 允许终端桌面通知** 中开启。OSC 99 支持标题与正文分片及能力查询。每个标签页每 5 秒最多投递一次，整个应用每 2 秒最多投递一次。macOS 使用已注册的 AxSSH 应用包，并需在系统设置允许通知。Windows 便携运行时沿用后端的 Windows PowerShell 通知身份。 |
+| OSC 66 | 单行分数缩放和对齐。文字可按 Unicode 正常占格，也可显式指定 1 或 2 格。 |
+| OSC 1337 | 支持单包和分片传入的 PNG/JPEG 行内图片。源图片上限 1024 × 1024 像素，显示上限 32 × 16 格，每个终端含滚动历史最多保留八张。 |
+| OSC 5113 | 每次确认接收一个未压缩的普通文件，上限 4 MiB。按文件名保存到本机下载目录，同名文件会拒绝。请求在 90 秒后过期。 |
+| OSC 5522 | 支持默认剪贴板的 `text/plain` 和 `text/html`，合计上限 1 MiB。开启**允许远端终端访问剪贴板**后，读取内容仍需逐次确认。格式枚举只返回类型名，写入 HTML 时可同时提交纯文本备选。 |
+
+在 AxSSH 的终端中逐条运行下面的命令。两次通知间隔至少五秒。
+
+```sh
+printf '\033]9;AxSSH notification test\007'
+printf '\033]99;i=check:d=0;AxSSH\007\033]99;i=check:p=body;Done\007'
+printf '\033]777;notify;AxSSH;Done\007'
+printf 'Normal \033]66;n=1:d=2;Half size\007 Normal\n'
+printf '\033]5522;type=write\007\033]5522;type=wdata:mime=dGV4dC9wbGFpbg==;QXhTU0g=\007\033]5522;type=wdata\007'
+```
+
+将剪贴板粘贴到编辑器中，应得到 `AxSSH`。当前目录有小尺寸 PNG 时，可以测试行内显示。
+
+```sh
+printf '\033]1337;File=inline=1;width=8;preserveAspectRatio=1:%s\007\n' "$(base64 < small.png | tr -d '\r\n')"
+```
+
+在安装了 Kitty `kitten` CLI 的 SSH 会话中运行
+`kitten transfer --compress=never small.txt axssh-osc-test.txt`，在提示中选择允许，
+检查本机下载目录是否出现该文件。再次发送同名文件应保留原文件。
 
 可选语义高亮使用 regex 规则识别标准日志等级词和有明确上下文的 HTTP 状态码；该功能默认关闭。
 `TRACE`、`DEBUG`、`INFO`、`NOTICE`、`INFORMATIONAL` 使用 Information；`WARN`/`WARNING` 使用

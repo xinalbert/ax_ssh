@@ -350,7 +350,7 @@ P0A–P0J 是已授权的核验/补齐计划，pending 不表示已有能力不�
 | O08c | URI 长度 | VTE 限制 96 KiB 和 16 参数，格内 URI 限制 2 KiB |
 | O08d | id 分组 | ID、URI 和运行时代次一致的链接可跨行高亮，最多 128 个可见区间 |
 | X07 | OSC 7 主机/目录 | 已实现：会话内按格定位、同 SSH 端点 SFTP |
-| X09 | OSC 9 通知 | 无 |
+| X09 | OSC 9 通知 | 文本通知，默认关闭，与 OSC 9;4 独立分派 |
 | X094 | OSC 9;4 进度 | 已实现：运行时 Tab 进度，状态 0–4 |
 | X50 | OSC 50;CursorShape=N | 有：0/1/2 为块/竖线/下划线，不是 O50 字体功能 |
 | X133a | OSC 133;A | 提示符开始 |
@@ -360,15 +360,19 @@ P0A–P0J 是已授权的核验/补齐计划，pending 不表示已有能力不�
 | X633a | OSC 633;A/B/C/D | 复用 133 命令标记 |
 | X633e | OSC 633;E | 无：命令行报告 |
 | X633p | OSC 633;P | 支持 Cwd，仅展示无主机的绝对目录 |
-| X777 | OSC 777;notify | 无 |
+| X66 | OSC 66 | 单行分数缩放及 1/2 格显式宽度 |
+| X99 | OSC 99 | 桌面纯文本标题/正文及能力应答 |
+| X777 | OSC 777;notify | 桌面纯文本标题/正文 |
 | X1337c | OSC 1337;CursorShape | 无，不等于旧式 X50 |
 | X1337d | OSC 1337;CurrentDir | 无 |
 | X1337h | OSC 1337;RemoteHost | 无 |
 | X1337m | OSC 1337;SetMark | 无 |
 | X1337v | OSC 1337;SetUserVar | 无 |
-| X1337f | OSC 1337;File | 无：文件/内嵌图片 |
+| X1337f | OSC 1337;File / MultipartFile | 有界 PNG/JPEG 行内图片 |
 | X1337p | OSC 1337;Copy | 无 |
 | X1337s | OSC 1337;ReportCellSize | 无，不等于 CSI 尺寸查询 |
+| X5113 | OSC 5113 | 确认后接收单个普通文件到下载目录 |
+| X5522 | OSC 5522 | 默认剪贴板的纯文本与 HTML，有界分片、读取确认 |
 
 ## Unicode
 

@@ -40,6 +40,7 @@
 | [notes/base/plan.md](notes/base/plan.md) | 终端协议 base、选定子集与 P0 验收计划 | P0 八类能力、标准/源码映射、B0–B8 与 P0A–P0J | 2026-11-28 已授权继续实施；先读当前范围与关闭条件，B 阶段 completed 不代表完整标准覆盖 |
 | [P1 计划](notes/p1/plan.md)、[P1 验证](notes/p1/verification.md) | P1 交互式工具缺口与验收 | P1A–P1G | Kitty/CSI-u、modifyOtherKeys、Raw Mode、ConPTY、差分呈现，以及 Kitty / Mode 2026 / Mouse / Focus 跨层生命周期 |
 | `src/terminal/protocol.rs`、`src/terminal/tests/protocol_base.rs` | VTE 回调、扩展模式及有界协议样本 | `ProtocolHandler`、`ExtendedMouseModes`、`terminal::tests::protocol_base` | 共用终端的事件队列和格模型；应用负责连接、授权和同一 worker 的应答；通过 `TerminalModel` 核对字素格、字节分片、复制与光标 |
+| `src/terminal/{notifications,text_size,inline_images,file_transfer,mime_clipboard}.rs` | OSC 扩展协议和会话内有界状态 | `TerminalModel`、`terminal::tests::protocol_osc_extensions` | 通知、文字和图片的运行时数据随快照或 effect 出口发送。文件和剪贴板通过同连接应答和应用授权，平台副作用由 terminal bridge 处理 |
 | `src/terminal/bidi.rs`、`src/terminal/bidi/data.rs`、`src/terminal/render.rs` | 软换行段落、Unicode 18 双向数据、终端视觉列 | `UnicodeBidiData`、`VisualColumns`、`refresh_snapshot_lines` | 按已有字素和列范围生成有界映射。Slint 行 DTO 消费映射显示光标、选区、链接和返回鼠标坐标，协议和复制使用逻辑格 |
 | `vendor/alacritty_terminal/src/term/graphemes.rs`、`vendor/vte/src/lib.rs` | 字素续接、格宽变化和控制边界 | `extend_printed_grapheme`、`wrap_printed_grapheme`、`escape_start` | 网格持有主格与有界后缀，行尾扩宽复用自动换行与宽字占位。VTE 通知控制边界。字节与重排回归在 `src/terminal/tests/protocol_base.rs` |
 | `src/terminal/tests/protocol_core.rs` | P0 基础字节场景 | `terminal::tests::protocol_core` | C0/CSI、原点、16 色、滚动、UTF-8、闪烁、反显与软重置 |
@@ -288,6 +289,7 @@
 
 ## 最后更新时间
 
+- 2026-12-03：OSC 9/99/777 通知交由平台通知服务。OSC 66/1337 使用网格格属性。OSC 5113 接收在应用层写 Downloads，OSC 5522 复用剪贴板权限。 [OSC 实施范围](notes/osc/plan.md#osc4osc8-已接入范围)
 - 2026-12-02：OSC 22 指针由 `src/terminal/protocol.rs` 按屏接收，随快照进入 `src/app/view/terminal.rs` 和 Slint 网格。 [后续 OSC 计划](notes/osc/plan.md)
 
 - 2026-12-02：`src/terminal/shell.rs` 负责 OSC 7/133/633/9;4 字节解释、目录/命令归属与输出选区；`src/app/terminal_bridge/targets.rs` 和 `src/app/sftp_bridge/navigation.rs` 做窗口、实时 SSH 端点核对及 SFTP 列表定位。

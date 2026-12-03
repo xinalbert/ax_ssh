@@ -802,17 +802,16 @@ single output batch contains several palette changes. OSC 8 links accept URIs
 up to 2 KiB. HTTP(S) and supported file targets require an explicit user click.
 Remote OSC 52 clipboard access is disabled by default. To
 allow a remote program to copy text into the local default clipboard, enable
-**Settings > Terminal > Allow remote OSC 52 clipboard access**. Remote writes
+**Settings > Terminal > Allow remote terminal clipboard access**. Remote writes
 use the default clipboard with a single `c` target or an empty target and a
 64 KiB decoded-text limit. A
 remote read shows an Allow/Deny notice for that tab; Allow reads only the
 default clipboard (maximum 64 KiB), while Deny, a 20-second timeout, disabling access, disconnect, retry, or tab
-close cancels the request. Selection clipboard access and image protocols stay
-disabled.
+close cancels the request. Default clipboard access applies to OSC 52 and OSC 5522.
 The terminal deliberately leaves unsupported reports unanswered: DA3/tertiary
 device attributes, DSR queries other than status and cursor position, and
 window-position/full-screen queries cannot be answered without corresponding
-device or geometry data. Sixel, Kitty graphics, and iTerm2 inline images remain off. Telnet reports `xterm-256color`
+device or geometry data. Sixel and Kitty graphics remain off. Telnet reports `xterm-256color`
 through TTYPE and sends NAWS only after negotiation; Serial is a raw byte stream
 with no TERM/PTY/NAWS contract.
 Foreground programs control raw input through their local or remote PTY.
@@ -963,6 +962,39 @@ For example, `printf '\033]22;crosshair\007'` requests a crosshair and
 screens keep separate shapes. Link hover and local text selection take
 precedence. Shape names without a Slint equivalent use the text pointer.
 This subset supports a single shape per sequence.
+
+### Extended OSC
+
+| Protocol | AxSSH support |
+| --- | --- |
+| OSC 9 / 99 / 777 | Plain-text desktop notifications. Enable **Settings > Terminal > Allow terminal desktop notifications**. OSC 99 supports title and body chunks plus capability queries. Delivery is limited to once per tab every five seconds and once application-wide every two seconds. On macOS, use the registered AxSSH app bundle and allow notifications in System Settings. Windows portable runs use the backend's Windows PowerShell toast identity. |
+| OSC 66 | Single-row fractional font size and alignment. Text uses normal Unicode widths or an explicit one- or two-cell span. |
+| OSC 1337 | Inline PNG/JPEG, including multipart input. Dimensions are bounded to 1024 × 1024 source pixels and 32 × 16 terminal cells. Each terminal can retain up to eight images across the grid and scrollback. |
+| OSC 5113 | Receive one regular uncompressed file per request, up to 4 MiB, with tab-local confirmation. AxSSH uses the filename in the local Downloads directory and refuses to replace an existing file. The request expires after 90 seconds. |
+| OSC 5522 | Default clipboard `text/plain` and `text/html`, up to 1 MiB in total. Enable **Allow remote terminal clipboard access**. Reads of content require confirmation. Format discovery returns type names. An HTML write can include a plain-text alternative. |
+
+Run these in an AxSSH terminal to check notifications, fractional text and a
+clipboard write. Wait at least five seconds between notification samples.
+
+```sh
+printf '\033]9;AxSSH notification test\007'
+printf '\033]99;i=check:d=0;AxSSH\007\033]99;i=check:p=body;Done\007'
+printf '\033]777;notify;AxSSH;Done\007'
+printf 'Normal \033]66;n=1:d=2;Half size\007 Normal\n'
+printf '\033]5522;type=write\007\033]5522;type=wdata:mime=dGV4dC9wbGFpbg==;QXhTU0g=\007\033]5522;type=wdata\007'
+```
+
+Paste into an editor to verify the clipboard contains `AxSSH`. To try an inline
+image, run this with a small PNG in the shell's current directory.
+
+```sh
+printf '\033]1337;File=inline=1;width=8;preserveAspectRatio=1:%s\007\n' "$(base64 < small.png | tr -d '\r\n')"
+```
+
+From an SSH session with the Kitty `kitten` CLI installed, run
+`kitten transfer --compress=never small.txt axssh-osc-test.txt` and allow the
+request. Verify `axssh-osc-test.txt` in Downloads. Repeating the transfer with
+the same name should preserve the existing file.
 
 Optional semantic highlighting uses regex rules for standard log severity names
 and HTTP status codes with explicit context. It is disabled by default.
