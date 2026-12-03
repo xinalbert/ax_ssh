@@ -171,6 +171,7 @@ impl TerminalModel {
             let current = &self.snapshot_lines[row];
             if current.revision != 0
                 && current.runs == line.runs
+                && current.images == line.images
                 && current.failed_prompt == line.failed_prompt
                 && current.size == line.size
                 && current.visual_to_logical == line.visual_to_logical
@@ -366,6 +367,7 @@ fn terminal_style(
     cell: &Cell,
 ) -> TerminalStyle {
     TerminalStyle {
+        text_size: cell.text_size(),
         foreground: display_color(term, palette, cell.fg),
         background: display_color(term, palette, cell.bg),
         bold: cell.flags.contains(Flags::BOLD),
@@ -600,6 +602,7 @@ fn bidi_runs(
         let class = bidi::bidi_class(cell.c);
         let shaping_rtl = rtl && matches!(class, BidiClass::R | BidiClass::AL);
         if width == 1
+            && style.text_size == 0
             && let Some(run) = runs.last_mut()
             && run.column + run.cells == column
             && run.style == style
@@ -704,8 +707,33 @@ fn styled_line(
     } else {
         TerminalColor::Default
     };
+    let mut images: Vec<TerminalImageSpan> = Vec::new();
+    for column in 0..columns {
+        let logical = visual
+            .and_then(|map| map.to_logical.get(column))
+            .copied()
+            .unwrap_or(column);
+        let Some(tile) = grid[line][Column(logical)].image() else {
+            continue;
+        };
+        if let Some(span) = images.last_mut()
+            && span.column + span.cells == column
+            && Arc::ptr_eq(&span.tile.image, &tile.image)
+            && span.tile.row == tile.row
+            && usize::from(span.tile.column) + span.cells == usize::from(tile.column)
+        {
+            span.cells += 1;
+        } else {
+            images.push(TerminalImageSpan {
+                column,
+                cells: 1,
+                tile: tile.clone(),
+            });
+        }
+    }
     if let Some(visual) = visual.filter(|visual| !visual.is_empty()) {
         return TerminalStyledLine {
+            images,
             failed_prompt: false,
             revision: 0,
             size,
@@ -733,7 +761,7 @@ fn styled_line(
         let mut cells = if is_wide { 2 } else { 1 };
         column = column.saturating_add(cells).min(columns);
 
-        if !is_wide {
+        if !is_wide && style.text_size == 0 {
             while column < columns {
                 let next = &grid[line][Column(column)];
                 if next.flags.contains(Flags::WIDE_CHAR)
@@ -762,6 +790,7 @@ fn styled_line(
         }
     }
     TerminalStyledLine {
+        images,
         revision: 0,
         size,
         runs,

@@ -85,6 +85,7 @@ export struct SettingsViewState {
     option_as_meta: bool,
     alternate_scroll_to_home: bool,
     osc52_clipboard: bool,
+    osc_notifications: bool,
     audio_rate_index: int,
     audio_channels_index: int,
     whisper_executable: string,
@@ -271,7 +272,7 @@ export component SettingsPane inherits Rectangle {
         string, string, string, string, string, int, int, int, float, bool, bool, bool, bool, bool, int, int, string, string, string, string, string, string, string,
         string, string, string, string, string, string, string, string, string, string, string, string, string,
         string, string, string, string, string, string, string, string, string, string, string, string, string,
-        bool, bool, bool, bool, bool, bool, string, string, string, string, bool, bool, string, int, int, int, int, int, string, int, string, string, string, string, string, string, string, string,
+        bool, bool, bool, bool, bool, bool, bool, string, string, string, string, bool, bool, string, int, int, int, int, int, string, int, string, string, string, string, string, string, string, string,
         string, string, bool, bool, string, int, int, int, int, int, string, bool,
     );
     callback save-audio-settings(int, int, string, string);
@@ -355,6 +356,7 @@ export component SettingsPane inherits Rectangle {
     private property <string> draft-whisper-executable: root.source.whisper_executable;
     private property <string> draft-whisper-model: root.source.whisper_model;
     private property <bool> draft-osc52-clipboard: root.source.osc52_clipboard;
+    private property <bool> draft-osc-notifications: root.source.osc_notifications;
     private property <string> draft-x11-server-provider: root.x11-server-provider;
     private property <int> draft-x11-server-provider-index: root.x11-server-provider-index;
     private property <string> draft-x11-server-app-path: root.x11-server-app-path;
@@ -494,6 +496,7 @@ export component SettingsPane inherits Rectangle {
             root.draft-option-as-meta,
             root.draft-alternate-scroll-to-home,
             root.draft-osc52-clipboard,
+            root.draft-osc-notifications,
             root.draft-x11-server-provider,
             root.draft-x11-server-app-path,
             root.draft-x11-windows-app-path,
@@ -586,6 +589,7 @@ export component SettingsPane inherits Rectangle {
     changed draft-option-as-meta => { root.schedule-preview(); }
     changed draft-alternate-scroll-to-home => { root.schedule-preview(); }
     changed draft-osc52-clipboard => { root.schedule-preview(); }
+    changed draft-osc-notifications => { root.schedule-preview(); }
     changed draft-x11-server-provider => { root.schedule-preview(); }
     changed draft-x11-server-app-path => { root.schedule-preview(); }
     changed draft-x11-windows-app-path => { root.schedule-preview(); }
@@ -900,6 +904,7 @@ export component SettingsPane inherits Rectangle {
                         draft-option-as-meta <=> root.draft-option-as-meta;
                         draft-alternate-scroll-to-home <=> root.draft-alternate-scroll-to-home;
                         draft-osc52-clipboard <=> root.draft-osc52-clipboard;
+                        draft-osc-notifications <=> root.draft-osc-notifications;
                         draft-audio-rate-index <=> root.draft-audio-rate-index;
                         draft-audio-channels-index <=> root.draft-audio-channels-index;
                         draft-whisper-executable <=> root.draft-whisper-executable;

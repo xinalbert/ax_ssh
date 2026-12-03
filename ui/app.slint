@@ -225,6 +225,7 @@ export component AppWindow inherits Window {
     in property <bool> option-as-meta: false;
     in property <bool> alternate-scroll-to-home: false;
     in property <bool> osc52-clipboard: false;
+    in property <bool> osc-notifications: false;
     in property <int> audio-rate-index: 6;
     in property <int> audio-channels-index: 1;
     in property <string> whisper-executable;
@@ -448,6 +449,7 @@ export component AppWindow inherits Window {
             copy_selection_on_select: root.copy-selection-on-select, option_as_meta: root.option-as-meta,
             alternate_scroll_to_home: root.alternate-scroll-to-home,
             osc52_clipboard: root.osc52-clipboard,
+            osc_notifications: root.osc-notifications,
             audio_rate_index: root.audio-rate-index,
             audio_channels_index: root.audio-channels-index,
             whisper_executable: root.whisper-executable,
@@ -565,7 +567,7 @@ export component AppWindow inherits Window {
         string, string, string, string, string, int, int, int, float, bool, bool, bool, bool, bool, int, int, string, string, string, string, string, string, string,
         string, string, string, string, string, string, string, string, string, string, string, string, string,
         string, string, string, string, string, string, string, string, string, string, string, string, string,
-        bool, bool, bool, bool, bool, bool, string, string, string, string, bool, bool, string, int, int, int, int, int, string, int, string, string, string, string, string, string, string, string,
+        bool, bool, bool, bool, bool, bool, bool, string, string, string, string, bool, bool, string, int, int, int, int, int, string, int, string, string, string, string, string, string, string, string,
         string, string, bool, bool, string, int, int, int, int, int, string, bool,
     );
     callback save-audio-settings(int, int, string, string);
@@ -1096,7 +1098,7 @@ export component AppWindow inherits Window {
                           theme-dark-panel, theme-dark-panel-alt, theme-dark-border, theme-dark-text,
                           theme-dark-muted, theme-dark-accent, theme-dark-success, theme-dark-danger,
                           theme-dark-overlay, theme-dark-terminal-foreground, theme-dark-terminal-background,
-                          theme-dark-terminal-selection, right-click-copy, copy-selection-on-select, terminal-mouse-local-selection-priority, option-as-meta, alternate-scroll-to-home, osc52-clipboard,
+                          theme-dark-terminal-selection, right-click-copy, copy-selection-on-select, terminal-mouse-local-selection-priority, option-as-meta, alternate-scroll-to-home, osc52-clipboard, osc-notifications,
                           x11-provider, x11-app-path, x11-windows-app-path, x11-config-path, x11-launch, x11-no-auth, shell, scrollback, columns, rows,
                           sidebar, tab-size, mask-character, collapsed-label-chars, open-settings-key, new-session-key,
                           import-key, export-key, toggle-sidebar-key, copy-key, paste-key, open-sftp-key, forwarding-manager-key, credential-storage,
@@ -1113,7 +1115,7 @@ export component AppWindow inherits Window {
                     theme-dark-panel, theme-dark-panel-alt, theme-dark-border, theme-dark-text,
                     theme-dark-muted, theme-dark-accent, theme-dark-success, theme-dark-danger,
                     theme-dark-overlay, theme-dark-terminal-foreground, theme-dark-terminal-background,
-                    theme-dark-terminal-selection, right-click-copy, copy-selection-on-select, terminal-mouse-local-selection-priority, option-as-meta, alternate-scroll-to-home, osc52-clipboard,
+                    theme-dark-terminal-selection, right-click-copy, copy-selection-on-select, terminal-mouse-local-selection-priority, option-as-meta, alternate-scroll-to-home, osc52-clipboard, osc-notifications,
                     x11-provider, x11-app-path, x11-windows-app-path, x11-config-path, x11-launch, x11-no-auth, shell, scrollback, columns, rows, sidebar,
                     tab-size, mask-character, collapsed-label-chars, open-settings-key, new-session-key, import-key, export-key,
                     toggle-sidebar-key, copy-key, paste-key, open-sftp-key, forwarding-manager-key, credential-storage, sftp-filter-enabled,

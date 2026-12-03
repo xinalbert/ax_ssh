@@ -6,14 +6,25 @@ pub use self::input::{
 pub use alacritty_terminal::vte::ansi::cursor_icon::CursorIcon as TerminalPointerShape;
 
 mod bidi;
+mod file_transfer;
+pub use file_transfer::{FILE_TRANSFER_TIMEOUT, FileTransferKey, FileTransferSave};
 mod hyperlinks;
+mod inline_images;
 pub use hyperlinks::{FileHyperlink, TerminalHyperlink};
 mod input;
+mod mime_clipboard;
+pub use mime_clipboard::{
+    MAX_MIME_CLIPBOARD_BYTES, MimeClipboardEffect, MimeClipboardRead, MimeClipboardWrite,
+    mime_clipboard_status,
+};
 mod model;
+mod notifications;
+pub use notifications::TerminalNotification;
 mod protocol;
 mod render;
 mod selection;
 mod shell;
+mod text_size;
 pub use shell::{ShellCommandView, ShellDirectory, ShellProgress};
 #[cfg(test)]
 mod tests;
@@ -279,6 +290,7 @@ pub enum TerminalBlink {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TerminalStyle {
+    pub text_size: u16,
     pub foreground: TerminalColor,
     pub background: TerminalColor,
     pub bold: bool,
@@ -306,6 +318,7 @@ pub struct TerminalStyledRun {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TerminalStyledLine {
+    pub images: Vec<TerminalImageSpan>,
     pub failed_prompt: bool,
     pub revision: u64,
     pub size: TerminalLineSize,
@@ -317,6 +330,13 @@ pub struct TerminalStyledLine {
 }
 
 /// Physical-row presentation, independent of Unicode character cell width.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TerminalImageSpan {
+    pub column: usize,
+    pub cells: usize,
+    pub tile: alacritty_terminal::term::cell::ImageTile,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TerminalLineSize {
     #[default]
@@ -457,6 +477,10 @@ pub struct TerminalModel {
     shell: shell::ShellIntegration,
     file_hyperlink_scope: u64,
     pointer_shapes: [TerminalPointerShape; 2],
+    notifications: notifications::Notifications,
+    inline_images: inline_images::InlineImages,
+    mime_clipboard: mime_clipboard::MimeClipboard,
+    file_transfer: file_transfer::FileTransfer,
     protocol_events: Receiver<TerminalProtocolEvent>,
     protocol_listener: TerminalEventListener,
     query_palette: TerminalQueryPalette,

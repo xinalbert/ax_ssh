@@ -88,8 +88,11 @@ msgstr "Дозволити"
 msgid "Allow local connections without X authority"
 msgstr "Дозволити локальні з’єднання без авторизації X"
 
-msgid "Allow remote OSC 52 clipboard access"
-msgstr "Дозволити віддалений доступ до буфера обміну через OSC 52"
+msgid "Allow remote terminal clipboard access"
+msgstr "Дозволити віддаленому терміналу доступ до буфера обміну"
+
+msgid "Allow terminal desktop notifications"
+msgstr "Дозволити сповіщення термінала на робочому столі"
 
 msgid "Allow this server to request signatures from your local SSH agent."
 msgstr "Дозволити цьому серверу запитувати підписи в локального SSH-агента."
@@ -868,6 +871,9 @@ msgstr "Перемістити робочу область до нового в�
 msgid "Muted text"
 msgstr "Приглушений текст"
 
+msgid "NOTIFICATIONS"
+msgstr "СПОВІЩЕННЯ"
+
 msgid "Name"
 msgstr "Назва"
 
@@ -1639,6 +1645,9 @@ msgstr "Спосіб відтворення термінала"
 msgid "Terminal error highlight color"
 msgstr "Колір підсвічування помилок термінала"
 
+msgid "Terminal file receive"
+msgstr "Отримання файла в терміналі"
+
 msgid "Terminal font family"
 msgstr "Родина шрифтів термінала"
 
@@ -1686,6 +1695,9 @@ msgstr "Спосіб відтворення Canvas зарезервовано д
 
 msgid "Theme default"
 msgstr "Типово в темі"
+
+msgid "This session wants to save one file to your Downloads folder."
+msgstr "Цей сеанс хоче зберегти один файл у папці завантажень."
 
 msgid "Toggle Session Sidebar"
 msgstr "Показати/приховати бічну панель сеансів"

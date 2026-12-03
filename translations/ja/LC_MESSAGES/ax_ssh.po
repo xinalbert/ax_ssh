@@ -88,8 +88,11 @@ msgstr "許可"
 msgid "Allow local connections without X authority"
 msgstr "X認証なしのローカル接続を許可"
 
-msgid "Allow remote OSC 52 clipboard access"
-msgstr "リモートのOSC 52クリップボードアクセスを許可"
+msgid "Allow remote terminal clipboard access"
+msgstr "リモートターミナルのクリップボードアクセスを許可"
+
+msgid "Allow terminal desktop notifications"
+msgstr "ターミナルからのデスクトップ通知を許可"
 
 msgid "Allow this server to request signatures from your local SSH agent."
 msgstr "このサーバーがローカル SSH エージェントに署名を要求することを許可します。"
@@ -868,6 +871,9 @@ msgstr "ワークスペースを新しいウィンドウに移動"
 msgid "Muted text"
 msgstr "控えめな文字"
 
+msgid "NOTIFICATIONS"
+msgstr "通知"
+
 msgid "Name"
 msgstr "名前"
 
@@ -1639,6 +1645,9 @@ msgstr "端末の描画方式"
 msgid "Terminal error highlight color"
 msgstr "端末のエラー色"
 
+msgid "Terminal file receive"
+msgstr "ターミナルのファイル受信"
+
 msgid "Terminal font family"
 msgstr "端末のフォント"
 
@@ -1686,6 +1695,9 @@ msgstr "Canvas描画方式は将来のレンダラー用に予約されていま
 
 msgid "Theme default"
 msgstr "テーマの既定値"
+
+msgid "This session wants to save one file to your Downloads folder."
+msgstr "このセッションはファイルを 1 件ダウンロードフォルダーに保存しようとしています。"
 
 msgid "Toggle Session Sidebar"
 msgstr "接続サイドバーを切り替え"

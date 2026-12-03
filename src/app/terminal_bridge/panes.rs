@@ -230,6 +230,19 @@ pub(super) fn wire_panes(
                 &terminal_font_started_for_command,
             );
         }
+        if let Some((action, nonce)) = command.as_str().split_once('/')
+            && matches!(action, "allow-osc-file-receive" | "deny-osc-file-receive")
+            && let Ok(nonce) = nonce.parse::<u64>()
+        {
+            return super::file_transfer::file_transfer_decision(
+                &router_for_command,
+                window_id,
+                tab_id,
+                &state_for_command,
+                &ui_for_command,
+                (nonce, action == "allow-osc-file-receive"),
+            );
+        }
         if command.as_str() == "allow-osc52-clipboard-read" {
             return handle_osc52_clipboard_read(
                 &router_for_command,

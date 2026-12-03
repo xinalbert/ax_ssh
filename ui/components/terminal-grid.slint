@@ -3,6 +3,10 @@ import { Theme } from "../theme.slint";
 import { TerminalGeometryGlyph } from "terminal-geometry-glyph.slint";
 
 export struct TerminalRenderRun {
+    text_scale: float,
+    text_offset_x: float,
+    text_offset_y: float,
+    sized_text: bool,
     text: string,
     hyperlink: string,
     column: int,
@@ -47,7 +51,18 @@ export struct TerminalDecorationRun {
     blink: int,
 }
 
+export struct TerminalGridImage {
+    image: image,
+    column: int,
+    cells: int,
+    source_x: int,
+    source_y: int,
+    source_width: int,
+    source_height: int,
+}
+
 export struct TerminalRenderLine {
+    images: [TerminalGridImage],
     failed_prompt: bool,
     // 0 normal, 1 double-width, 2/3 double-height top/bottom half.
     line_size: int,
@@ -340,6 +355,18 @@ export component TerminalGrid inherits Rectangle {
                 background: run.background;
             }
 
+            for tile in line.images : Image {
+                x: tile.column * root.cell-width;
+                width: tile.cells * root.cell-width;
+                height: root.cell-height;
+                source: tile.image;
+                source-clip-x: tile.source_x;
+                source-clip-y: tile.source_y;
+                source-clip-width: tile.source_width;
+                source-clip-height: tile.source_height;
+                image-fit: fill;
+            }
+
             for run in line.runs : TerminalGeometryGlyph {
                 x: round(run.column * root.cell-width / root.physical-pixel) * root.physical-pixel;
                 y: round((root.top-offset + line-index * root.cell-height) / root.physical-pixel)
@@ -374,17 +401,19 @@ export component TerminalGrid inherits Rectangle {
                     visible: line-row.blink-visible(run.blink)
                         && run.fill_path == "" && run.light_path == "" && run.heavy_path == ""
                         && !run.shape_overlay;
-                    x: run.column * root.cell-width;
-                    y: (root.cell-height - root.font-cell-height) / 2;
+                    x: (run.column + run.cells * run.text_offset_x) * root.cell-width;
+                    y: (root.cell-height - root.font-cell-height) / 2
+                        + root.font-cell-height * run.text_offset_y;
                     // Cell coordinates belong to the terminal protocol;
                     // fallback glyphs may have a larger real shaping advance.
                     width: min(max(0px, parent.width - self.x),
-                        max(run.cells * root.cell-width, self.preferred-width));
-                    height: root.font-cell-height;
+                        run.sized_text ? run.cells * root.cell-width * (1 - run.text_offset_x)
+                            : max(run.cells * root.cell-width, self.preferred-width));
+                    height: root.font-cell-height * (run.sized_text ? run.text_scale : 1);
                     text: run.text;
                     color: run.foreground;
                     font-family: root.terminal-font-family(run.font_role, run.text, run.bold, run.italic);
-                    font-size: root.view.font_size;
+                    font-size: root.view.font_size * (run.sized_text ? run.text_scale : 1);
                     font-weight: root.terminal-font-weight(
                         run.bold, root.view.font_registry_generation);
                     font-italic: run.italic;
@@ -423,15 +452,17 @@ export component TerminalGrid inherits Rectangle {
                     visible: line-row.blink-visible(run.blink)
                         && run.fill_path == "" && run.light_path == "" && run.heavy_path == ""
                         && !run.shape_overlay;
-                    x: run.column * root.cell-width;
-                    y: (root.cell-height - root.font-cell-height) / 2;
+                    x: (run.column + run.cells * run.text_offset_x) * root.cell-width;
+                    y: (root.cell-height - root.font-cell-height) / 2
+                        + root.font-cell-height * run.text_offset_y;
                     width: min(max(0px, parent.width - self.x),
-                        max(run.cells * root.cell-width, self.preferred-width));
-                    height: root.font-cell-height;
+                        run.sized_text ? run.cells * root.cell-width * (1 - run.text_offset_x)
+                            : max(run.cells * root.cell-width, self.preferred-width));
+                    height: root.font-cell-height * (run.sized_text ? run.text_scale : 1);
                     text: run.text;
                     color: run.foreground;
                     font-family: root.terminal-font-family(run.font_role, run.text, run.bold, run.italic);
-                    font-size: root.view.font_size;
+                    font-size: root.view.font_size * (run.sized_text ? run.text_scale : 1);
                     font-weight: root.terminal-font-weight(
                         run.bold, root.view.font_registry_generation);
                     font-italic: run.italic;

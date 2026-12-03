@@ -593,6 +593,7 @@ fn terminal_refresh_rates_are_clamped_to_supported_fps_range() {
             option_as_meta: false,
             alternate_scroll_to_home: false,
             osc52_clipboard: false,
+            osc_notifications: false,
         },
         workspace: WorkspaceSettingsInput {
             sidebar_width: 220,
@@ -1139,6 +1140,7 @@ fn app_settings_clamp_all_persisted_dimensions() {
             option_as_meta: true,
             alternate_scroll_to_home: true,
             osc52_clipboard: false,
+            osc_notifications: false,
         },
         workspace: WorkspaceSettingsInput {
             sidebar_width: 20,
@@ -1876,6 +1878,7 @@ fn terminal_shell_cache_is_normalized_and_only_adds_discoveries() {
         option_as_meta: true,
         alternate_scroll_to_home: true,
         osc52_clipboard: false,
+        osc_notifications: false,
     });
     assert_eq!(settings.local_shell, "zsh");
     assert_eq!(settings.known_shells, [SYSTEM_DEFAULT_SHELL, "zsh"]);

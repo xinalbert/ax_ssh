@@ -37,7 +37,7 @@ export struct TerminalCursorState {
     shaped_run: TerminalShapedText,
 }
 
-export enum TerminalNoticeKind { none, clipboard-read, reconnecting, ended, failed }
+export enum TerminalNoticeKind { none, clipboard-read, file-receive, reconnecting, ended, failed }
 
 export struct TerminalNoticeViewState {
     visible: bool,
@@ -162,14 +162,19 @@ export component TerminalNoticeCard inherits FocusScope {
     in property <TerminalNoticeViewState> notice;
     private property <string> notice-title: root.notice.kind == TerminalNoticeKind.clipboard-read
         ? @tr("Remote clipboard request")
+        : root.notice.kind == TerminalNoticeKind.file-receive ? @tr("Terminal file receive")
         : root.notice.kind == TerminalNoticeKind.reconnecting ? @tr("Connection lost")
         : root.notice.kind == TerminalNoticeKind.ended ? @tr("Session ended")
         : root.notice.kind == TerminalNoticeKind.failed ? @tr("Connection failed") : "";
     private property <string> notice-message: root.notice.kind == TerminalNoticeKind.clipboard-read
-        ? @tr("A remote application wants to read your default clipboard.") : root.notice.message;
+        ? @tr("A remote application wants to read your default clipboard.")
+        : root.notice.kind == TerminalNoticeKind.file-receive
+        ? @tr("This session wants to save one file to your Downloads folder.") : root.notice.message;
     private property <string> primary-label: root.notice.kind == TerminalNoticeKind.clipboard-read
+        || root.notice.kind == TerminalNoticeKind.file-receive
         ? @tr("Allow") : root.notice.restart ? @tr("Restart") : @tr("Retry");
     private property <string> secondary-label: root.notice.kind == TerminalNoticeKind.clipboard-read
+        || root.notice.kind == TerminalNoticeKind.file-receive
         ? @tr("Deny") : @tr("Close");
     in property <bool> pane-focused;
     callback action(string);
@@ -193,7 +198,8 @@ export component TerminalNoticeCard inherits FocusScope {
     }
     capture-key-pressed(event) => {
         if event.text == Key.Escape
-            && root.notice.secondary_action == "deny-osc52-clipboard-read" {
+            && (root.notice.kind == TerminalNoticeKind.clipboard-read
+                || root.notice.kind == TerminalNoticeKind.file-receive) {
             root.action(root.notice.secondary_action);
             return EventResult.accept;
         }

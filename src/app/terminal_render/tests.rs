@@ -1,5 +1,7 @@
 use std::sync::Arc;
 
+use slint::Model as _;
+
 use super::*;
 
 #[test]
@@ -730,6 +732,7 @@ fn compact_spans_omit_default_backgrounds_and_merge_adjacent_decorations() {
     let accent_background = RgbColor::new(80, 30, 20);
     let foreground = settings().default_foreground;
     let run = |column, background, underline, strikethrough| RenderedTerminalRun {
+        text_size: 0,
         text: "x".into(),
         hyperlink: None,
         column,
@@ -1477,4 +1480,22 @@ fn dim_combines_with_brightness_in_the_final_foreground_adjustment() {
         rendered.lines[0].runs[0].foreground,
         adjust_text_foreground(source, 1.20, false)
     );
+}
+
+#[test]
+fn osc_extensions_fractional_size_reaches_slint_without_merging_cells() {
+    let mut terminal = ax_ssh::terminal::TerminalModel::new(20, 3, 10);
+    terminal.process(b"a\x1b]66;n=1:d=2:w=1:h=2:v=1;bc\x07d");
+    let rendered = render_terminal(terminal.snapshot(), settings());
+    let row = crate::app::view::terminal_render_line(rendered.lines.into_iter().next().unwrap());
+    assert_eq!(row.runs.row_count(), 3);
+    let run = row.runs.row_data(1).unwrap();
+    assert_eq!((run.column, run.cells, run.text.as_str()), (1, 1, "bc"));
+    assert!(run.sized_text);
+    assert_eq!(
+        (run.text_scale, run.text_offset_x, run.text_offset_y),
+        (0.5, 0.25, 0.5)
+    );
+    let following = row.runs.row_data(2).unwrap();
+    assert_eq!((following.column, following.text.trim_end()), (2, "d"));
 }

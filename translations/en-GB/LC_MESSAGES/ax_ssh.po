@@ -88,8 +88,11 @@ msgstr "Allow"
 msgid "Allow local connections without X authority"
 msgstr "Allow local connections without X authority"
 
-msgid "Allow remote OSC 52 clipboard access"
-msgstr "Allow remote OSC 52 clipboard access"
+msgid "Allow remote terminal clipboard access"
+msgstr "Allow remote terminal clipboard access"
+
+msgid "Allow terminal desktop notifications"
+msgstr "Allow terminal desktop notifications"
 
 msgid "Allow this server to request signatures from your local SSH agent."
 msgstr "Allow this server to request signatures from your local SSH agent."
@@ -868,6 +871,9 @@ msgstr "Move workspace to new window"
 msgid "Muted text"
 msgstr "Muted text"
 
+msgid "NOTIFICATIONS"
+msgstr "NOTIFICATIONS"
+
 msgid "Name"
 msgstr "Name"
 
@@ -1639,6 +1645,9 @@ msgstr "Terminal drawing path"
 msgid "Terminal error highlight color"
 msgstr "Terminal error highlight colour"
 
+msgid "Terminal file receive"
+msgstr "Terminal file receive"
+
 msgid "Terminal font family"
 msgstr "Terminal font family"
 
@@ -1686,6 +1695,9 @@ msgstr "The Canvas drawing path is reserved for a future renderer"
 
 msgid "Theme default"
 msgstr "Theme default"
+
+msgid "This session wants to save one file to your Downloads folder."
+msgstr "This session wants to save one file to your Downloads folder."
 
 msgid "Toggle Session Sidebar"
 msgstr "Toggle Session Sidebar"

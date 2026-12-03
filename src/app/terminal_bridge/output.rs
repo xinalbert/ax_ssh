@@ -10,6 +10,10 @@ pub(in crate::app) fn process_terminal_output(
         .terminal
         .as_ref()
         .and_then(TerminalModel::shell_progress);
+    let previous_file_offer = terminal
+        .terminal
+        .as_ref()
+        .and_then(TerminalModel::file_transfer_offer);
     let previous_size = terminal.terminal.as_ref().map(TerminalModel::backend_size);
     let (was_synchronized, previous_sync_revision) = terminal
         .terminal
@@ -25,19 +29,21 @@ pub(in crate::app) fn process_terminal_output(
         .terminal
         .as_ref()
         .map(TerminalModel::selection_invalidation_revision);
-    let (responses, title_update, bell, clipboard_store, clipboard_formatter) = {
-        let model = terminal
-            .terminal
-            .as_mut()
-            .context("terminal tab has no terminal model")?;
-        (
-            model.process_with_responses(data),
-            model.take_title_update(),
-            model.take_bell(),
-            model.take_clipboard_store(),
-            model.take_clipboard_load(),
-        )
-    };
+    let model = terminal
+        .terminal
+        .as_mut()
+        .context("terminal tab has no terminal model")?;
+    let mut responses = model.process_with_responses(data);
+    let title_update = model.take_title_update();
+    let bell = model.take_bell();
+    let clipboard_store = model.take_clipboard_store();
+    let clipboard_formatter = model.take_clipboard_load();
+    let notification = model.take_desktop_notification();
+    let mime_clipboard = model.take_mime_clipboard_effect();
+    let file_offer = model.file_transfer_offer();
+    let file_offer_changed = previous_file_offer != file_offer;
+    let file_save = model.take_file_transfer_save();
+    let connection = terminal.connection_id();
     if let Some(model) = terminal.terminal.as_ref() {
         let size = model.backend_size();
         if previous_size != Some(size)
@@ -86,32 +92,37 @@ pub(in crate::app) fn process_terminal_output(
     if was_synchronized || sync_revision != previous_sync_revision {
         terminal.defer_synchronized_presentation();
     }
-    let clipboard_read_requested = clipboard_formatter
-        .and_then(|formatter| terminal.offer_clipboard_read(formatter))
+    let mut clipboard_read_requested = clipboard_formatter
+        .and_then(|formatter| {
+            terminal.offer_clipboard_read(state::ClipboardReadRequest::Text(formatter))
+        })
         .is_some();
-    if responses.is_empty() {
-        return Ok(TerminalOutputEffects {
-            presentation_hold,
-            title_update,
-            progress_changed,
-            bell,
-            clipboard_store,
-            clipboard_generation,
-            clipboard_permission_generation,
-            clipboard_read_requested,
-        });
-    }
-    let worker = terminal
-        .worker
-        .as_ref()
-        .context("terminal protocol response has no transport worker")?;
-    for response in responses {
-        worker
-            .request_send_kind(
-                response,
-                crate::app::state::terminal::TerminalInputKind::Protocol,
-            )
-            .context("cannot queue terminal protocol response")?;
+    let mime_clipboard = match mime_clipboard {
+        Some(ax_ssh::terminal::MimeClipboardEffect::Read(request)) if !request.discover => {
+            if terminal
+                .offer_clipboard_read(state::ClipboardReadRequest::Mime(request))
+                .is_some()
+            {
+                clipboard_read_requested = true;
+            } else {
+                responses
+                    .push(ax_ssh::terminal::mime_clipboard_status("read", "EBUSY").into_bytes());
+            }
+            None
+        }
+        effect => effect,
+    };
+    let notification = notification.map(|message| (terminal.connection_id(), message));
+    if !responses.is_empty() {
+        let worker = terminal
+            .worker
+            .as_ref()
+            .context("terminal protocol response has no transport worker")?;
+        for response in responses {
+            worker
+                .request_send_kind(response, state::terminal::TerminalInputKind::Protocol)
+                .context("cannot queue terminal protocol response")?;
+        }
     }
     Ok(TerminalOutputEffects {
         progress_changed,
@@ -122,6 +133,13 @@ pub(in crate::app) fn process_terminal_output(
         clipboard_generation,
         clipboard_permission_generation,
         clipboard_read_requested,
+        notification,
+        mime_clipboard,
+        file_offer_changed,
+        file_offer: file_offer
+            .filter(|_| file_offer_changed)
+            .map(|key| (connection, key)),
+        file_save: file_save.map(|file| (connection, file)),
     })
 }
 
@@ -135,6 +153,20 @@ pub(in crate::app) struct TerminalOutputEffects {
     pub(in crate::app) clipboard_generation: u64,
     pub(in crate::app) clipboard_permission_generation: u64,
     pub(in crate::app) clipboard_read_requested: bool,
+    file_offer_changed: bool,
+    file_offer: Option<(
+        state::TerminalConnectionId,
+        ax_ssh::terminal::FileTransferKey,
+    )>,
+    file_save: Option<(
+        state::TerminalConnectionId,
+        ax_ssh::terminal::FileTransferSave,
+    )>,
+    mime_clipboard: Option<ax_ssh::terminal::MimeClipboardEffect>,
+    notification: Option<(
+        state::TerminalConnectionId,
+        ax_ssh::terminal::TerminalNotification,
+    )>,
 }
 
 pub(in crate::app) fn apply_terminal_output_effects(
@@ -143,6 +175,28 @@ pub(in crate::app) fn apply_terminal_output_effects(
     tab_id: Uuid,
     effects: TerminalOutputEffects,
 ) {
+    if effects.file_offer_changed {
+        refresh_workspace(ui, state);
+        if let Some((connection, key)) = effects.file_offer {
+            super::file_transfer::expire_offer(state, ui, tab_id, connection, key);
+        }
+    }
+    if let Some((connection, file)) = effects.file_save {
+        super::file_transfer::save(state, ui, tab_id, connection, file);
+    }
+    if let Some((connection, notification)) = effects.notification {
+        super::notifications::deliver(state, tab_id, connection, notification);
+    }
+    if let Some(effect) = effects.mime_clipboard {
+        super::clipboard::apply_mime_clipboard(
+            state,
+            ui,
+            tab_id,
+            effects.clipboard_generation,
+            effects.clipboard_permission_generation,
+            effect,
+        );
+    }
     if !effects.progress_changed
         && effects.title_update.is_none()
         && !effects.bell

@@ -113,6 +113,7 @@ pub(super) struct RenderedTerminal {
 }
 
 pub(super) struct RenderedTerminalLine {
+    pub(super) images: Vec<ax_ssh::terminal::TerminalImageSpan>,
     pub(super) failed_prompt: bool,
     pub(super) size: ax_ssh::terminal::TerminalLineSize,
     pub(super) source_revision: u64,
@@ -158,6 +159,7 @@ pub(super) struct RenderedTerminalDecorationRun {
 
 #[derive(Clone)]
 pub(super) struct RenderedTerminalRun {
+    pub(super) text_size: u16,
     pub(super) text: String,
     pub(super) hyperlink: Option<String>,
     pub(super) column: usize,
@@ -296,6 +298,7 @@ fn render_line(
     let backgrounds = merged_background_runs(&runs, palette.background);
     let decorations = compact_decoration_runs(&runs);
     RenderedTerminalLine {
+        images: line.images.clone(),
         failed_prompt: line.failed_prompt,
         size: line.size,
         source_revision: line.revision,
@@ -397,6 +400,7 @@ fn render_run(
         .map(|color| resolve_color(color, foreground, palette))
         .unwrap_or(foreground);
     let rendered = RenderedTerminalRun {
+        text_size: style.text_size,
         text,
         hyperlink,
         column,
@@ -509,6 +513,7 @@ fn semantic_highlight_spans(text: &str, cells: usize, style: TerminalStyle) -> V
         || text.is_empty()
         || text.len() > MAX_SEMANTIC_HIGHLIGHT_BYTES
         || cells != text.len()
+        || style.text_size != 0
         || style.foreground != TerminalColor::Default
         || style.background != TerminalColor::Default
         || style.inverse
@@ -527,6 +532,7 @@ fn split_semantic_run(
     palette: &SemanticPalette,
 ) -> Vec<RenderedTerminalRun> {
     let slice = |range: Range<usize>, highlight: Option<SemanticHighlight>| RenderedTerminalRun {
+        text_size: run.text_size,
         text: run.text[range.clone()].to_owned(),
         hyperlink: run.hyperlink.clone(),
         column: run.column + range.start,

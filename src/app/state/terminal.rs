@@ -31,7 +31,7 @@ impl TerminalTabState {
 
     pub(in crate::app) fn offer_clipboard_read(
         &mut self,
-        formatter: ClipboardLoadFormatter,
+        request: ClipboardReadRequest,
     ) -> Option<(u64, u64)> {
         if !self
             .terminal
@@ -40,6 +40,11 @@ impl TerminalTabState {
             || !self.connected
             || !self.worker_running
             || self.worker.is_none()
+            || (self.pending_clipboard_read.is_some()
+                && (matches!(request, ClipboardReadRequest::Mime(_))
+                    || self.pending_clipboard_read.as_ref().is_some_and(|pending| {
+                        matches!(pending.request, ClipboardReadRequest::Mime(_))
+                    })))
         {
             return None;
         }
@@ -50,7 +55,7 @@ impl TerminalTabState {
         let token = self.next_clipboard_read_token;
         let generation = self.reconnect_generation;
         self.pending_clipboard_read = Some(PendingClipboardRead {
-            formatter,
+            request,
             token,
             generation,
         });
@@ -70,7 +75,7 @@ impl TerminalTabState {
         .then_some((pending.token, pending.generation))
     }
 
-    pub(in crate::app) fn take_pending_clipboard_read(&mut self) -> Option<ClipboardLoadFormatter> {
+    pub(in crate::app) fn take_pending_clipboard_read(&mut self) -> Option<ClipboardReadRequest> {
         let (token, generation) = self.clipboard_read_key()?;
         if generation != self.reconnect_generation
             || !self.connected
@@ -80,9 +85,18 @@ impl TerminalTabState {
             return None;
         }
         self.pending_clipboard_read.take().and_then(|pending| {
-            (pending.token == token && pending.generation == generation)
-                .then_some(pending.formatter)
+            (pending.token == token && pending.generation == generation).then_some(pending.request)
         })
+    }
+
+    pub(in crate::app) fn clipboard_mime_request(
+        &self,
+    ) -> Option<ax_ssh::terminal::MimeClipboardRead> {
+        self.clipboard_read_key()?;
+        match self.pending_clipboard_read.as_ref()?.request {
+            ClipboardReadRequest::Mime(request) => Some(request),
+            ClipboardReadRequest::Text(_) => None,
+        }
     }
 
     pub(in crate::app) fn clear_clipboard_read(&mut self, token: u64, generation: u64) -> bool {
@@ -91,7 +105,7 @@ impl TerminalTabState {
                 && pending.generation == generation
                 && generation == self.reconnect_generation
         }) {
-            self.pending_clipboard_read = None;
+            self.deny_pending_clipboard_read();
             true
         } else {
             false
@@ -102,13 +116,27 @@ impl TerminalTabState {
         self.pending_clipboard_read.take().is_some()
     }
 
+    pub(in crate::app) fn deny_pending_clipboard_read(&mut self) -> bool {
+        if self.clipboard_mime_request().is_some()
+            && let Some(worker) = &self.worker
+        {
+            let reply = ax_ssh::terminal::mime_clipboard_status("read", "EPERM");
+            if let Err(error) =
+                worker.request_send_kind(reply.into_bytes(), TerminalInputKind::Protocol)
+            {
+                tracing::debug!(%error, "cannot queue clipboard denial");
+            }
+        }
+        self.clear_pending_clipboard_read()
+    }
+
     #[cfg(test)]
     pub(in crate::app) fn set_test_pending_clipboard_read(
         &mut self,
         formatter: ClipboardLoadFormatter,
     ) {
         self.pending_clipboard_read = Some(PendingClipboardRead {
-            formatter,
+            request: ClipboardReadRequest::Text(formatter),
             token: 1,
             generation: self.reconnect_generation,
         });
@@ -482,6 +510,15 @@ impl TerminalTabState {
     }
 
     pub(in crate::app) fn notice_snapshot(&self) -> TerminalNoticeSnapshot {
+        if self.connected
+            && self.worker_running
+            && let Some(key) = self
+                .terminal
+                .as_ref()
+                .and_then(TerminalModel::file_transfer_offer)
+        {
+            return TerminalNoticeSnapshot::file_receive(key);
+        }
         if self.pending_clipboard_read.is_some() {
             return TerminalNoticeSnapshot::osc52_clipboard_read();
         }

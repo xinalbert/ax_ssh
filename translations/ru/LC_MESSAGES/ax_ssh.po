@@ -88,8 +88,11 @@ msgstr "Разрешить"
 msgid "Allow local connections without X authority"
 msgstr "Разрешить локальные подключения без авторизации X"
 
-msgid "Allow remote OSC 52 clipboard access"
-msgstr "Разрешить удалённый доступ к буферу обмена через OSC 52"
+msgid "Allow remote terminal clipboard access"
+msgstr "Разрешить удалённому терминалу доступ к буферу обмена"
+
+msgid "Allow terminal desktop notifications"
+msgstr "Разрешить уведомления терминала на рабочем столе"
 
 msgid "Allow this server to request signatures from your local SSH agent."
 msgstr "Разрешить этому серверу запрашивать подписи у локального SSH-агента."
@@ -868,6 +871,9 @@ msgstr "Переместить рабочую область в новое ок�
 msgid "Muted text"
 msgstr "Приглушённый текст"
 
+msgid "NOTIFICATIONS"
+msgstr "УВЕДОМЛЕНИЯ"
+
 msgid "Name"
 msgstr "Имя"
 
@@ -1639,6 +1645,9 @@ msgstr "Способ отрисовки терминала"
 msgid "Terminal error highlight color"
 msgstr "Цвет подсветки ошибок терминала"
 
+msgid "Terminal file receive"
+msgstr "Приём файла через терминал"
+
 msgid "Terminal font family"
 msgstr "Семейство шрифтов терминала"
 
@@ -1686,6 +1695,9 @@ msgstr "Способ отрисовки Canvas зарезервирован дл
 
 msgid "Theme default"
 msgstr "По умолчанию в теме"
+
+msgid "This session wants to save one file to your Downloads folder."
+msgstr "Этот сеанс хочет сохранить один файл в папке «Загрузки»."
 
 msgid "Toggle Session Sidebar"
 msgstr "Показать/скрыть боковую панель сеансов"

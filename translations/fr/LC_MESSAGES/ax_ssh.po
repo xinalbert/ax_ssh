@@ -88,8 +88,11 @@ msgstr "Autoriser"
 msgid "Allow local connections without X authority"
 msgstr "Autoriser les connexions locales sans autorisation X"
 
-msgid "Allow remote OSC 52 clipboard access"
-msgstr "Autoriser l’accès distant au presse-papiers via OSC 52"
+msgid "Allow remote terminal clipboard access"
+msgstr "Autoriser le terminal distant à accéder au presse-papiers"
+
+msgid "Allow terminal desktop notifications"
+msgstr "Autoriser les notifications de bureau du terminal"
 
 msgid "Allow this server to request signatures from your local SSH agent."
 msgstr "Autoriser ce serveur à demander des signatures à votre agent SSH local."
@@ -868,6 +871,9 @@ msgstr "Déplacer l’espace de travail vers une nouvelle fenêtre"
 msgid "Muted text"
 msgstr "Texte atténué"
 
+msgid "NOTIFICATIONS"
+msgstr "NOTIFICATIONS"
+
 msgid "Name"
 msgstr "Nom"
 
@@ -1639,6 +1645,9 @@ msgstr "Mode de dessin du terminal"
 msgid "Terminal error highlight color"
 msgstr "Couleur de mise en évidence des erreurs du terminal"
 
+msgid "Terminal file receive"
+msgstr "Réception de fichier dans le terminal"
+
 msgid "Terminal font family"
 msgstr "Famille de polices du terminal"
 
@@ -1686,6 +1695,9 @@ msgstr "Le mode de dessin Canvas est réservé à un futur moteur de rendu"
 
 msgid "Theme default"
 msgstr "Valeur par défaut du thème"
+
+msgid "This session wants to save one file to your Downloads folder."
+msgstr "Cette session souhaite enregistrer un fichier dans votre dossier Téléchargements."
 
 msgid "Toggle Session Sidebar"
 msgstr "Afficher/masquer la barre latérale des sessions"

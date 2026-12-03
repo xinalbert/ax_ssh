@@ -70,7 +70,8 @@ pub(super) fn prepare(runs: Vec<RenderedTerminalRun>) -> Vec<RenderedTerminalRun
                     .text
                     .chars()
                     .all(|ch| matches!(ch as u32, 0x2500..=0x257f)));
-        if !simple || run.font_role == FontRole::Emoji || run.text.is_ascii() {
+        if run.text_size != 0 || !simple || run.font_role == FontRole::Emoji || run.text.is_ascii()
+        {
             result.push(run);
             continue;
         }
@@ -158,7 +159,12 @@ fn shaping_run(
     run: &RenderedTerminalRun,
     line: &TerminalStyledLine,
 ) -> Option<ShapingRun> {
-    if run.cells == 0 || run.text.is_ascii() || run.fixed_spacing || !run.geometry.is_empty() {
+    if run.text_size != 0
+        || run.cells == 0
+        || run.text.is_ascii()
+        || run.fixed_spacing
+        || !run.geometry.is_empty()
+    {
         return None;
     }
     let script = shaping_script(&run.text)?;

@@ -273,6 +273,10 @@ pub struct ShellCommandView {
 impl TerminalModel {
     pub fn clear_shell_integration(&mut self) {
         self.shell.clear();
+        self.notifications = Default::default();
+        self.inline_images.reset();
+        self.mime_clipboard = Default::default();
+        self.file_transfer.reset();
         self.file_hyperlink_scope += 1;
         self.pointer_shapes.fill(super::TerminalPointerShape::Text);
         self.processor.discard_incomplete_input();

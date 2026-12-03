@@ -130,6 +130,11 @@ pub(super) struct ProtocolHandler<'a> {
     pub(super) shell: &'a mut super::shell::ShellIntegration,
     pub(super) file_hyperlink_scope: u64,
     pub(super) pointer_shapes: &'a mut [TerminalPointerShape; 2],
+    pub(super) notifications: &'a mut super::notifications::Notifications,
+    pub(super) inline_images: &'a mut super::inline_images::InlineImages,
+    pub(super) mime_clipboard: &'a mut super::mime_clipboard::MimeClipboard,
+    pub(super) file_transfer: &'a mut super::file_transfer::FileTransfer,
+    pub(super) osc52_clipboard_enabled: bool,
     pub(super) events: &'a TerminalEventListener,
     pub(super) mouse_modes: &'a mut ExtendedMouseModes,
     pub(super) saved_private_modes: &'a mut SavedPrivateModes,
@@ -267,6 +272,41 @@ impl Handler for ProtocolHandler<'_> {
         self.pointer_shapes[screen] = shape;
     }
 
+    fn osc_extension(&mut self, params: &[&[u8]]) {
+        match params {
+            [b"66", metadata, text @ ..] => {
+                self.update_shell_template();
+                super::text_size::display(self.term, metadata, text);
+            }
+            [b"1337", fields @ ..] => {
+                self.update_shell_template();
+                self.inline_images
+                    .dispatch(self.term, fields, *self.grid_metrics);
+            }
+            [b"5113", fields @ ..] => {
+                if let Some(response) = self.file_transfer.dispatch(fields) {
+                    self.events
+                        .send_protocol_event(TerminalProtocolEvent::PtyWrite(response));
+                }
+            }
+            [b"5522", fields @ ..] => {
+                if let Some(response) = self
+                    .mime_clipboard
+                    .dispatch(fields, self.osc52_clipboard_enabled)
+                {
+                    self.events.send_event(Event::PtyWrite(response));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn desktop_notification(&mut self, params: &[&[u8]]) {
+        if let Some(response) = self.notifications.dispatch(params) {
+            self.events.send_event(Event::PtyWrite(response));
+        }
+    }
+
     fn input(&mut self, character: char) {
         self.update_shell_template();
         self.term.input(character);
@@ -355,6 +395,10 @@ impl Handler for ProtocolHandler<'_> {
         *self.saved_private_modes = SavedPrivateModes::default();
         let fixed = self.term.mode().contains(TermMode::FIXED_COLUMNS);
         self.shell.clear();
+        *self.notifications = Default::default();
+        self.inline_images.reset();
+        *self.mime_clipboard = Default::default();
+        self.file_transfer.reset();
         self.pointer_shapes.fill(TerminalPointerShape::Text);
         self.term.reset_state();
         if fixed {

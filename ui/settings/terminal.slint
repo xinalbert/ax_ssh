@@ -29,6 +29,7 @@ export component TerminalSettingsPage inherits Rectangle {
     in-out property <bool> draft-option-as-meta;
     in-out property <bool> draft-alternate-scroll-to-home;
     in-out property <bool> draft-osc52-clipboard;
+    in-out property <bool> draft-osc-notifications;
 
     in-out property <int> draft-audio-rate-index: 6;
     in-out property <int> draft-audio-channels-index: 1;
@@ -257,9 +258,16 @@ export component TerminalSettingsPage inherits Rectangle {
 
                 SettingsSectionHeading { label: @tr("CLIPBOARD"); }
                 SettingsToggleRow {
-                    label: @tr("Allow remote OSC 52 clipboard access");
+                    label: @tr("Allow remote terminal clipboard access");
                     description: @tr("Allow writes to the default clipboard; ask before remote reads");
                     checked <=> root.draft-osc52-clipboard;
+                    show-divider: false;
+                }
+
+                SettingsSectionHeading { label: @tr("NOTIFICATIONS"); }
+                SettingsToggleRow {
+                    label: @tr("Allow terminal desktop notifications");
+                    checked <=> root.draft-osc-notifications;
                     show-divider: false;
                 }
 

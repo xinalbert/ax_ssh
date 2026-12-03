@@ -11,6 +11,7 @@ mod protocol_core;
 mod protocol_keyboard;
 mod protocol_line_size;
 mod protocol_margins;
+mod protocol_osc_extensions;
 mod protocol_private_modes;
 mod protocol_protection;
 mod protocol_rectangles;

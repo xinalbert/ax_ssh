@@ -1,11 +1,13 @@
 //! Terminal application facade and callback composition.
 
 mod clipboard;
+mod file_transfer;
 mod geometry;
 mod input;
 mod keyboard;
 mod local_shell;
 mod native;
+mod notifications;
 mod output;
 mod panes;
 mod targets;

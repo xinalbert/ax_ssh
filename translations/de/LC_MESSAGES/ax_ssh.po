@@ -88,8 +88,11 @@ msgstr "Erlauben"
 msgid "Allow local connections without X authority"
 msgstr "Lokale Verbindungen ohne X-Autorisierung zulassen"
 
-msgid "Allow remote OSC 52 clipboard access"
-msgstr "Remote-Zugriff auf die Zwischenablage per OSC 52 zulassen"
+msgid "Allow remote terminal clipboard access"
+msgstr "Zwischenablagezugriff im entfernten Terminal zulassen"
+
+msgid "Allow terminal desktop notifications"
+msgstr "Desktop-Benachrichtigungen vom Terminal erlauben"
 
 msgid "Allow this server to request signatures from your local SSH agent."
 msgstr "Diesem Server erlauben, Signaturen von Ihrem lokalen SSH-Agenten anzufordern."
@@ -868,6 +871,9 @@ msgstr "Arbeitsbereich in ein neues Fenster verschieben"
 msgid "Muted text"
 msgstr "Gedämpfter Text"
 
+msgid "NOTIFICATIONS"
+msgstr "BENACHRICHTIGUNGEN"
+
 msgid "Name"
 msgstr "Name"
 
@@ -1639,6 +1645,9 @@ msgstr "Zeichenverfahren des Terminals"
 msgid "Terminal error highlight color"
 msgstr "Hervorhebungsfarbe für Terminalfehler"
 
+msgid "Terminal file receive"
+msgstr "Dateiempfang im Terminal"
+
 msgid "Terminal font family"
 msgstr "Terminalschriftfamilie"
 
@@ -1686,6 +1695,9 @@ msgstr "Das Canvas-Zeichenverfahren ist für einen zukünftigen Renderer reservi
 
 msgid "Theme default"
 msgstr "Designstandard"
+
+msgid "This session wants to save one file to your Downloads folder."
+msgstr "Diese Sitzung möchte eine Datei in Ihrem Download-Ordner speichern."
 
 msgid "Toggle Session Sidebar"
 msgstr "Sitzungsseitenleiste umschalten"

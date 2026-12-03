@@ -225,6 +225,7 @@ pub(super) fn wire_settings(
               option_as_meta,
               alternate_scroll_to_home,
               osc52_clipboard,
+              osc_notifications,
               x11_server_provider,
               x11_server_app_path,
               x11_windows_app_path,
@@ -356,6 +357,7 @@ pub(super) fn wire_settings(
                     option_as_meta,
                     alternate_scroll_to_home,
                     osc52_clipboard,
+                    osc_notifications,
                 },
                 workspace: WorkspaceSettingsInput {
                     sidebar_width,

@@ -1233,7 +1233,9 @@ fn clipboard_consent_revalidates_identity_limits_and_permission_before_sending_b
                 model.set_osc52_clipboard_enabled(true);
                 model.process(b"\x1b]52;c;?\x07");
                 let formatter = model.take_clipboard_load().unwrap();
-                terminal.offer_clipboard_read(formatter).unwrap();
+                terminal
+                    .offer_clipboard_read(state::ClipboardReadRequest::Text(formatter))
+                    .unwrap();
             };
             let read = |operation| {
                 terminal_bridge::handle_osc52_clipboard_read_with(

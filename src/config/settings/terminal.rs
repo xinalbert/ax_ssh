@@ -23,6 +23,8 @@ pub struct TerminalSettings {
     /// Whether remote OSC 52 access to the default clipboard is enabled.
     #[serde(default)]
     pub osc52_clipboard: bool,
+    #[serde(default)]
+    pub osc_notifications: bool,
 }
 
 /// Raw terminal values supplied by an application settings surface.
@@ -36,6 +38,7 @@ pub struct TerminalSettingsInput<'a> {
     pub option_as_meta: bool,
     pub alternate_scroll_to_home: bool,
     pub osc52_clipboard: bool,
+    pub osc_notifications: bool,
 }
 
 impl TerminalSettings {
@@ -60,6 +63,7 @@ impl TerminalSettings {
             option_as_meta: input.option_as_meta,
             alternate_scroll_to_home: input.alternate_scroll_to_home,
             osc52_clipboard: input.osc52_clipboard,
+            osc_notifications: input.osc_notifications,
         }
     }
 
@@ -73,6 +77,7 @@ impl TerminalSettings {
             option_as_meta: self.option_as_meta,
             alternate_scroll_to_home: self.alternate_scroll_to_home,
             osc52_clipboard: self.osc52_clipboard,
+            osc_notifications: self.osc_notifications,
         });
     }
 
@@ -98,6 +103,7 @@ impl Default for TerminalSettings {
             option_as_meta: false,
             alternate_scroll_to_home: false,
             osc52_clipboard: false,
+            osc_notifications: false,
         }
     }
 }

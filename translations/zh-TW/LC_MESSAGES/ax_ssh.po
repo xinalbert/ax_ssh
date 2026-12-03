@@ -88,8 +88,11 @@ msgstr "允許"
 msgid "Allow local connections without X authority"
 msgstr "允許無 X authority 的本地連線"
 
-msgid "Allow remote OSC 52 clipboard access"
-msgstr "允許遠端 OSC 52 訪問剪貼簿"
+msgid "Allow remote terminal clipboard access"
+msgstr "允許遠端終端機存取剪貼簿"
+
+msgid "Allow terminal desktop notifications"
+msgstr "允許終端機桌面通知"
 
 msgid "Allow this server to request signatures from your local SSH agent."
 msgstr "允許此伺服器向本機 SSH Agent 要求簽章。"
@@ -868,6 +871,9 @@ msgstr "將工作區移至新視窗"
 msgid "Muted text"
 msgstr "弱化文字"
 
+msgid "NOTIFICATIONS"
+msgstr "通知"
+
 msgid "Name"
 msgstr "名稱"
 
@@ -1639,6 +1645,9 @@ msgstr "終端機繪製方式"
 msgid "Terminal error highlight color"
 msgstr "終端機錯誤高亮顏色"
 
+msgid "Terminal file receive"
+msgstr "終端機檔案接收"
+
 msgid "Terminal font family"
 msgstr "終端機字型系列"
 
@@ -1686,6 +1695,9 @@ msgstr "Canvas 繪製方式為未來 renderer 預留"
 
 msgid "Theme default"
 msgstr "主題預設值"
+
+msgid "This session wants to save one file to your Downloads folder."
+msgstr "此工作階段要求將一個檔案儲存到你的下載資料夾。"
 
 msgid "Toggle Session Sidebar"
 msgstr "切換會話側欄"

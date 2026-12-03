@@ -88,8 +88,11 @@ msgstr "허용"
 msgid "Allow local connections without X authority"
 msgstr "X 인증 없이 로컬 연결 허용"
 
-msgid "Allow remote OSC 52 clipboard access"
-msgstr "원격 OSC 52 클립보드 접근 허용"
+msgid "Allow remote terminal clipboard access"
+msgstr "원격 터미널의 클립보드 접근 허용"
+
+msgid "Allow terminal desktop notifications"
+msgstr "터미널 데스크톱 알림 허용"
 
 msgid "Allow this server to request signatures from your local SSH agent."
 msgstr "이 서버가 로컬 SSH 에이전트에 서명을 요청하도록 허용합니다."
@@ -868,6 +871,9 @@ msgstr "작업 공간을 새 창으로 이동"
 msgid "Muted text"
 msgstr "흐린 글자"
 
+msgid "NOTIFICATIONS"
+msgstr "알림"
+
 msgid "Name"
 msgstr "이름"
 
@@ -1639,6 +1645,9 @@ msgstr "터미널 그리기 방식"
 msgid "Terminal error highlight color"
 msgstr "터미널 오류 강조색"
 
+msgid "Terminal file receive"
+msgstr "터미널 파일 받기"
+
 msgid "Terminal font family"
 msgstr "터미널 글꼴 모음"
 
@@ -1686,6 +1695,9 @@ msgstr "Canvas 그리기 방식은 향후 렌더러를 위해 예약되어 있�
 
 msgid "Theme default"
 msgstr "테마 기본값"
+
+msgid "This session wants to save one file to your Downloads folder."
+msgstr "이 세션에서 다운로드 폴더에 파일 하나를 저장하려고 합니다."
 
 msgid "Toggle Session Sidebar"
 msgstr "세션 사이드바 표시 전환"

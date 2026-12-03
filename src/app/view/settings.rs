@@ -119,6 +119,7 @@ pub(in crate::app) fn apply_settings_to_component(ui: &AppWindow, settings: &App
     ui.set_option_as_meta(settings.terminal.option_as_meta);
     ui.set_alternate_scroll_to_home(settings.terminal.alternate_scroll_to_home);
     ui.set_osc52_clipboard(settings.terminal.osc52_clipboard);
+    ui.set_osc_notifications(settings.terminal.osc_notifications);
     ui.set_audio_rate_index(
         super::super::terminal_media::AUDIO_RATES
             .iter()
@@ -525,6 +526,12 @@ pub(in crate::app) fn terminal_render_line(line: RenderedTerminalLine) -> Termin
         .map(|column| column as i32)
         .collect::<Vec<_>>();
     TerminalRenderLine {
+        images: ModelRc::new(VecModel::from(
+            line.images
+                .into_iter()
+                .map(super::terminal::terminal_image_span)
+                .collect::<Vec<_>>(),
+        )),
         failed_prompt: line.failed_prompt,
         line_size: match line.size {
             ax_ssh::terminal::TerminalLineSize::Normal => 0,
@@ -567,7 +574,22 @@ fn terminal_blink(blink: ax_ssh::terminal::TerminalBlink) -> i32 {
 }
 
 pub(in crate::app) fn terminal_render_run(run: RenderedTerminalRun) -> TerminalRenderRun {
+    let denominator = (run.text_size >> 4) & 15;
+    let scale = if denominator == 0 {
+        1.0
+    } else {
+        f32::from(run.text_size & 15) / f32::from(denominator)
+    };
+    let alignment = |bits| match bits {
+        1 => 1.0,
+        2 => 0.5,
+        _ => 0.0,
+    };
     TerminalRenderRun {
+        text_scale: scale,
+        text_offset_x: (1.0 - scale) * alignment((run.text_size >> 10) & 3),
+        text_offset_y: (1.0 - scale) * alignment((run.text_size >> 8) & 3),
+        sized_text: run.text_size != 0,
         text: run.text.into(),
         hyperlink: run.hyperlink.unwrap_or_default().into(),
         column: run.column.min(i32::MAX as usize) as i32,

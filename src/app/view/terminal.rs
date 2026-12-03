@@ -161,9 +161,9 @@ pub(in crate::app) fn apply_active_snapshot(
     ui.set_active_tab_notice_severity(notice.severity.into());
     ui.set_active_tab_notice_kind(terminal_notice_kind(notice.kind));
     ui.set_active_tab_notice_message(notice.message.into());
-    ui.set_active_tab_notice_primary_action(notice.primary_action.into());
+    ui.set_active_tab_notice_primary_action(notice.primary_action.as_ref().into());
     ui.set_active_tab_notice_restart(notice.restart);
-    ui.set_active_tab_notice_secondary_action(notice.secondary_action.into());
+    ui.set_active_tab_notice_secondary_action(notice.secondary_action.as_ref().into());
     if let Some(editor) = snapshot.editor {
         ui.set_editor_credential_storage(editor.credential_storage.clone().into());
         ui.set_editor_default_credential_storage(editor.default_credential_storage.clone().into());
@@ -464,6 +464,11 @@ fn reuse_terminal_render_line_models(
     current: &TerminalRenderLine,
     updated: &mut TerminalRenderLine,
 ) {
+    let updated_images = updated.images.iter().collect::<Vec<_>>();
+    if replace_vec_model_rows(&current.images, updated_images) {
+        updated.images = current.images.clone();
+    }
+
     let updated_backgrounds = updated.backgrounds.iter().collect::<Vec<_>>();
     if replace_vec_model_rows(&current.backgrounds, updated_backgrounds) {
         updated.backgrounds = current.backgrounds.clone();
@@ -990,6 +995,7 @@ fn terminal_notice_kind(kind: state::TerminalNoticeKind) -> TerminalNoticeKind {
     match kind {
         state::TerminalNoticeKind::None => TerminalNoticeKind::None,
         state::TerminalNoticeKind::ClipboardRead => TerminalNoticeKind::ClipboardRead,
+        state::TerminalNoticeKind::FileReceive => TerminalNoticeKind::FileReceive,
         state::TerminalNoticeKind::Reconnecting => TerminalNoticeKind::Reconnecting,
         state::TerminalNoticeKind::Ended => TerminalNoticeKind::Ended,
         state::TerminalNoticeKind::Failed => TerminalNoticeKind::Failed,
@@ -1002,9 +1008,9 @@ fn terminal_notice_view(notice: TerminalNoticeSnapshot) -> TerminalNoticeViewSta
         severity: notice.severity.into(),
         kind: terminal_notice_kind(notice.kind),
         message: notice.message.into(),
-        primary_action: notice.primary_action.into(),
+        primary_action: notice.primary_action.as_ref().into(),
         restart: notice.restart,
-        secondary_action: notice.secondary_action.into(),
+        secondary_action: notice.secondary_action.as_ref().into(),
     }
 }
 
@@ -1206,6 +1212,50 @@ pub(super) fn apply_security_prompt(ui: &AppWindow, prompt: ActiveSecurityPrompt
             ui.set_password_dialog_tab_id(tab_id.to_string().into());
             ui.set_password_dialog_open(true);
         }
+    }
+}
+
+pub(super) fn terminal_image_span(span: ax_ssh::terminal::TerminalImageSpan) -> TerminalGridImage {
+    use alacritty_terminal::term::cell::InlineImage;
+    use std::sync::Weak;
+
+    type CachedImage = (Weak<InlineImage>, slint::Image);
+    thread_local! {
+        static CACHE: std::cell::RefCell<Vec<CachedImage>> = const {
+            std::cell::RefCell::new(Vec::new())
+        };
+    }
+    let tile = span.tile;
+    let image = CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        cache.retain(|(source, _)| source.strong_count() > 0);
+        let source = Arc::downgrade(&tile.image);
+        if let Some((_, cached)) = cache.iter().find(|(key, _)| key.ptr_eq(&source)) {
+            return cached.clone();
+        }
+        let pixels = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+            &tile.image.rgba,
+            tile.image.width,
+            tile.image.height,
+        );
+        let image = slint::Image::from_rgba8(pixels);
+        // The current and incremental Slint rows also retain their own handles.
+        if cache.len() >= 64 {
+            cache.remove(0);
+        }
+        cache.push((source, image.clone()));
+        image
+    });
+    let width = tile.image.width / u32::from(tile.columns);
+    let height = tile.image.height / u32::from(tile.rows);
+    TerminalGridImage {
+        image,
+        column: span.column as i32,
+        cells: span.cells as i32,
+        source_x: (u32::from(tile.column) * width) as i32,
+        source_y: (u32::from(tile.row) * height) as i32,
+        source_width: (span.cells as u32 * width) as i32,
+        source_height: height as i32,
     }
 }
 

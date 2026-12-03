@@ -194,8 +194,13 @@ pub(super) struct TerminalTabState {
     next_clipboard_read_token: u64,
 }
 
+pub(super) enum ClipboardReadRequest {
+    Text(ClipboardLoadFormatter),
+    Mime(ax_ssh::terminal::MimeClipboardRead),
+}
+
 struct PendingClipboardRead {
-    formatter: ClipboardLoadFormatter,
+    request: ClipboardReadRequest,
     token: u64,
     generation: u64,
 }
@@ -661,6 +666,7 @@ pub(super) enum TerminalNoticeKind {
     #[default]
     None,
     ClipboardRead,
+    FileReceive,
     Reconnecting,
     Ended,
     Failed,
@@ -672,9 +678,9 @@ pub(super) struct TerminalNoticeSnapshot {
     pub(super) severity: &'static str,
     pub(super) kind: TerminalNoticeKind,
     pub(super) message: String,
-    pub(super) primary_action: &'static str,
+    pub(super) primary_action: std::borrow::Cow<'static, str>,
     pub(super) restart: bool,
-    pub(super) secondary_action: &'static str,
+    pub(super) secondary_action: std::borrow::Cow<'static, str>,
 }
 
 impl TerminalNoticeSnapshot {
@@ -684,9 +690,20 @@ impl TerminalNoticeSnapshot {
             severity: "warning",
             kind: TerminalNoticeKind::ClipboardRead,
             message: String::new(),
-            primary_action: "allow-osc52-clipboard-read",
+            primary_action: "allow-osc52-clipboard-read".into(),
             restart: false,
-            secondary_action: "deny-osc52-clipboard-read",
+            secondary_action: "deny-osc52-clipboard-read".into(),
+        }
+    }
+
+    pub(super) fn file_receive(key: ax_ssh::terminal::FileTransferKey) -> Self {
+        Self {
+            visible: true,
+            severity: "warning",
+            kind: TerminalNoticeKind::FileReceive,
+            primary_action: format!("allow-osc-file-receive/{}", key.nonce()).into(),
+            secondary_action: format!("deny-osc-file-receive/{}", key.nonce()).into(),
+            ..Self::default()
         }
     }
 
@@ -696,9 +713,9 @@ impl TerminalNoticeSnapshot {
             severity: "warning",
             kind: TerminalNoticeKind::Reconnecting,
             message: message.to_owned(),
-            primary_action: "",
+            primary_action: "".into(),
             restart: false,
-            secondary_action: "close-tab",
+            secondary_action: "close-tab".into(),
         }
     }
 
@@ -708,9 +725,9 @@ impl TerminalNoticeSnapshot {
             severity: "warning",
             kind: TerminalNoticeKind::Ended,
             message: message.to_owned(),
-            primary_action: "retry",
+            primary_action: "retry".into(),
             restart,
-            secondary_action: "close-tab",
+            secondary_action: "close-tab".into(),
         }
     }
 
@@ -723,9 +740,9 @@ impl TerminalNoticeSnapshot {
                 .strip_prefix("Connection failed: ")
                 .unwrap_or(message)
                 .to_owned(),
-            primary_action: "retry",
+            primary_action: "retry".into(),
             restart,
-            secondary_action: "close-tab",
+            secondary_action: "close-tab".into(),
         }
     }
 }

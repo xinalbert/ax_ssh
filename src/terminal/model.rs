@@ -31,6 +31,10 @@ impl TerminalModel {
             shell: Default::default(),
             file_hyperlink_scope: 1,
             pointer_shapes: [TerminalPointerShape::Text; 2],
+            notifications: Default::default(),
+            inline_images: Default::default(),
+            mime_clipboard: Default::default(),
+            file_transfer: Default::default(),
             protocol_events,
             protocol_listener,
             query_palette: TerminalQueryPalette::default(),
@@ -86,6 +90,11 @@ impl TerminalModel {
             shell: &mut self.shell,
             file_hyperlink_scope: self.file_hyperlink_scope,
             pointer_shapes: &mut self.pointer_shapes,
+            notifications: &mut self.notifications,
+            inline_images: &mut self.inline_images,
+            mime_clipboard: &mut self.mime_clipboard,
+            file_transfer: &mut self.file_transfer,
+            osc52_clipboard_enabled: self.osc52_clipboard_enabled,
             events: &self.protocol_listener,
             mouse_modes: &mut self.extended_mouse_modes,
             saved_private_modes: &mut self.saved_private_modes,
@@ -106,6 +115,44 @@ impl TerminalModel {
     /// Takes one or more Bell events coalesced during the last parser pass.
     pub fn take_bell(&mut self) -> bool {
         std::mem::take(&mut self.pending_bell)
+    }
+
+    /// Take the newest completed desktop notification from this input stream.
+    pub fn take_desktop_notification(&mut self) -> Option<TerminalNotification> {
+        self.notifications.take()
+    }
+
+    pub fn take_mime_clipboard_effect(&mut self) -> Option<MimeClipboardEffect> {
+        self.mime_clipboard.pending.take()
+    }
+
+    pub fn file_transfer_offer(&self) -> Option<FileTransferKey> {
+        self.file_transfer.offer()
+    }
+
+    pub fn decide_file_transfer(&mut self, key: FileTransferKey, allow: bool) -> Option<Vec<u8>> {
+        self.file_transfer.decide(key, allow)
+    }
+
+    pub fn expire_file_transfer(&mut self, key: FileTransferKey) -> Option<Vec<u8>> {
+        self.file_transfer.expire(key)
+    }
+
+    pub fn take_file_transfer_save(&mut self) -> Option<FileTransferSave> {
+        self.file_transfer.take_save()
+    }
+
+    pub fn file_transfer_is_saving(&self, key: FileTransferKey) -> bool {
+        self.file_transfer.is_saving(key)
+    }
+
+    pub fn complete_file_transfer(
+        &mut self,
+        key: FileTransferKey,
+        status: &str,
+        bytes: usize,
+    ) -> Option<Vec<u8>> {
+        self.file_transfer.complete(key, status, bytes)
     }
 
     /// Takes the latest bounded OSC 52 write request for the default clipboard.
@@ -540,6 +587,7 @@ impl TerminalModel {
 
     pub fn set_osc52_clipboard_enabled(&mut self, enabled: bool) {
         if !enabled {
+            self.mime_clipboard = Default::default();
             self.pending_clipboard_load = None;
             self.pending_clipboard_store = None;
         }
