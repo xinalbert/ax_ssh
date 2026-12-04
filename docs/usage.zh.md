@@ -433,7 +433,8 @@ EOF/Close 的 SSH transport 断开，以及非主动 Telnet/Serial 断开，都�
 控制/导航序列。终端启动时使用传统按键序列。前台程序可协商 Kitty/CSI-u，取得无歧义键码、重复和释放事件、
 备用键值、小键盘和修饰键事件及关联文本。输入法提交的文字只发送一次。程序也可以启用 xterm `modifyOtherKeys` 模式 1 或 2，
 Kitty 标志生效时优先采用 Kitty。终端输入沿用应用快捷键和 Option-as-Meta 设置。标准终端事件也会保留：OSC 0/2 可更新运行时 Terminal Tab 标题，CSI 22/23
-恢复标题栈，BEL 产生短暂视觉提示。动态标题只存在运行时，不写入 profile 或 workspace。OSC 颜色查询按查询时的
+恢复标题栈，BEL 产生短暂视觉提示。动态标题只存在运行时，不写入 profile 或 workspace。
+标题开头的盲文转圈字符在当前和后台标签页使用相同字形。OSC 颜色查询按查询时的
 调色板应答，同批包含多次颜色设置也按输入顺序处理。OSC 8 超链接的 URI 上限为 2 KiB，用户显式操作才能打开
 HTTP(S) 和受支持的 `file://` 目标。SGR 21 绘制双下划线并保留粗体。应用启用 LNM（`CSI 20 h`）后，Return 发送 CRLF，
 LF、VT、FF 移到下一行行首。DEC 私有模式 1048 在当前屏保存和恢复光标。

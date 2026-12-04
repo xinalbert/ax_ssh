@@ -7,6 +7,8 @@ import { ElidedLabel, ElidedTooltipContent } from "elided-controls.slint";
 export struct WorkspaceTabRow {
     id: string,
     title: string,
+    title_spinner: string,
+    title_without_spinner: string,
     kind: string,
     connected: bool,
     latency_state: string,
@@ -79,6 +81,8 @@ component TabKindGlyph inherits Rectangle {
 
 component WorkspaceTabContent inherits HorizontalLayout {
     in property <string> title;
+    in property <string> title-spinner;
+    in property <string> title-without-spinner;
     in property <string> kind;
     in property <bool> connected;
     in property <string> latency-state;
@@ -150,9 +154,18 @@ component WorkspaceTabContent inherits HorizontalLayout {
                 horizontal-alignment: right;
                 vertical-alignment: center;
             }
+            if !root.title-spinner.is-empty : Text {
+                text: root.title-spinner;
+                color: root.active ? Theme.tab-active-text : Theme.tab-inactive-text;
+                font-family: Theme.terminal-symbol-font-family;
+                font-size: Theme.tab-title-font-size;
+                font-weight: Theme.tab-title-active-font-weight;
+                vertical-alignment: center;
+                accessible-role: none;
+            }
             ElidedLabel {
                 horizontal-stretch: 1;
-                text: root.title;
+                text: root.title-spinner.is-empty ? root.title : root.title-without-spinner;
                 tooltip-enabled: false;
                 text-color: root.active ? Theme.tab-active-text : Theme.tab-inactive-text;
                 font-size: Theme.tab-title-font-size;
@@ -452,14 +465,7 @@ export component WorkspaceTitlebar inherits Rectangle {
     private property <string> drag-source-id;
     private property <length> drag-pointer-content-x: 0px;
     private property <length> drag-pointer-offset-x: 0px;
-    private property <string> drag-title;
-    private property <string> drag-kind;
-    private property <string> drag-system-release;
-    private property <string> drag-system-platform;
-    private property <bool> drag-connected: false;
-    private property <string> drag-latency-state;
-    private property <int> drag-latency-ms;
-    private property <string> drag-latency-updated-at;
+    private property <WorkspaceTabRow> drag-tab;
     private property <int> drag-order: 0;
     private property <int> tab-visibility-revision: 0;
     changed tabs => {
@@ -515,25 +521,13 @@ export component WorkspaceTitlebar inherits Rectangle {
         );
     }
 
-    function begin-tab-drag(
-        id: string, index: int, title: string, kind: string, connected: bool,
-        system-release: string, system-platform: string,
-        latency-state: string, latency-ms: int, latency-updated-at: string,
-        pointer-x: length,
-    ) {
-        root.drag-source-id = id;
+    function begin-tab-drag(tab: WorkspaceTabRow, index: int, pointer-x: length) {
+        root.drag-source-id = tab.id;
         root.drag-source-index = index;
         root.drag-target-index = index;
         root.drag-pointer-content-x = index * root.tab-width * 1px + pointer-x;
         root.drag-pointer-offset-x = pointer-x;
-        root.drag-title = title;
-        root.drag-kind = kind;
-        root.drag-connected = connected;
-        root.drag-latency-state = latency-state;
-        root.drag-latency-ms = latency-ms;
-        root.drag-latency-updated-at = latency-updated-at;
-        root.drag-system-release = system-release;
-        root.drag-system-platform = system-platform;
+        root.drag-tab = tab;
         root.drag-order = index + 1;
     }
 
@@ -720,12 +714,7 @@ export component WorkspaceTitlebar inherits Rectangle {
                             if event.kind == PointerEventKind.down
                                     && event.button == PointerEventButton.left {
                                 tab-focus.focus();
-                                root.begin-tab-drag(
-                                    tab.id, index, tab.title, tab.kind, tab.connected,
-                                    tab.system_release, tab.system_platform,
-                                    tab.latency_state, tab.latency_ms, tab.latency_updated_at,
-                                    self.mouse-x,
-                                );
+                                root.begin-tab-drag(tab, index, self.mouse-x);
                             } else if event.kind == PointerEventKind.up
                                     && root.drag-source-index >= 0 {
                                 root.finish-tab-drag-at-content(
@@ -750,6 +739,8 @@ export component WorkspaceTitlebar inherits Rectangle {
                         width: parent.width;
                         height: parent.height;
                         title: tab.title;
+                        title-spinner: tab.title_spinner;
+                        title-without-spinner: tab.title_without_spinner;
                         kind: tab.kind;
                         connected: tab.connected;
                         latency-state: tab.latency_state;
@@ -828,7 +819,7 @@ export component WorkspaceTitlebar inherits Rectangle {
                     y: Theme.tab-surface-inset + Theme.tab-surface-radius;
                     width: parent.width;
                     height: parent.height - self.y;
-                    background: root.drag-kind == "terminal"
+                    background: root.drag-tab.kind == "terminal"
                         ? Theme.panel-alt
                         : Theme.background;
                 }
@@ -837,7 +828,7 @@ export component WorkspaceTitlebar inherits Rectangle {
                     width: parent.width;
                     height: parent.height - Theme.tab-surface-inset;
                     border-radius: Theme.tab-surface-radius;
-                    background: root.drag-kind == "terminal"
+                    background: root.drag-tab.kind == "terminal"
                         ? Theme.panel-alt
                         : Theme.background;
                     border-width: Theme.hairline;
@@ -862,15 +853,17 @@ export component WorkspaceTitlebar inherits Rectangle {
                 WorkspaceTabContent {
                     width: parent.width;
                     height: parent.height;
-                    title: root.drag-title;
-                    kind: root.drag-kind;
-                    connected: root.drag-connected;
-                    latency-state: root.drag-latency-state;
-                    latency-ms: root.drag-latency-ms;
-                    latency-updated-at: root.drag-latency-updated-at;
+                    title: root.drag-tab.title;
+                    title-spinner: root.drag-tab.title_spinner;
+                    title-without-spinner: root.drag-tab.title_without_spinner;
+                    kind: root.drag-tab.kind;
+                    connected: root.drag-tab.connected;
+                    latency-state: root.drag-tab.latency_state;
+                    latency-ms: root.drag-tab.latency_ms;
+                    latency-updated-at: root.drag-tab.latency_updated_at;
                     tooltip-enabled: false;
-                    system-release: root.drag-system-release;
-                    system-platform: root.drag-system-platform;
+                    system-release: root.drag-tab.system_release;
+                    system-platform: root.drag-tab.system_platform;
                     active: true;
                     order: root.drag-order;
                 }

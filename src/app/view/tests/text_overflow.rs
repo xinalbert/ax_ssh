@@ -907,3 +907,73 @@ fn shared_text_overflow_hints_observe_hover_above_dropdown_and_menu_handlers() {
     .join()
     .expect("interactive label hover regression");
 }
+
+#[test]
+fn tab_title_braille_spinner_keeps_the_same_font_and_position_across_focus_changes() {
+    std::thread::spawn(|| {
+        let harness = LayoutTestHarness::new();
+        let ui = &harness.ui;
+        let tab_id = Uuid::new_v4();
+        let other_id = Uuid::new_v4();
+        let mut fonts = font_bridge::FontRegistry::new();
+        let symbols = fonts
+            .resources()
+            .load_bundled_font("Iosevka Term")
+            .unwrap()
+            .unwrap();
+        fonts.register_loaded_font(symbols).unwrap();
+
+        ui.set_tab_width(240);
+        ui.show().unwrap();
+        harness.window.set_size(slint::PhysicalSize::new(1180, 740));
+        let mut frame_position = None;
+        for frame in ['⠋', '⠙', '⠹'] {
+            let title = format!("{frame} 转换中");
+            let row = |id, title| WorkspaceTabSummary {
+                id,
+                title,
+                kind: "terminal",
+                connected: true,
+                latency: Default::default(),
+                local: true,
+                system_icon: None,
+                system_release: None,
+            };
+            workspace::apply_workspace_tab_rows(
+                ui,
+                workspace::visible_workspace_tab_rows(vec![
+                    row(tab_id, title.clone()),
+                    row(other_id, "Other terminal".into()),
+                ]),
+            );
+            assert_eq!(ui.get_workspace_tabs().row_data(0).unwrap().title, title);
+            for active in [tab_id, other_id] {
+                ui.set_active_tab_id(active.to_string().into());
+                harness.settle();
+
+                let item = displayed_text(&harness, &frame.to_string());
+                let text = item.downcast::<ComplexText>().unwrap();
+                assert_eq!(
+                    ComplexText::FIELD_OFFSETS
+                        .font_family()
+                        .apply_pin(text.as_pin_ref())
+                        .get(),
+                    "Iosevka Term"
+                );
+                assert_eq!(
+                    ComplexText::FIELD_OFFSETS
+                        .font_weight()
+                        .apply_pin(text.as_pin_ref())
+                        .get(),
+                    700
+                );
+                let position = item.map_to_window(LogicalPoint::new(0.0, 0.0));
+                assert_eq!(*frame_position.get_or_insert(position), position);
+                assert!(find_displayed_text(&harness, "转换中").is_some());
+            }
+        }
+        ui.hide().unwrap();
+    })
+    .join()
+    .unwrap();
+}

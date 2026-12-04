@@ -268,7 +268,7 @@ export component TerminalGrid inherits Rectangle {
     }
 
     function terminal-font-family(role: int, text: string, bold: bool, italic: bool) -> string {
-        return role == 1 ? "Iosevka Term"
+        return role == 1 ? Theme.terminal-symbol-font-family
             : role == 2 ? root.view.emoji_font_family
             : role == 3 ? (text == "⌃"
                 ? (italic ? (bold ? root.view.shortcut_fonts.control_bold_italic : root.view.shortcut_fonts.control_italic)
@@ -293,7 +293,7 @@ export component TerminalGrid inherits Rectangle {
         opacity: 0;
         text: root.symbol-probe-block + root.symbol-probe-block
             + root.symbol-probe-block + root.symbol-probe-block;
-        font-family: "Iosevka Term";
+        font-family: Theme.terminal-symbol-font-family;
         font-size: root.view.font_size;
         font-weight: root.terminal-font-weight(false, root.view.font_registry_generation);
     }

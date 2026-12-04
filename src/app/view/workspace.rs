@@ -227,32 +227,56 @@ pub(in crate::app) fn visible_workspace_tab_rows(
     tabs: Vec<WorkspaceTabSummary>,
 ) -> Vec<WorkspaceTabRow> {
     tabs.into_iter()
-        .map(|tab| WorkspaceTabRow {
-            id: tab.id.to_string().into(),
-            title: tab.title.into(),
-            kind: tab.kind.into(),
-            connected: tab.connected,
-            latency_state: tab.latency.state.into(),
-            latency_ms: tab.latency.milliseconds,
-            latency_updated_at: tab.latency.updated_at.into(),
-            system_release: tab.system_release.clone().unwrap_or_default().into(),
-            system_platform: if let Some(icon) = tab
-                .system_icon
-                .as_deref()
-                .and_then(ax_ssh::config::system_icon_id)
-            {
-                icon
-            } else if tab.local {
-                local_system_platform()
+        .map(|tab| {
+            let (spinner, title_without_spinner) = if tab.kind == "terminal" {
+                split_tab_title_spinner(&tab.title)
             } else {
-                tab.system_release
+                ("", "")
+            };
+            WorkspaceTabRow {
+                id: tab.id.to_string().into(),
+                title_spinner: spinner.into(),
+                title_without_spinner: title_without_spinner.into(),
+                title: tab.title.into(),
+                kind: tab.kind.into(),
+                connected: tab.connected,
+                latency_state: tab.latency.state.into(),
+                latency_ms: tab.latency.milliseconds,
+                latency_updated_at: tab.latency.updated_at.into(),
+                system_release: tab.system_release.clone().unwrap_or_default().into(),
+                system_platform: if let Some(icon) = tab
+                    .system_icon
                     .as_deref()
-                    .map(system_platform)
-                    .unwrap_or("")
+                    .and_then(ax_ssh::config::system_icon_id)
+                {
+                    icon
+                } else if tab.local {
+                    local_system_platform()
+                } else {
+                    tab.system_release
+                        .as_deref()
+                        .map(system_platform)
+                        .unwrap_or("")
+                }
+                .into(),
             }
-            .into(),
         })
         .collect()
+}
+
+fn split_tab_title_spinner(title: &str) -> (&str, &str) {
+    let Some(frame) = title.chars().next() else {
+        return ("", "");
+    };
+    if !matches!(frame, '\u{2800}'..='\u{28ff}') {
+        return ("", "");
+    }
+    let (spinner, rest) = title.split_at(frame.len_utf8());
+    if rest.is_empty() || rest.starts_with(char::is_whitespace) {
+        (spinner, rest.trim_start())
+    } else {
+        ("", "")
+    }
 }
 
 pub(super) fn local_system_platform() -> &'static str {

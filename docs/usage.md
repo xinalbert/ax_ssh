@@ -746,6 +746,7 @@ and the Option-as-Meta setting apply to terminal input.
 Standard terminal events are preserved: OSC 0/2 can update the runtime Terminal
 Tab title, CSI 22/23 restores the title stack, and BEL produces a short visual
 hint. Dynamic titles are runtime-only and are not saved in profiles or workspaces.
+A leading Braille spinner uses the same glyph style in active and inactive tabs.
 F13-F16 use the xterm shifted-F1-F4 forms (`CSI 1;2P` through `CSI 1;2S`),
 and F17-F24 use the standard extended tilde forms. SGR 21 draws a double
 underline and preserves bold. When an application sets LNM (`CSI 20 h`),
