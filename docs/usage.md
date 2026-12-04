@@ -510,6 +510,11 @@ use a shared 20px icon box in the sidebar; the `+` connection list uses the same
 size for server icons. Indentation and disclosure arrows express the sidebar
 hierarchy. Tab and detached title-bar icons retain their compact 16px size.
 
+Click `+` in the top-right corner to open saved connections and type directly
+into the focused search field. Search matches connection names and displayed
+addresses without regard to case. Press Enter to open a single matching result
+or Escape to close the list. Reopening starts with an empty search.
+
 In the server editor, **System icon** is a compact dropdown with the current icon
 and system display name. Its separate search popup shows up to six rows at once,
 with centered icons and a check beside the current choice; it leaves the form's

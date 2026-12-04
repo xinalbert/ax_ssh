@@ -931,6 +931,9 @@ msgstr "Не знайдено відомого локального X-серве
 msgid "No matching system icons"
 msgstr "Немає відповідних системних піктограм"
 
+msgid "No matching connections"
+msgstr "Немає відповідних з’єднань"
+
 msgid "No saved connections"
 msgstr "Немає збережених з’єднань"
 

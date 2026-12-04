@@ -206,8 +206,10 @@ Rust
   <-> TerminalPane / SettingsPane / SessionEditorPane
 ```
 
-`WorkspaceShell` owns the sidebar collapse state, saved-connection picker
-visibility, picker dismissal, and sidebar/tab/content composition. Its tab,
+`SessionNavigation` owns the sidebar collapse state. `WorkspaceShell` composes
+the sidebar, tabs, and content and manages picker visibility and dismissal. `ConnectionPicker`
+owns the search text and initial focus. Its pure Rust callback filters the supplied
+read-only model by display name and masked endpoint. The workspace's tab,
 profile, terminal, and settings data is a read-only `WorkspaceViewState`; it
 sends user intent such as activation, close, connect, save, or cancel upward by
 callback. `TerminalPaneGroup` renders bounded per-window lists of normalized

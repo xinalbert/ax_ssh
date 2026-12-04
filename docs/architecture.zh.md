@@ -166,8 +166,10 @@ Rust
   <-> TerminalPane / SettingsPane / SessionEditorPane
 ```
 
-`WorkspaceShell` 拥有侧栏收起、已保存连接选择器开关、选择器关闭以及侧栏/Tab/内容编排。
-它通过只读 `WorkspaceViewState` 接收 Tab、Profile、终端和设置数据，并用 callback 向上发送
+`SessionNavigation` 管理侧栏展开和收起。`WorkspaceShell` 负责侧栏、Tab 与内容的编排，以及已保存连接选择器的开关。
+`ConnectionPicker` 持有本次打开期间的搜索词及初始焦点，并调用纯 Rust 回调按显示名称和遮蔽后的
+端点过滤已有只读列表。
+`WorkspaceShell` 通过只读 `WorkspaceViewState` 接收 Tab、Profile、终端和设置数据，并用 callback 向上发送
 激活、关闭、连接、保存和取消等用户意图。`TerminalPaneGroup` 渲染有界、按窗口保存的标准化
 `TerminalPane` placement 与内部 split divider 列表。每个 `TerminalPane` 接收只读 `TerminalViewState`，只拥有
 终端局部焦点、IME proxy、选区、光标闪烁和尺寸测量；逻辑 pane 或透明原生输入失焦时其选区会清除，

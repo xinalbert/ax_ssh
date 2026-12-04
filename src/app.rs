@@ -533,6 +533,7 @@ fn wire_callbacks(ui: &AppWindow, context: WindowCallbackContext) {
     wire_menu_helpers(ui);
     wire_path_presentation(ui);
     wire_text_editing(ui);
+    ui.on_filter_connection_options(filter_connection_options);
     let WindowCallbackContext {
         state,
         runtime,

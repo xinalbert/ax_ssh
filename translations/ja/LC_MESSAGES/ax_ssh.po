@@ -931,6 +931,9 @@ msgstr "既知のローカルXサーバーが見つかりません"
 msgid "No matching system icons"
 msgstr "一致するシステムアイコンはありません"
 
+msgid "No matching connections"
+msgstr "一致する接続はありません"
+
 msgid "No saved connections"
 msgstr "保存した接続はありません"
 

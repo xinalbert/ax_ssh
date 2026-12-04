@@ -765,6 +765,7 @@ export component WorkspaceShell inherits Rectangle {
     callback open-log-directory();
     callback copy-diagnostic-info();
     pure callback settings-search-results(string, string) -> [SettingsSearchEntry];
+    pure callback filter-connection-options([ConnectableSessionRow], string) -> [ConnectableSessionRow];
 
     public function toggle-sidebar() {
         if !root.detached-window && !root.input-blocked { session-navigation.toggle(); }
@@ -790,6 +791,10 @@ export component WorkspaceShell inherits Rectangle {
     public function dismiss-transient-controls() -> bool {
         if root.connection-picker-open {
             root.connection-picker-open = false;
+            if root.view.active_tab_kind == "terminal" {
+                root.terminal-focus-pending-revision = root.terminal-focus-pending-revision == 2147483647
+                    ? 1 : root.terminal-focus-pending-revision + 1;
+            }
             return true;
         }
         return false;
@@ -839,7 +844,9 @@ export component WorkspaceShell inherits Rectangle {
         root.terminal-focus-pending-revision = root.terminal-focus-request-revision;
     }
     changed input-blocked => {
-        if !root.input-blocked && root.window-active && root.view.active_tab_kind == "terminal" {
+        if root.input-blocked {
+            root.connection-picker-open = false;
+        } else if root.window-active && root.view.active_tab_kind == "terminal" {
             root.terminal-focus-pending-revision = root.terminal-focus-pending-revision == 2147483647
                 ? 1 : root.terminal-focus-pending-revision + 1;
         }
@@ -855,7 +862,8 @@ export component WorkspaceShell inherits Rectangle {
         interval: 40ms;
         triggered => {
             root.terminal-focus-consumed-revision = root.terminal-focus-pending-revision;
-            if root.window-active && !root.input-blocked && root.view.active_tab_kind == "terminal" {
+            if root.window-active && !root.input-blocked && !root.connection-picker-open
+                && root.view.active_tab_kind == "terminal" {
                 root.terminal-focus-revision = root.terminal-focus-revision == 2147483647
                     ? 1 : root.terminal-focus-revision + 1;
             }
@@ -1367,18 +1375,19 @@ export component WorkspaceShell inherits Rectangle {
                 y: workspace-titlebar.height;
                 width: parent.width;
                 height: parent.height - self.y;
-                clicked => { root.connection-picker-open = false; }
+                clicked => { root.dismiss-transient-controls(); }
             }
 
             if root.connection-picker-open : ConnectionPicker {
                 x: max(Theme.space-xs, parent.width - self.width);
                 y: workspace-titlebar.height;
                 sessions: root.view.connection_options;
+                filter-sessions(sessions, query) => { return root.filter-connection-options(sessions, query); }
                 connect-session(id) => {
                     root.connection-picker-open = false;
                     root.connect-session(id);
                 }
-                dismiss => { root.connection-picker-open = false; }
+                dismiss => { root.dismiss-transient-controls(); }
             }
         }
     }
@@ -1436,7 +1445,9 @@ export component WorkspaceShell inherits Rectangle {
             root.terminal-pane-command(root.view.active_pane_id, command);
         }
         toggle-connection-picker => {
-            root.connection-picker-open = !root.connection-picker-open;
+            if !root.input-blocked && !root.dismiss-transient-controls() {
+                root.connection-picker-open = true;
+            }
         }
     }
 

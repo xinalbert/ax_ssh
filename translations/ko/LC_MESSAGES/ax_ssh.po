@@ -931,6 +931,9 @@ msgstr "알려진 로컬 X 서버를 찾지 못했습니다"
 msgid "No matching system icons"
 msgstr "일치하는 시스템 아이콘 없음"
 
+msgid "No matching connections"
+msgstr "일치하는 연결 없음"
+
 msgid "No saved connections"
 msgstr "저장된 연결 없음"
 

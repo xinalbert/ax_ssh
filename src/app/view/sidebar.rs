@@ -97,6 +97,25 @@ pub(in crate::app) fn connection_option_rows(
         .collect()
 }
 
+pub(in crate::app) fn filter_connection_options(
+    options: ModelRc<ConnectableSessionRow>,
+    query: SharedString,
+) -> ModelRc<ConnectableSessionRow> {
+    let query = query.trim().to_lowercase();
+    if query.is_empty() {
+        return options;
+    }
+    ModelRc::new(VecModel::from(
+        options
+            .iter()
+            .filter(|option| {
+                option.name.to_lowercase().contains(&query)
+                    || option.endpoint.to_lowercase().contains(&query)
+            })
+            .collect::<Vec<_>>(),
+    ))
+}
+
 pub(in crate::app) fn forwarding_manager_profiles(
     sessions: &SessionStore,
     profile_releases: &HashMap<Uuid, String>,

@@ -3,6 +3,7 @@ import { Theme } from "../theme.slint";
 import { SystemPlatformIcon } from "system-platform-icon.slint";
 import { ServerListItem } from "sidebar-controls.slint";
 import { ElidedLabel, ElidedTooltipContent } from "elided-controls.slint";
+import { FlatTextInput } from "flat-text-input.slint";
 
 export struct WorkspaceTabRow {
     id: string,
@@ -294,9 +295,12 @@ component ConnectionPickerRow inherits FocusScope {
 
 export component ConnectionPicker inherits FocusScope {
     in property <[ConnectableSessionRow]> sessions;
+    pure callback filter-sessions([ConnectableSessionRow], string) -> [ConnectableSessionRow];
     callback connect-session(string);
     callback dismiss();
 
+    private property <[ConnectableSessionRow]> matches: search.text.is-empty
+        ? root.sessions : root.filter-sessions(root.sessions, search.text);
     private property <length> name-line-height:
         name-probe.font-metrics.ascent - name-probe.font-metrics.descent;
     private property <length> endpoint-line-height:
@@ -310,19 +314,21 @@ export component ConnectionPicker inherits FocusScope {
     );
 
     width: Theme.titlebar-connection-picker-width;
-    height: root.sessions.length == 0
+    height: 2 * Theme.titlebar-connection-picker-padding + Theme.settings-control-height
+        + Theme.space-xs + root.results-height;
+    private property <length> results-height: root.matches.length == 0
         ? Theme.titlebar-connection-picker-empty-height
         : min(
             Theme.titlebar-connection-picker-max-height,
-            root.sessions.length * root.row-height
-                + 2 * Theme.titlebar-connection-picker-padding,
+            root.matches.length * root.row-height,
         );
     focus-on-click: true;
     focus-on-tab-navigation: true;
     accessible-role: list;
     accessible-label: @tr("Saved connections");
+    init => { search.focus(); }
 
-    key-pressed(event) => {
+    capture-key-pressed(event) => {
         if event.text == Key.Escape {
             root.dismiss();
             return EventResult.accept;
@@ -352,19 +358,30 @@ export component ConnectionPicker inherits FocusScope {
 
         VerticalLayout {
             padding: Theme.titlebar-connection-picker-padding;
-            spacing: 0px;
+            spacing: Theme.space-xs;
 
-            if root.sessions.length == 0 : Text {
-                text: @tr("No saved connections");
+            search := FlatTextInput {
+                height: Theme.settings-control-height;
+                placeholder-text: @tr("Search connections...");
+                accessible-label: @tr("Search connections");
+                accepted(value) => {
+                    if !value.is-empty && root.matches.length == 1 {
+                        root.connect-session(root.matches[0].id);
+                    }
+                }
+            }
+
+            if root.matches.length == 0 : Text {
+                text: root.sessions.length == 0 ? @tr("No saved connections") : @tr("No matching connections");
                 color: Theme.muted;
                 font-size: Theme.font-small;
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }
 
-            if root.sessions.length > 0 : ListView {
+            if root.matches.length > 0 : ListView {
                 vertical-stretch: 1;
-                for session in root.sessions : ConnectionPickerRow {
+                for session in root.matches : ConnectionPickerRow {
                     id: session.id;
                     name: session.name;
                     endpoint: session.endpoint;

@@ -688,6 +688,7 @@ export component AppWindow inherits Window {
     callback open-log-directory();
     callback copy-diagnostic-info();
     pure callback settings-search-results(string, string) -> [SettingsSearchEntry];
+    pure callback filter-connection-options([ConnectableSessionRow], string) -> [ConnectableSessionRow];
     callback refresh-terminal-appearance();
     callback detach-workspace(string);
     callback return-workspace(string);
@@ -1276,6 +1277,9 @@ export component AppWindow inherits Window {
             copy-diagnostic-info => { root.copy-diagnostic-info(); }
             settings-search-results(query, language) => {
                 return root.settings-search-results(query, language);
+            }
+            filter-connection-options(options, query) => {
+                return root.filter-connection-options(options, query);
             }
         }
     }

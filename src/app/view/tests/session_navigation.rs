@@ -168,6 +168,59 @@ fn expanding_sidebar_focuses_search_from_button_and_shortcut() {
 }
 
 #[test]
+fn saved_connection_picker_focuses_search_and_filters_its_own_list() {
+    std::thread::spawn(|| {
+        use slint::platform::WindowEvent;
+
+        let harness = LayoutTestHarness::new();
+        let ui = &harness.ui;
+        let options = connection_option_rows(&sessions(), &HashMap::new());
+        let production = options[0].id.clone();
+        let production_label = format!("{}, {}", options[0].name, options[0].endpoint);
+        let other_label = format!("{}, {}", options[1].name, options[1].endpoint);
+        ui.set_connection_options(ModelRc::new(VecModel::from(options)));
+        ui.on_filter_connection_options(filter_connection_options);
+        let connected = Rc::new(std::cell::RefCell::new(None));
+        let received = connected.clone();
+        ui.on_connect_session(move |id| *received.borrow_mut() = Some(id));
+        ui.show().unwrap();
+        harness.window.set_size(slint::PhysicalSize::new(1180, 740));
+        harness.settle();
+
+        for (text, key) in [
+            ("missing", Key::Escape),
+            ("DUCTION", Key::Escape),
+            ("PROD.EXAMPLE", Key::Return),
+        ] {
+            click(&harness, "Open saved connection");
+            assert!(action(&harness, &production_label).is_some());
+            assert!(action(&harness, &other_label).is_some());
+            ui.window()
+                .dispatch_event(WindowEvent::KeyPressed { text: text.into() });
+            ui.window()
+                .dispatch_event(WindowEvent::KeyReleased { text: text.into() });
+            harness.settle();
+            assert_eq!(
+                action(&harness, &production_label).is_some(),
+                text != "missing"
+            );
+            assert!(action(&harness, &other_label).is_none());
+            assert!(ui.get_session_filter().is_empty());
+
+            harness.press_key(key);
+            assert!(action(&harness, "Saved connections").is_none());
+            if key == Key::Escape {
+                assert!(connected.borrow().is_none());
+            }
+        }
+        assert_eq!(*connected.borrow(), Some(production));
+        ui.hide().unwrap();
+    })
+    .join()
+    .expect("saved connection search keyboard focus");
+}
+
+#[test]
 fn sidebar_modes_keep_each_groups_disclosure_through_clicks_keys_and_refreshes() {
     std::thread::spawn(|| {
         let harness = LayoutTestHarness::new();

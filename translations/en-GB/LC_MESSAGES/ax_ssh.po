@@ -931,6 +931,9 @@ msgstr "No known local X server was found"
 msgid "No matching system icons"
 msgstr "No matching system icons"
 
+msgid "No matching connections"
+msgstr "No matching connections"
+
 msgid "No saved connections"
 msgstr "No saved connections"
 
