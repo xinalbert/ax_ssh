@@ -486,7 +486,9 @@ row. After a successful SSH or SFTP connection, AxSSH tries to read a short
 remote release label for the tab and its sidebar icon. An unavailable release
 keeps the connected session usable and uses a generic server icon.
 
-**View > Toggle Session Sidebar** switches to a narrow icon rail. Groups use
+**View > Toggle Session Sidebar** switches between the expanded sidebar and a
+narrow icon rail. Expanding it with the sidebar button, menu, or shortcut
+focuses the search field for immediate typing. Groups use
 folder icons, and servers use their detected system's icon. Linux distributions
 such as Ubuntu, Debian, Fedora, Rocky Linux and openSUSE use their own artwork;
 Tux is the fallback for Linux with no recognized dedicated mark.

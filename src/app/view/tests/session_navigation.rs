@@ -120,6 +120,54 @@ fn group_rename_accepts_typing_and_enter_without_clicking_the_input() {
 }
 
 #[test]
+fn expanding_sidebar_focuses_search_from_button_and_shortcut() {
+    std::thread::spawn(|| {
+        use slint::platform::WindowEvent;
+
+        let harness = LayoutTestHarness::new();
+        let ui = &harness.ui;
+        let search = Rc::new(std::cell::RefCell::new(SharedString::default()));
+        let query = search.clone();
+        ui.on_session_filter_changed(move |text| *query.borrow_mut() = text);
+        ui.set_apple_platform(cfg!(target_os = "macos"));
+        apply_settings_to_component(ui, &AppSettings::default());
+        ui.show().unwrap();
+        harness.window.set_size(slint::PhysicalSize::new(1180, 740));
+        harness.settle();
+
+        for (by_shortcut, text, expected) in
+            [(false, "prod", "prod"), (true, "uction", "production")]
+        {
+            click(&harness, "Collapse session sidebar");
+            assert!(action(&harness, "Search connections").is_none());
+            if by_shortcut {
+                let window = ui.window();
+                window.dispatch_event(WindowEvent::KeyPressed {
+                    text: Key::Control.into(),
+                });
+                window.dispatch_event(WindowEvent::KeyPressed { text: "s".into() });
+                window.dispatch_event(WindowEvent::KeyReleased { text: "s".into() });
+                window.dispatch_event(WindowEvent::KeyReleased {
+                    text: Key::Control.into(),
+                });
+            } else {
+                click(&harness, "Expand session sidebar");
+            }
+            assert!(action(&harness, "Search connections").is_some());
+            harness.press_key(Key::End);
+            ui.window()
+                .dispatch_event(WindowEvent::KeyPressed { text: text.into() });
+            ui.window()
+                .dispatch_event(WindowEvent::KeyReleased { text: text.into() });
+            assert_eq!(search.borrow().as_str(), expected);
+        }
+        ui.hide().unwrap();
+    })
+    .join()
+    .expect("sidebar search keyboard focus");
+}
+
+#[test]
 fn sidebar_modes_keep_each_groups_disclosure_through_clicks_keys_and_refreshes() {
     std::thread::spawn(|| {
         let harness = LayoutTestHarness::new();

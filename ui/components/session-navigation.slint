@@ -591,7 +591,6 @@ export component SessionNavigation inherits Rectangle {
     in-out property <string> search-query;
     in property <int> sidebar-width;
     in property <length> divider-top-offset: 0px;
-    in-out property <bool> collapsed;
     in property <string> local-shell-title: @tr("Local Shell");
     in property <string> local-shell-platform;
     in property <string> local-shell-description: @tr("Open a new local shell tab");
@@ -612,7 +611,7 @@ export component SessionNavigation inherits Rectangle {
     callback duplicate-session(string);
     callback session-transfer-action(string, string);
 
-    private property <bool> expanded: !root.collapsed;
+    private property <bool> expanded: true;
     in property <string> active-profile-id: "";
     private property <string> selected-kind;
     private property <string> selected-id;
@@ -626,6 +625,11 @@ export component SessionNavigation inherits Rectangle {
 
     init => { root.sync-active-profile-selection(); }
     changed active-profile-id => { root.sync-active-profile-selection(); }
+
+    public function toggle() {
+        root.expanded = !root.expanded;
+        if root.expanded { search-input.focus(); }
+    }
 
     public function import-session-config() {
         root.session-transfer-action("import-any", "");
@@ -662,7 +666,7 @@ export component SessionNavigation inherits Rectangle {
             width: parent.width;
             expanded: root.expanded;
             full-width: root.expanded;
-            activated => { root.collapsed = !root.collapsed; }
+            activated => { root.toggle(); }
         }
 
         Rectangle { height: Theme.hairline; background: Theme.divider; }
@@ -725,7 +729,8 @@ export component SessionNavigation inherits Rectangle {
             }
         }
 
-        if root.expanded : FlatTextInput {
+        search-input := FlatTextInput {
+            visible: root.expanded;
             text <=> root.search-query;
             placeholder-text: @tr("Search connections...");
             accessible-label: @tr("Search connections");
@@ -768,7 +773,7 @@ export component SessionNavigation inherits Rectangle {
                     for group in root.sessions : SessionNavigationGroup {
                         width: parent.width;
                         source: group;
-                        compact: root.collapsed;
+                        compact: !root.expanded;
                         search-query: root.search-query;
                         selected-kind: root.selected-kind;
                         selected-id: root.selected-id;

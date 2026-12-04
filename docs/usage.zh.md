@@ -283,7 +283,8 @@ Tab 与 pane/window 布局，并通过正常的信任与认证流程启动新 wo
 遮蔽后的 endpoint。SSH 或 SFTP 成功连接后，AxSSH 会尝试读取短的远端 release，
 用于标签和侧栏系统图标；release 不可用时保持连接可用，并显示通用服务器图标。
 
-**View > Toggle Session Sidebar** 切换到图标窄栏。Group 使用文件夹图标，已识别的
+**View > Toggle Session Sidebar** 可在展开侧栏和图标窄栏之间切换。用侧栏按钮、菜单或快捷键
+展开时，搜索框会自动聚焦，可以直接输入。Group 使用文件夹图标，已识别的
 服务器使用识别到的系统图标。Ubuntu、Debian、Fedora、Rocky Linux、openSUSE 等 Linux
 发行版优先使用自己的图标；Linux 未识别到专用图标时才使用 Tux。Local Shell 入口和标签使用本机操作系统图标，
 不受所选 shell 或标签名称影响；不支持的系统回退为终端图标。悬停可查看名称
