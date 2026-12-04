@@ -4,6 +4,7 @@ use i_slint_core::item_tree::ItemRc;
 use i_slint_core::items::{ComplexText, InputType, TextInput};
 use i_slint_core::lengths::LogicalPoint;
 use i_slint_core::window::WindowInner;
+use slint::platform::{Key, WindowEvent};
 use std::ops::ControlFlow;
 
 fn find(harness: &LayoutTestHarness, predicate: impl Fn(&ItemRc) -> bool) -> Option<ItemRc> {
@@ -48,6 +49,49 @@ fn has_keychain_hint(harness: &LayoutTestHarness, expected: &str) -> bool {
         })
     })
     .is_some()
+}
+
+#[test]
+fn authentication_dialog_focuses_the_requested_secret() {
+    std::thread::spawn(|| {
+        let harness = LayoutTestHarness::new();
+        let ui = &harness.ui;
+        let submitted = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let requests = submitted.clone();
+        ui.on_authenticate_session(move |secret, vault_password, _, _| {
+            requests.borrow_mut().push((secret, vault_password));
+            true
+        });
+        ui.show().unwrap();
+        harness.window.set_size(slint::PhysicalSize::new(960, 640));
+        harness.settle();
+
+        for (id, vault, value) in [
+            ("ssh-fixture", false, "ssh-test-input"),
+            ("vault-fixture", true, "vault-test-input"),
+        ] {
+            ui.set_password_dialog_tab_id(id.into());
+            ui.set_password_vault_storage(vault);
+            ui.set_password_vault_unlock_only(vault);
+            ui.set_password_dialog_open(true);
+            harness.settle();
+            ui.window()
+                .dispatch_event(WindowEvent::KeyPressed { text: value.into() });
+            ui.window()
+                .dispatch_event(WindowEvent::KeyReleased { text: value.into() });
+            harness.press_key(Key::Return);
+        }
+        assert_eq!(
+            submitted.borrow().as_slice(),
+            &[
+                ("ssh-test-input".into(), "".into()),
+                ("".into(), "vault-test-input".into()),
+            ]
+        );
+        ui.hide().unwrap();
+    })
+    .join()
+    .expect("authentication dialog keyboard focus");
 }
 
 #[test]

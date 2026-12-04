@@ -87,8 +87,9 @@ Telnet 流量不加密，在终端中输入的登录信息也会明文传输；A
 vendor/product/serial-number 元数据跟踪被操作系统改名的设备；找不到或出现歧义时会拒绝
 打开，要求用户重新选择目标设备。
 
-右击 Group 可新增服务器、复制或 Duplicate Group、重命名或删除 Group；右击 Ungrouped
-可新增服务器。右击服务器可复制地址、复制 AxSSH 配置或 Duplicate。SSH 服务器还可选择
+右击 Group 可新增服务器、复制或 Duplicate Group、重命名或删除 Group。新建和重命名 Group
+时，弹窗会自动聚焦名称输入框。重命名时会选中旧名称，可以直接输入替换。按 Enter 保存，按 Esc
+取消。右击 Ungrouped 可新增服务器。右击服务器可复制地址、复制 AxSSH 配置或 Duplicate。SSH 服务器还可选择
 **Open SFTP**，直接新建独立的 SFTP Tab，不会创建终端 shell；Telnet 和 Serial 服务器的
 该操作保持禁用。服务器菜单仍可连接、编辑或删除，编辑操作复用同一会话编辑器。
 

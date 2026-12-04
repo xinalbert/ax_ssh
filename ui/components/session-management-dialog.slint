@@ -39,6 +39,10 @@ export component SessionManagementDialog inherits ModalFrame {
             wrap: word-wrap;
         }
         if root.accepts-name : FlatTextInput {
+            init => {
+                self.focus();
+                if root.action == "rename-group" { self.select-all(); }
+            }
             text <=> root.value;
             placeholder-text: @tr("Group name");
             accessible-label: @tr("Group name");

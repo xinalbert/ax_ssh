@@ -1,5 +1,5 @@
 use super::*;
-use i_slint_core::accessibility::AccessibleStringProperty;
+use i_slint_core::accessibility::{AccessibilityAction, AccessibleStringProperty};
 use i_slint_core::item_tree::ItemRc;
 use i_slint_core::lengths::LogicalPoint;
 use i_slint_core::window::WindowInner;
@@ -39,6 +39,84 @@ fn sessions() -> SessionStore {
         ],
         ..Default::default()
     }
+}
+
+#[test]
+fn group_rename_accepts_typing_and_enter_without_clicking_the_input() {
+    std::thread::spawn(|| {
+        use slint::platform::WindowEvent;
+
+        let harness = LayoutTestHarness::new();
+        let ui = &harness.ui;
+        let submitted = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let requests = submitted.clone();
+        ui.on_manage_session_action(move |action, target, value| {
+            requests.borrow_mut().push((action, target, value));
+        });
+        ui.set_sessions(ModelRc::new(VecModel::from(session_group_rows(
+            &sessions(),
+            "",
+            &HashMap::new(),
+        ))));
+        ui.show().unwrap();
+        harness.window.set_size(slint::PhysicalSize::new(1180, 740));
+        harness.settle();
+
+        for (group_row, key) in [
+            ("Expand Production group", Key::Escape),
+            ("Collapse Production group", Key::Return),
+        ] {
+            click(&harness, group_row);
+            harness.press_key(Key::Menu);
+            let window = WindowInner::from_pub(ui.window());
+            let popup = window
+                .active_popups()
+                .last()
+                .expect("group context menu")
+                .component
+                .clone();
+            let rename = ItemRc::new_root(popup)
+                .visit_descendants(|item| {
+                    if item.downcast::<i_slint_core::items::FocusScope>().is_some()
+                        && item
+                            .accessible_string_property(AccessibleStringProperty::Label)
+                            .as_deref()
+                            == Some("Rename Group")
+                    {
+                        return ControlFlow::Break(item.clone());
+                    }
+                    ControlFlow::Continue(())
+                })
+                .expect("rename group action");
+            rename.accessible_action(&AccessibilityAction::Default);
+            harness.settle();
+            assert!(ui.get_modal_open());
+            assert!(action(&harness, "Group name").is_some());
+            ui.window().dispatch_event(WindowEvent::KeyPressed {
+                text: "Production EU".into(),
+            });
+            ui.window().dispatch_event(WindowEvent::KeyReleased {
+                text: "Production EU".into(),
+            });
+            harness.press_key(key);
+            assert!(!ui.get_modal_open());
+            if key == Key::Escape {
+                assert!(submitted.borrow().is_empty());
+            }
+        }
+
+        assert_eq!(
+            submitted.borrow().as_slice(),
+            &[(
+                "rename-group".into(),
+                "Production".into(),
+                "Production EU".into()
+            )]
+        );
+        ui.hide().unwrap();
+    })
+    .join()
+    .expect("group rename keyboard focus");
 }
 
 #[test]

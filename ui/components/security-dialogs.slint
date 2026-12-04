@@ -129,11 +129,22 @@ export component AuthenticationDialog inherits ModalFrame {
         root.cancel();
     }
 
+    function focus-credential-input() {
+        if vault-password-edit.visible && root.vault-unlock-only {
+            vault-password-edit.focus();
+        } else if secret-edit.visible {
+            secret-edit.focus();
+        }
+    }
+
+    init => { root.focus-credential-input(); }
+
     changed prompt-id => {
         secret-edit.clear();
         vault-password-edit.clear();
         remember-password.checked = false;
         root.selected-credential-storage = root.default-credential-storage;
+        root.focus-credential-input();
     }
 
     dialog-width: Theme.password-dialog-width;

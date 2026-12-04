@@ -13,6 +13,7 @@ export component WorkspaceFileDialog inherits ModalFrame {
     dialog-width: Theme.host-dialog-width;
     dialog-height: 216px;
     dismissed => { root.cancel(); }
+    init => { path-input.focus(); }
 
     VerticalLayout {
         padding: Theme.dialog-padding;
@@ -28,7 +29,7 @@ export component WorkspaceFileDialog inherits ModalFrame {
             color: Theme.muted;
             font-size: Theme.font-body;
         }
-        FlatTextInput {
+        path-input := FlatTextInput {
             text <=> root.path;
             placeholder-text: @tr("Workspace file path");
             accessible-label: @tr("Workspace file path");

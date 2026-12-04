@@ -704,7 +704,9 @@ not open either directory, and saving them does not mutate a running Tab.
 draft, deriving its title, message, and button presentation from one action
 value. It forwards a management command only after confirmation. Every blocking
 dialog uses the shared `ModalFrame`: one overlay, centered surface, responsive
-size cap, focus handoff, and Escape-to-cancel behavior. SSH host-key and
+size cap, focus handoff, and Escape-to-cancel behavior. Text-entry dialogs focus
+the primary editable field on open. Authentication chooses the password,
+passphrase, or vault password field based on the prompt. SSH host-key and
 authentication dialogs remain intentionally different in ownership: their
 visibility and prompt identity are read-only Rust-owned security phase. The UI
 may submit confirm/reject/authenticate/cancel intent, but must not locally hide

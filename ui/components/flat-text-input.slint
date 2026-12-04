@@ -18,6 +18,8 @@ export component FlatTextInput inherits FocusScope {
     callback accepted(string);
     callback edited(string);
 
+    public function select-all() { input.select-all(); }
+
     min-height: root.visible ? root.control-min-height : 0px;
     horizontal-stretch: 1;
     vertical-stretch: 0;
@@ -143,7 +145,7 @@ export component FlatTextInput inherits FocusScope {
             if action == "cut" { input.cut(); }
             else if action == "copy" { input.copy(); }
             else if action == "paste" { input.paste(); }
-            else if action == "select-all" { input.select-all(); }
+            else if action == "select-all" { root.select-all(); }
         }
     }
 }

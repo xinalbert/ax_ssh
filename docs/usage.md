@@ -141,8 +141,10 @@ serial-number metadata to follow a device whose OS port name changed. Missing
 or ambiguous matches are rejected so you can select the intended device.
 
 Right-click a group to add a server, copy or duplicate the group, rename the
-group, or delete it. Right-click Ungrouped to add a server. Right-click a server
-to copy its address, copy its AxSSH configuration, or duplicate it. An SSH
+group, or delete it. The New Group and Rename Group dialogs focus the name field
+on open. Rename Group selects the current name so typing replaces it. Press
+Enter to save or Escape to cancel. Right-click Ungrouped to add a server.
+Right-click a server to copy its address, copy its AxSSH configuration, or duplicate it. An SSH
 server also provides **Open SFTP** to open a dedicated SFTP Tab without creating
 a terminal shell; Telnet and Serial servers keep that action disabled. The same
 server menu can still connect, edit, or delete the profile; edit reuses the same

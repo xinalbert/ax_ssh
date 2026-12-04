@@ -45,6 +45,7 @@ export component SshToolsDialog inherits ModalFrame {
             font-weight: 700;
         }
         if root.command-mode : FlatTextInput {
+            init => { if self.enabled { self.focus(); } }
             text <=> root.command;
             placeholder-text: @tr("Remote command");
             accessible-label: @tr("Remote command");
@@ -90,6 +91,7 @@ export component SshToolsDialog inherits ModalFrame {
                 }
             }
             ForwardingFields {
+                init => { if self.editable { self.focus(); } }
                 mode <=> root.forward-mode;
                 listen <=> root.listen;
                 target <=> root.target;

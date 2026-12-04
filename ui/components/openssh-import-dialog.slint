@@ -17,6 +17,7 @@ export component OpenSshImportDialog inherits ModalFrame {
     dialog-width: Theme.host-dialog-width;
     dialog-height: 392px;
     dismissed => { root.close(); }
+    init => { if !root.busy { path-input.focus(); } }
 
     VerticalLayout {
         padding: Theme.dialog-padding;
@@ -27,7 +28,7 @@ export component OpenSshImportDialog inherits ModalFrame {
             font-size: Theme.font-title;
             font-weight: 700;
         }
-        FlatTextInput {
+        path-input := FlatTextInput {
             text <=> root.path;
             enabled: !root.busy;
             placeholder-text: @tr("OpenSSH configuration path");

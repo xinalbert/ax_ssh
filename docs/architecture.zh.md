@@ -445,7 +445,8 @@ application bridge 将生效的 basename 模式传入上传和下载 intent，SF
 
 `OverlayHost` 拥有 Group/Profile 管理弹层的开关和草稿，并从单个 action 派生标题、消息和
 按钮表现；只有确认后才向上发送管理命令。所有阻塞式 dialog 共用 `ModalFrame`：一层遮罩、
-居中的 surface、响应式尺寸上限、焦点转交和 Escape 取消行为。SSH 主机密钥与认证弹层仍是
+居中的 surface、响应式尺寸上限、焦点转交和 Escape 取消行为。带文本输入框的弹窗打开时会聚焦主要
+输入框。认证弹窗按提示类型聚焦密码、私钥口令或保险库密码输入框。SSH 主机密钥与认证弹层仍是
 刻意保留的例外：可见性和 prompt identity 仍是 Rust 安全 phase 的只读输入。UI 只能提交
 confirm/reject/authenticate/cancel 意图，不能在 Rust 接受状态转换前自行隐藏弹层。
 

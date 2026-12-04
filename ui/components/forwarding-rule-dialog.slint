@@ -67,6 +67,7 @@ export component ForwardingRuleDialog inherits ModalFrame {
             text-color: Theme.muted;
         }
         if root.editing : ForwardingFields {
+            init => { if self.editable { self.focus(); } }
             mode <=> root.mode;
             listen <=> root.listen;
             target <=> root.target;
