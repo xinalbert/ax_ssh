@@ -263,6 +263,74 @@ fn protected_input_keeps_clipboards_private_and_supports_safe_navigation() {
 }
 
 #[test]
+fn settings_search_takes_focus_on_open_and_tab_return() {
+    std::thread::spawn(|| {
+        let harness = LayoutTestHarness::new();
+        let ui = &harness.ui;
+        let query = Rc::new(std::cell::RefCell::new(SharedString::default()));
+        let received = query.clone();
+        ui.on_settings_search_results(move |text, _| {
+            *received.borrow_mut() = text;
+            ModelRc::default()
+        });
+        let weak = ui.as_weak();
+        ui.on_open_settings(move || {
+            weak.upgrade()
+                .unwrap()
+                .set_active_tab_kind("settings".into());
+        });
+        ui.show().expect("settings search window");
+        harness.window.set_size(slint::PhysicalSize::new(1180, 900));
+        harness.settle();
+
+        let type_query = |text: &str| {
+            ui.window()
+                .dispatch_event(WindowEvent::KeyPressed { text: text.into() });
+            ui.window()
+                .dispatch_event(WindowEvent::KeyReleased { text: text.into() });
+            harness.settle();
+        };
+
+        ui.invoke_execute_menu_command("open-settings".into(), "".into());
+        harness.settle();
+        type_query("terminal");
+        assert_eq!(query.borrow().as_str(), "terminal");
+
+        ui.set_active_tab_kind("empty".into());
+        harness.settle();
+        ui.set_active_tab_kind("settings".into());
+        harness.settle();
+        harness.press_key(Key::End);
+        type_query(" font");
+        assert_eq!(query.borrow().as_str(), "terminal font");
+
+        ui.set_password_dialog_tab_id("fixture".into());
+        ui.set_password_dialog_open(true);
+        harness.settle();
+        ui.invoke_request_settings_section("SFTP".into());
+        harness.settle();
+        let focused = WindowInner::from_pub(ui.window())
+            .focus_item
+            .borrow()
+            .upgrade();
+        assert_eq!(
+            focused,
+            Some(find_input(&harness, true, |input| {
+                input.input_type() == InputType::Password
+            }))
+        );
+        ui.set_password_dialog_open(false);
+        harness.settle();
+        type_query("upload");
+        assert_eq!(query.borrow().as_str(), "upload");
+
+        ui.hide().expect("hide settings search window");
+    })
+    .join()
+    .expect("settings search keyboard focus");
+}
+
+#[test]
 fn multiline_input_uses_paragraph_boundaries_and_native_vertical_movement() {
     std::thread::spawn(|| {
         let harness = LayoutTestHarness::new();

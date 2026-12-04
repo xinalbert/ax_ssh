@@ -155,6 +155,7 @@ export component SettingsPane inherits Rectangle {
     in property <string> tab-id;
     in property <string> requested-section: "General";
     in property <int> requested-section-revision: 0;
+    in property <bool> input-blocked: false;
     private property <[string]> local-shell-options: root.source.local_shell_options;
     private property <string> ui-language: root.source.ui_language;
     private property <string> application-font-family: root.source.application_font_family;
@@ -289,6 +290,7 @@ export component SettingsPane inherits Rectangle {
     private property <string> selected-section: root.requested-section;
     private property <int> section-scroll-revision: 0;
     private property <string> settings-search-query: "";
+    private property <bool> search-focus-available: root.visible && !root.input-blocked;
     private property <[SettingsSearchEntry]> settings-search-entries:
         root.settings-search-results(root.settings-search-query, root.ui-language);
     private property <string> section-title: root.localized-section-title(root.selected-section);
@@ -420,7 +422,13 @@ export component SettingsPane inherits Rectangle {
     }
 
     changed requested-section => { root.select-section(root.requested-section); }
-    changed requested-section-revision => { root.select-section(root.requested-section); }
+    changed requested-section-revision => {
+        root.select-section(root.requested-section);
+        if root.search-focus-available { header.focus(); }
+    }
+    changed search-focus-available => {
+        if root.search-focus-available { header.focus(); }
+    }
 
     public function request-close() {
         root.commit-settings(true);
@@ -725,7 +733,7 @@ export component SettingsPane inherits Rectangle {
             VerticalLayout {
                 spacing: 0px;
 
-                SettingsHeader {
+                header := SettingsHeader {
                     title: root.section-title;
                     search-query <=> root.settings-search-query;
                     clear-search => { root.clear-settings-search(); }

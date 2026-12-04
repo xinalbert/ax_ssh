@@ -378,6 +378,7 @@ export component SettingsHeader inherits Rectangle {
 
     height: Theme.settings-header-height;
     background: Theme.background;
+    forward-focus: search;
 
     HorizontalLayout {
         x: Theme.page-padding;
@@ -396,7 +397,7 @@ export component SettingsHeader inherits Rectangle {
             font-weight: 700;
             vertical-alignment: center;
         }
-        FlatTextInput {
+        search := FlatTextInput {
             horizontal-stretch: 1;
             height: Theme.settings-control-height;
             text <=> root.search-query;

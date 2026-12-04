@@ -1063,9 +1063,10 @@ Windows and Linux, Settings is under Edit and About is under Help. Settings
 contains General, Appearance, Terminal, X11, Workspace, Shortcuts, and About pages.
 The Shortcuts page lists both configurable shortcuts and fixed platform shortcuts such as
 Select All, Previous Tab, and Next Tab.
-The search field above the detail area finds category names, setting titles, and
-descriptions across all pages. Select a result to open its category. Every
-category detail area scrolls independently when its content exceeds the window.
+Opening Settings or returning to its tab focuses the search field. It finds
+category names, setting titles, and descriptions across all pages. Select a
+result to open its category. Every category detail area scrolls independently
+when its content exceeds the window.
 Changes take effect immediately in the current application and are persisted
 when the Settings tab is closed with its tab `x` control, except renderer
 selection, which is applied only after restart. Using the Settings shortcut

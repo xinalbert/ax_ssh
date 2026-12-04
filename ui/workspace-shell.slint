@@ -1247,6 +1247,7 @@ export component WorkspaceShell inherits Rectangle {
 
                     settings-pane := SettingsPane {
                         visible: root.view.active_tab_kind == "settings";
+                        input-blocked: root.input-blocked;
                         width: parent.width;
                         height: parent.height;
                         source: root.view.settings;

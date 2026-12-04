@@ -613,8 +613,9 @@ macOS 的 Settings 与 About 位于标准 AxSSH 应用菜单，Settings 项会�
 Windows 和 Linux 分别在 Edit
 和 Help 菜单中提供 Settings 与 About。Settings 包含 General、Appearance、Terminal、X11、SFTP、
 Workspace、Shortcuts 和 About 页面。Shortcuts 页面同时列出可配置快捷键和 Select All、Previous Tab、
-Next Tab 等固定的平台快捷键。详情区顶部的搜索框可跨所有页面查找分类名、设置标题和说明，
-选择结果会打开对应分类；每个分类的详情内容超过窗口时都可独立滚动。除 renderer 外，修改会立即作用于
+Next Tab 等固定的平台快捷键。打开或切回 Settings 时，焦点会自动进入顶部搜索框。
+搜索可跨所有页面查找分类名、设置标题和说明，选择结果会打开对应分类。每个分类的详情内容
+超过窗口时都可独立滚动。除 renderer 外，修改会立即作用于
 当前应用，关闭 Settings Tab 的 `x` 后才会持久化；renderer 只在重启后生效。
 Settings Tab 已经打开时再次按其快捷键，只会激活这个单例 Tab。
 About 标明 AxSSH 使用 `GPL-3.0-only`，并包含 Slint 标准的可点击署名组件。
