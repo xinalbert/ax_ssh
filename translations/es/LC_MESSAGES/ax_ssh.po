@@ -928,11 +928,11 @@ msgstr "No hay reglas de reenvío"
 msgid "No known local X server was found"
 msgstr "No se encontró ningún servidor X local conocido"
 
-msgid "No matching system icons"
-msgstr "No hay iconos de sistema coincidentes"
-
 msgid "No matching connections"
 msgstr "No hay conexiones que coincidan"
+
+msgid "No matching system icons"
+msgstr "No hay iconos de sistema coincidentes"
 
 msgid "No saved connections"
 msgstr "No hay conexiones guardadas"

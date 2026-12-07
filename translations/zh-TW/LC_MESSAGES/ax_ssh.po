@@ -928,11 +928,11 @@ msgstr "沒有轉送規則"
 msgid "No known local X server was found"
 msgstr "未找到已知的本地 X server"
 
-msgid "No matching system icons"
-msgstr "沒有匹配的系統圖示"
-
 msgid "No matching connections"
 msgstr "沒有符合的連線"
+
+msgid "No matching system icons"
+msgstr "沒有匹配的系統圖示"
 
 msgid "No saved connections"
 msgstr "沒有已儲存的連線"

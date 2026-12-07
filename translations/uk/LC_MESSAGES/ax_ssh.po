@@ -928,11 +928,11 @@ msgstr "Немає правил перенаправлення"
 msgid "No known local X server was found"
 msgstr "Не знайдено відомого локального X-сервера"
 
-msgid "No matching system icons"
-msgstr "Немає відповідних системних піктограм"
-
 msgid "No matching connections"
 msgstr "Немає відповідних з’єднань"
+
+msgid "No matching system icons"
+msgstr "Немає відповідних системних піктограм"
 
 msgid "No saved connections"
 msgstr "Немає збережених з’єднань"

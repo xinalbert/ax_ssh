@@ -928,11 +928,11 @@ msgstr "Nenhuma regra de encaminhamento"
 msgid "No known local X server was found"
 msgstr "Nenhum servidor X local conhecido foi encontrado"
 
-msgid "No matching system icons"
-msgstr "Nenhum ícone de sistema correspondente"
-
 msgid "No matching connections"
 msgstr "Nenhuma conexão correspondente"
+
+msgid "No matching system icons"
+msgstr "Nenhum ícone de sistema correspondente"
 
 msgid "No saved connections"
 msgstr "Nenhuma conexão salva"

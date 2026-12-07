@@ -928,11 +928,11 @@ msgstr "Aucune règle de transfert"
 msgid "No known local X server was found"
 msgstr "Aucun serveur X local connu n’a été trouvé"
 
-msgid "No matching system icons"
-msgstr "Aucune icône système correspondante"
-
 msgid "No matching connections"
 msgstr "Aucune connexion correspondante"
+
+msgid "No matching system icons"
+msgstr "Aucune icône système correspondante"
 
 msgid "No saved connections"
 msgstr "Aucune connexion enregistrée"
