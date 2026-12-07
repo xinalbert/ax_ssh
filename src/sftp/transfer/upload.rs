@@ -331,6 +331,8 @@ where
     .await;
     let preserve = cancellation.preserves_checkpoint()
         || result.as_ref().is_err_and(transfer_error_is_recoverable);
+    // Release backpressure before saving the last confirmed prefix.
+    drop(chunks);
     if let Some((store, record)) = &mut checkpoint
         && offset > record.offset
     {
@@ -340,8 +342,6 @@ where
             warn!(transfer_id = %request.transfer_id, %error, "could not advance SFTP upload checkpoint");
         }
     }
-    // Dropping the receiver releases a blocked local reader on every error.
-    drop(chunks);
     let reader_result = match timeout(WRITER_CLEANUP_TIMEOUT, &mut reader).await {
         Ok(joined) => joined
             .context("local upload reader task failed")
@@ -453,14 +453,15 @@ fn start_local_upload_reader_at(
     cancellation: &TransferCancellation,
     offset: u64,
 ) -> (mpsc::Receiver<Result<Vec<u8>>>, JoinHandle<Result<()>>) {
-    let request = request.clone();
+    let request = Arc::new(request.clone());
     let cancellation = cancellation.clone();
     let (sender, receiver) = mpsc::channel(WRITER_QUEUE_CAPACITY);
-    let task = tokio::task::spawn_blocking(move || {
-        let result = read_local_upload_chunks(&request, &cancellation, &sender, offset);
+    let task = tokio::spawn(async move {
+        let result = read_local_upload_chunks(request, &cancellation, &sender, offset).await;
         if let Err(error) = &result
             && sender
-                .blocking_send(Err(anyhow::anyhow!("{error:#}")))
+                .send(Err(anyhow::anyhow!("{error:#}")))
+                .await
                 .is_err()
         {
             debug!("local upload reader stopped after its consumer closed");
@@ -490,12 +491,42 @@ pub(super) fn validate_local_upload_file(
     Ok(())
 }
 
-pub(super) fn read_local_upload_chunks(
-    request: &SftpUploadRequest,
+async fn read_local_upload_chunks(
+    request: Arc<SftpUploadRequest>,
     cancellation: &TransferCancellation,
     sender: &mpsc::Sender<Result<Vec<u8>>>,
     mut offset: u64,
 ) -> Result<()> {
+    let source = Arc::clone(&request);
+    let mut file = tokio::task::spawn_blocking(move || open_local_upload_file(&source, offset))
+        .await
+        .context("SFTP upload open task failed")??;
+
+    while offset < request.total_bytes {
+        let remaining_chunks =
+            (request.total_bytes - offset).div_ceil(u64::from(DOWNLOAD_CHUNK_BYTES));
+        let count = remaining_chunks.min(WRITER_QUEUE_CAPACITY as u64) as usize;
+        // Reserve before reading so channel backpressure never occupies a blocking thread.
+        let permits = tokio::select! {
+            _ = cancellation.cancelled() => return Err(cancelled_error()),
+            reserved = sender.reserve_many(count) => reserved.context("local upload consumer closed")?,
+        };
+        let source = Arc::clone(&request);
+        let control = cancellation.clone();
+        let batch;
+        (file, offset, batch) = tokio::task::spawn_blocking(move || {
+            read_local_upload_batch(&source, &control, file, offset, count)
+        })
+        .await
+        .context("SFTP upload read task failed")??;
+        for (permit, chunk) in permits.zip(batch) {
+            permit.send(Ok(chunk));
+        }
+    }
+    Ok(())
+}
+
+fn open_local_upload_file(request: &SftpUploadRequest, offset: u64) -> Result<LocalFile> {
     let metadata =
         fs::symlink_metadata(&request.local_path).context("cannot inspect local upload source")?;
     if metadata.file_type().is_symlink()
@@ -508,7 +539,19 @@ pub(super) fn read_local_upload_chunks(
         LocalFile::open(&request.local_path).context("cannot open local upload source")?;
     file.seek(SeekFrom::Start(offset))
         .context("cannot seek local upload source")?;
-    while offset < request.total_bytes {
+    validate_local_upload_file(request, &file)?;
+    Ok(file)
+}
+
+fn read_local_upload_batch(
+    request: &SftpUploadRequest,
+    cancellation: &TransferCancellation,
+    mut file: LocalFile,
+    mut offset: u64,
+    count: usize,
+) -> Result<(LocalFile, u64, Vec<Vec<u8>>)> {
+    let mut batch = Vec::with_capacity(count);
+    for _ in 0..count {
         if cancellation.is_cancelled() {
             return Err(cancelled_error());
         }
@@ -517,12 +560,13 @@ pub(super) fn read_local_upload_chunks(
         let mut chunk = vec![0; length];
         file.read_exact(&mut chunk)
             .context("cannot read local upload source")?;
-        sender
-            .blocking_send(Ok(chunk))
-            .context("local upload consumer closed")?;
+        batch.push(chunk);
         offset += length as u64;
     }
-    validate_local_upload_file(request, &file)
+    if offset == request.total_bytes {
+        validate_local_upload_file(request, &file)?;
+    }
+    Ok((file, offset, batch))
 }
 
 async fn verify_local_upload_prefix(

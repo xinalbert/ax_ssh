@@ -191,39 +191,49 @@ impl Drop for PendingCacheFile {
     }
 }
 
-pub(super) fn write_cache_file(
-    mut pending: PendingCacheFile,
-    mut chunks: mpsc::Receiver<Vec<u8>>,
+pub(super) async fn write_cache_file(
+    pending: PendingCacheFile,
+    chunks: mpsc::Receiver<Vec<u8>>,
     expected_bytes: u64,
     cancellation: &TransferCancellation,
 ) -> Result<PathBuf> {
-    let mut written = 0_u64;
-    while let Some(chunk) = chunks.blocking_recv() {
+    let write_cancellation = cancellation.clone();
+    let (pending, written) = write_download_chunks(
+        (pending, 0_u64),
+        chunks,
+        move |(pending, written), chunk| {
+            if write_cancellation.is_cancelled() {
+                return Err(cancelled_error());
+            }
+            *written = written
+                .checked_add(chunk.len() as u64)
+                .context("local cache byte count overflowed")?;
+            if *written > expected_bytes {
+                anyhow::bail!("local cache writer received more bytes than expected");
+            }
+            pending
+                .file_mut()?
+                .write_all(chunk)
+                .context("cannot write private SFTP cache file")
+        },
+    )
+    .await?;
+    let cancellation = cancellation.clone();
+    tokio::task::spawn_blocking(move || {
         if cancellation.is_cancelled() {
             return Err(cancelled_error());
         }
-        written = written
-            .checked_add(chunk.len() as u64)
-            .context("local cache byte count overflowed")?;
-        if written > expected_bytes {
-            anyhow::bail!("local cache writer received more bytes than expected");
+        if written != expected_bytes {
+            return Err(IncompleteCacheWrite {
+                expected: expected_bytes,
+                actual: written,
+            }
+            .into());
         }
-        pending
-            .file_mut()?
-            .write_all(&chunk)
-            .context("cannot write private SFTP cache file")?;
-    }
-    if cancellation.is_cancelled() {
-        return Err(cancelled_error());
-    }
-    if written != expected_bytes {
-        return Err(IncompleteCacheWrite {
-            expected: expected_bytes,
-            actual: written,
-        }
-        .into());
-    }
-    pending.finish()
+        pending.finish()
+    })
+    .await
+    .context("SFTP cache finalization task failed")?
 }
 
 #[derive(Debug)]

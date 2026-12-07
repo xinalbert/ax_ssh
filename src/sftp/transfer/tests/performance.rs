@@ -217,6 +217,50 @@ async fn upload_pipelines_real_requests_and_waits_for_reversed_acknowledgements(
 }
 
 #[tokio::test]
+async fn concurrent_resumable_uploads_publish_and_clear_checkpoints() {
+    let root = TestCacheDir::new();
+    fs::create_dir(root.path()).expect("source directory");
+    let source = root.path().join("source.bin");
+    let expected = Arc::new(vec![0x5a; CHECKPOINT_INTERVAL as usize + 17]);
+    fs::write(&source, expected.as_slice()).expect("source file");
+    let store = ResumeStore::open(root.path().join("journal"), "fixture-server".into())
+        .expect("checkpoint store");
+    let mut uploads = tokio::task::JoinSet::new();
+    for index in 0..crate::config::DEFAULT_SFTP_GLOBAL_UPLOADS {
+        let mut upload = SftpUploadRequest::from_local_file(
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            format!("/srv/upload-{index}.bin"),
+            source.clone(),
+            expected.len() as u64,
+            Vec::new(),
+        )
+        .expect("upload request");
+        upload.enable_resume(Some(&store));
+        let expected = Arc::clone(&expected);
+        uploads.spawn(async move {
+            let (client, peer) = tokio::io::duplex(128 * 1024);
+            let server = tokio::spawn(delayed_peer(peer, expected.as_ref().clone(), true, false));
+            let (events, _receiver) = mpsc::channel(SFTP_TRANSFER_EVENT_CAPACITY);
+            let outcome =
+                upload_initialized(client, &upload, &TransferCancellation::new(), &events)
+                    .await
+                    .expect("resumable upload should complete");
+            assert!(matches!(outcome, UploadOutcome::Published));
+            assert_eq!(server.await.expect("peer joined"), *expected);
+        });
+    }
+    timeout(Duration::from_secs(15), async {
+        while let Some(joined) = uploads.join_next().await {
+            joined.expect("upload joined");
+        }
+    })
+    .await
+    .expect("concurrent resumable uploads should finish");
+    assert!(store.recoveries().expect("read checkpoints").is_empty());
+}
+
+#[tokio::test]
 async fn failed_final_metadata_check_never_publishes_a_full_download() {
     let (client, peer) = tokio::io::duplex(128 * 1024);
     let server = tokio::spawn(delayed_peer(peer, content(), false, true));

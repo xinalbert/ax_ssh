@@ -90,7 +90,7 @@ impl WorkspaceAutosave {
         })
     }
 
-    /// Called after the UI loop stops, before workers and the runtime are shut down.
+    /// Called after the UI loop stops while worker shutdown drains concurrently.
     pub(super) async fn finish(self, snapshot: Option<WorkspaceSnapshot>) {
         self.timer.stop();
         drop(self.timer);

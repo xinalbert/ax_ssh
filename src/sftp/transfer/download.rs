@@ -2,6 +2,26 @@
 
 use super::*;
 
+pub(super) async fn write_download_chunks<T: Send + 'static>(
+    mut state: T,
+    mut chunks: mpsc::Receiver<Vec<u8>>,
+    mut write_chunk: impl FnMut(&mut T, &[u8]) -> Result<()> + Send + 'static,
+) -> Result<T> {
+    let mut batch = Vec::with_capacity(WRITER_QUEUE_CAPACITY);
+    // Wait for network data on the async task. The blocking pool only runs file I/O.
+    while chunks.recv_many(&mut batch, WRITER_QUEUE_CAPACITY).await != 0 {
+        (state, batch, write_chunk) = tokio::task::spawn_blocking(move || {
+            for chunk in batch.drain(..) {
+                write_chunk(&mut state, &chunk)?;
+            }
+            Ok::<_, anyhow::Error>((state, batch, write_chunk))
+        })
+        .await
+        .context("SFTP download write task failed")??;
+    }
+    Ok(state)
+}
+
 pub(super) async fn download_to_local(
     session: SftpSession,
     request: &SftpDownloadRequest,
@@ -171,7 +191,7 @@ pub(super) async fn download_open_local_handle(
     let (disposition_tx, disposition_rx) = tokio::sync::oneshot::channel();
     let writer_cancel = cancellation.clone();
     let expected_bytes = initial.size;
-    let mut writer = tokio::task::spawn_blocking(move || {
+    let mut writer = tokio::spawn(async move {
         write_local_file_with_checkpoint(
             pending,
             chunk_rx,
@@ -179,6 +199,7 @@ pub(super) async fn download_open_local_handle(
             &writer_cancel,
             Some(disposition_rx),
         )
+        .await
     });
 
     let stream_result = stream_remote_file(
@@ -358,8 +379,8 @@ pub(super) async fn download_open_handle(
     let writer_abort = TransferCancellation::new();
     let writer_cancel = writer_abort.clone();
     let expected_bytes = initial.size;
-    let mut writer = tokio::task::spawn_blocking(move || {
-        write_cache_file(pending, chunk_rx, expected_bytes, &writer_cancel)
+    let mut writer = tokio::spawn(async move {
+        write_cache_file(pending, chunk_rx, expected_bytes, &writer_cancel).await
     });
 
     let stream_result = stream_remote_file(

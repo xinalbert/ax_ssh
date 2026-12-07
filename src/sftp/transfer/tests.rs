@@ -1548,8 +1548,8 @@ fn stale_policy_distinguishes_partial_and_completed_files() {
     assert!(!cache_entry_is_stale(two_hours_old, now, false));
 }
 
-#[test]
-fn cache_writer_publishes_only_a_complete_file() {
+#[tokio::test]
+async fn cache_writer_publishes_only_a_complete_file() {
     let test_root = TestCacheDir::new();
     ensure_cache_namespace(test_root.path()).expect("private namespace should be created");
     let target = CacheTarget::new(test_root.path(), Uuid::new_v4(), "notes.txt");
@@ -1557,11 +1557,12 @@ fn cache_writer_publishes_only_a_complete_file() {
     let pending = PendingCacheFile::create(target, 7).expect("private part file should open");
     let (chunk_tx, chunk_rx) = mpsc::channel(WRITER_QUEUE_CAPACITY);
     chunk_tx
-        .blocking_send(b"bounded".to_vec())
+        .try_send(b"bounded".to_vec())
         .expect("test chunk should queue");
     drop(chunk_tx);
 
     let path = write_cache_file(pending, chunk_rx, 7, &TransferCancellation::new())
+        .await
         .expect("complete cache file should publish");
 
     assert_eq!(
@@ -1571,8 +1572,8 @@ fn cache_writer_publishes_only_a_complete_file() {
     assert!(!part_path.exists());
 }
 
-#[test]
-fn cancelled_cache_writer_removes_its_partial_file() {
+#[tokio::test]
+async fn cancelled_cache_writer_removes_its_partial_file() {
     let test_root = TestCacheDir::new();
     ensure_cache_namespace(test_root.path()).expect("private namespace should be created");
     let target = CacheTarget::new(test_root.path(), Uuid::new_v4(), "notes.txt");
@@ -1584,6 +1585,7 @@ fn cancelled_cache_writer_removes_its_partial_file() {
     cancellation.cancel();
 
     let error = write_cache_file(pending, chunk_rx, 1, &cancellation)
+        .await
         .expect_err("cancelled cache write should fail");
 
     assert!(is_cancelled(&error));

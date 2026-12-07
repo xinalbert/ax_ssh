@@ -411,7 +411,6 @@ pub fn run(log_directory: PathBuf) -> Result<()> {
 
     window_router.capture_placements();
     let final_snapshot = state.lock().ok().map(|app| window_router.snapshot(&app));
-    runtime.block_on(autosave.finish(final_snapshot));
     let (workers, pending_probes, mut shutdowns) = match state.lock() {
         Ok(mut app) => {
             let (workers, probes) = app.drain_runtime_resources();
@@ -439,8 +438,13 @@ pub fn run(log_directory: PathBuf) -> Result<()> {
         }
         drop(shutdowns.start(runtime.handle(), worker));
     }
-    let workers_timed_out = !runtime.block_on(shutdowns.finish(Duration::from_secs(25)));
-    if workers_timed_out {
+    let ((), workers_finished) = runtime.block_on(async {
+        tokio::join!(
+            autosave.finish(final_snapshot),
+            shutdowns.finish(Duration::from_secs(25)),
+        )
+    });
+    if !workers_finished {
         warn!(
             "terminal worker shutdown exceeded the application timeout; remaining tasks were aborted"
         );

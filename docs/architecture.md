@@ -2266,7 +2266,10 @@ records for late accepted requests. New user batches receive a fresh page contro
 Page and individual pause intent is reapplied before automatic reconnect replay;
 explicit disconnect clears it and invalidates producers.
 Pause/resume is a worker-lifetime contract: the writer retains its partial file
-and the stream resumes at its current offset while that worker lives. SFTP file
+and the stream resumes at its current offset while that worker lives. Upload and
+download tasks wait for queue capacity or data asynchronously and submit bounded
+read or write batches to the blocking pool. This leaves file-stream backpressure
+outside the pool used for checkpoint and workspace writes. SFTP file
 transfers also use a private per-tab checkpoint directory. Each bounded,
 atomically replaced checkpoint contains the transfer identity, source metadata,
 owned partial-file identity, confirmed offset, and SHA-256 digest of the confirmed
@@ -2610,9 +2613,10 @@ Changes are checkpointed after one quiet second, with a five-second maximum
 pending delay during continuous movement; terminal text is sampled every 30
 seconds. A single Tokio writer consumes the latest pending snapshot and runs
 atomic file replacement on the blocking pool. Identical snapshots are skipped,
-errors are logged and retried on a later checkpoint. Shutdown stops the timer,
-queues the final snapshot and joins the writer before worker/runtime teardown,
-so an older in-flight write cannot overwrite the exit state. Forced termination
+errors are logged and retried on a later checkpoint. Shutdown captures the final
+snapshot, signals worker shutdown, and drains the autosave writer and workers
+concurrently before stopping the runtime. The serialized writer keeps older
+in-flight writes from overwriting the exit state. Forced termination
 can lose changes newer than the last completed checkpoint. Manual workspace
 files are only overwritten by explicit Save; autosave targets the private file.
 SFTP-only detached windows restore without a terminal pane tree. Split ratios

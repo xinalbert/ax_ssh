@@ -410,63 +410,70 @@ pub(super) async fn prepare_local_directory(
 }
 
 #[cfg(test)]
-fn write_local_file(
+async fn write_local_file(
     pending: LocalPendingFile,
     chunks: mpsc::Receiver<Vec<u8>>,
     expected_bytes: u64,
     cancellation: &TransferCancellation,
 ) -> Result<PathBuf> {
-    write_local_file_with_checkpoint(pending, chunks, expected_bytes, cancellation, None)
+    write_local_file_with_checkpoint(pending, chunks, expected_bytes, cancellation, None).await
 }
 
-pub(super) fn write_local_file_with_checkpoint(
-    mut pending: LocalPendingFile,
-    mut chunks: mpsc::Receiver<Vec<u8>>,
+pub(super) async fn write_local_file_with_checkpoint(
+    pending: LocalPendingFile,
+    chunks: mpsc::Receiver<Vec<u8>>,
     expected_bytes: u64,
     cancellation: &TransferCancellation,
     disposition: Option<tokio::sync::oneshot::Receiver<DownloadDisposition>>,
 ) -> Result<PathBuf> {
-    let mut written = pending
+    let written = pending
         .checkpoint
         .as_ref()
         .map_or(0, |(_, record, _)| record.offset);
-    while let Some(chunk) = chunks.blocking_recv() {
-        if cancellation.is_cancelled() {
-            if cancellation.preserves_checkpoint() {
-                pending.checkpoint_at(written, true)?;
-            } else {
-                pending.discard_checkpoint()?;
+    let write_cancellation = cancellation.clone();
+    let (pending, written) = write_download_chunks(
+        (pending, written),
+        chunks,
+        move |(pending, written), chunk| {
+            pending.check_cancellation(*written, &write_cancellation)?;
+            *written = written
+                .checked_add(chunk.len() as u64)
+                .context("local download byte count overflowed")?;
+            if *written > expected_bytes {
+                anyhow::bail!("local download writer received more bytes than expected");
             }
-            return Err(cancelled_error());
-        }
-        written = written
-            .checked_add(chunk.len() as u64)
-            .context("local download byte count overflowed")?;
-        if written > expected_bytes {
-            anyhow::bail!("local download writer received more bytes than expected");
-        }
-        pending
-            .file_mut()?
-            .write_all(&chunk)
-            .context("cannot write local download")?;
-        if let Some((_, _, hasher)) = &mut pending.checkpoint {
-            hasher.update(&chunk);
-            pending.checkpoint_at(written, false)?;
-        }
-    }
-    if cancellation.is_cancelled() {
-        if cancellation.preserves_checkpoint() {
-            pending.checkpoint_at(written, true)?;
-        } else {
-            pending.discard_checkpoint()?;
-        }
-        return Err(cancelled_error());
-    }
-    let disposition = disposition.map_or(DownloadDisposition::Publish, |receiver| {
-        receiver
-            .blocking_recv()
-            .unwrap_or(DownloadDisposition::Retain)
-    });
+            pending
+                .file_mut()?
+                .write_all(chunk)
+                .context("cannot write local download")?;
+            if let Some((_, _, hasher)) = &mut pending.checkpoint {
+                hasher.update(chunk);
+                pending.checkpoint_at(*written, false)?;
+            }
+            Ok(())
+        },
+    )
+    .await?;
+    let disposition = match disposition {
+        Some(receiver) => receiver.await.unwrap_or(DownloadDisposition::Retain),
+        None => DownloadDisposition::Publish,
+    };
+    let cancellation = cancellation.clone();
+    tokio::task::spawn_blocking(move || {
+        finish_local_download(pending, written, expected_bytes, disposition, &cancellation)
+    })
+    .await
+    .context("SFTP local download finalization task failed")?
+}
+
+fn finish_local_download(
+    mut pending: LocalPendingFile,
+    written: u64,
+    expected_bytes: u64,
+    disposition: DownloadDisposition,
+    cancellation: &TransferCancellation,
+) -> Result<PathBuf> {
+    pending.check_cancellation(written, cancellation)?;
     if disposition == DownloadDisposition::Retain {
         pending.checkpoint_at(written, true)?;
     } else if disposition == DownloadDisposition::Discard {
@@ -501,6 +508,22 @@ pub(super) enum DownloadDisposition {
 }
 
 impl LocalPendingFile {
+    fn check_cancellation(
+        &mut self,
+        written: u64,
+        cancellation: &TransferCancellation,
+    ) -> Result<()> {
+        if cancellation.is_cancelled() {
+            if cancellation.preserves_checkpoint() {
+                self.checkpoint_at(written, true)?;
+            } else {
+                self.discard_checkpoint()?;
+            }
+            return Err(cancelled_error());
+        }
+        Ok(())
+    }
+
     fn checkpoint_at(&mut self, offset: u64, force: bool) -> Result<()> {
         let Some((store, record, hasher)) = &mut self.checkpoint else {
             return Ok(());
@@ -914,8 +937,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn incomplete_or_cancelled_overwrite_keeps_original_and_removes_partial() {
+    #[tokio::test]
+    async fn incomplete_or_cancelled_overwrite_keeps_original_and_removes_partial() {
         for cancelled in [false, true] {
             let dir = TestDirectory::new();
             let path = dir.0.join("report.txt");
@@ -932,7 +955,11 @@ mod tests {
             if cancelled {
                 cancellation.cancel();
             }
-            assert!(write_local_file(pending, rx, 100, &cancellation).is_err());
+            assert!(
+                write_local_file(pending, rx, 100, &cancellation)
+                    .await
+                    .is_err()
+            );
             assert_eq!(fs::read(path).expect("kept original"), b"original");
             assert!(!part.exists());
         }
@@ -1027,8 +1054,8 @@ mod tests {
         fs::remove_dir_all(root).expect("fixture directory should be removed");
     }
 
-    #[test]
-    fn cancelled_local_writer_removes_its_partial_file() {
+    #[tokio::test]
+    async fn cancelled_local_writer_removes_its_partial_file() {
         let directory = std::env::temp_dir().join(format!("axssh-target-{}", Uuid::new_v4()));
         fs::create_dir(&directory).expect("fixture directory should be created");
         let target = LocalDownloadTarget::new(directory.clone(), vec!["report.txt".to_owned()])
@@ -1041,6 +1068,7 @@ mod tests {
         cancellation.cancel();
 
         let error = write_local_file(pending, chunk_rx, 1, &cancellation)
+            .await
             .expect_err("cancelled local write should fail");
 
         assert!(is_cancelled(&error));

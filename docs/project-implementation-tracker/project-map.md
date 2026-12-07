@@ -248,6 +248,9 @@
 
 ## 常用定位
 
+- 修改 SSH 输入回显合批：在 `src/ssh/worker/shell.rs` 检查发送输入、批次期限和有界事件队列，保持诊断时间关联与真实回显匹配的区别。
+- 修改 SFTP 文件 I/O 或应用退出：在 `src/sftp/transfer/{upload,download,local,cache,resume}.rs` 核对异步队列等待、分批本地 I/O、断点与取消。在 `src/app.rs` 和 `src/app/workspace_autosave.rs` 核对最终快照、worker 停止和并行排空。
+
 - 修改 RustSec 审计：检查 `.github/workflows/{ci,release}.yml` 的 `security-audit`。两处通过固定安装器使用 cargo-audit 0.22.2，对 Cargo.lock 执行无豁免审计。CLI 退出码决定 job 结果，Release build 依赖审计通过。
 - 终端滚轮/鼠标失效：检查 `ui/workspace-shell.slint` 主/独立窗口两条 `terminal-pointer-input` 转发链；`src/app/view/tests.rs` 用相同 Slint 滚轮事件覆盖两种布局。
 
