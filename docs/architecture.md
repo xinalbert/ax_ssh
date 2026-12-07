@@ -1879,7 +1879,9 @@ Authenticated connections follow this lifecycle:
 - an opt-in X11 terminal owns one bounded server-channel receiver and at most
   eight relay tasks; SFTP-only mode has no X11 dispatcher;
 - terminal output is capped per batch and backpressured through a bounded event
-  channel before entering the bounded terminal model;
+  channel before entering the bounded terminal model. The first output after an
+  input is delivered immediately. For 80 ms after sending input, later batches
+  use a 4 ms deadline. Idle batching uses 16 ms.
 - a terminal channel that ends without an EOF or close message is normalized as
   `Disconnected`, so its worker releases the session rather than polling a
   permanently closed stream;

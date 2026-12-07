@@ -44,7 +44,6 @@ use super::{SshConnection, SshError};
 
 const DISCONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const WORKER_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(20);
-const OUTPUT_FLUSH_INTERVAL: Duration = Duration::from_millis(16);
 const COMMAND_CAPACITY: usize = 16;
 const EVENT_CAPACITY: usize = 32;
 const SFTP_EVENT_CAPACITY: usize = 16;

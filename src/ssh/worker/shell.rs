@@ -11,6 +11,10 @@ use super::super::{SshEvent, SshShell, X11RequestStatus};
 use super::sftp::send_sftp_transfer_event;
 use super::*;
 
+const OUTPUT_FLUSH_INTERVAL: Duration = Duration::from_millis(16);
+const INTERACTIVE_FLUSH_INTERVAL: Duration = Duration::from_millis(4);
+const INTERACTIVE_OUTPUT_WINDOW: Duration = Duration::from_millis(80);
+
 pub(super) struct TerminalSessionTask {
     pub(super) connection: SshConnection,
     pub(super) session_id: Uuid,
@@ -209,6 +213,7 @@ pub(super) async fn run_terminal_session(task: TerminalSessionTask) {
     let mut output = Vec::new();
     let mut output_received_at = None;
     let mut awaiting_output_after_input = None;
+    let mut interactive_output_until = None;
     let mut x11_relays = JoinSet::new();
     let mut agent_relays = JoinSet::new();
     let mut agent_error_reported = false;
@@ -288,6 +293,12 @@ pub(super) async fn run_terminal_session(task: TerminalSessionTask) {
                             "russh terminal data call completed"
                         );
                         awaiting_output_after_input = Some((input_sequence, Instant::now()));
+                        let now = TokioInstant::now();
+                        interactive_output_until = Some(now + INTERACTIVE_OUTPUT_WINDOW);
+                        if !output.is_empty() {
+                            let deadline = output_flush.deadline().min(now + INTERACTIVE_FLUSH_INTERVAL);
+                            output_flush.as_mut().reset(deadline);
+                        }
                         continue;
                     }
                     Some(SshCommand::ClipboardImage { png, reply }) => {
@@ -442,6 +453,7 @@ pub(super) async fn run_terminal_session(task: TerminalSessionTask) {
                 match event {
                     Ok(SshEvent::Output(data)) => {
                         let received_at = Instant::now();
+                        let now = TokioInstant::now();
                         let arm_output_flush = output.is_empty();
                         output_received_at.get_or_insert(received_at);
                         let input_observation = awaiting_output_after_input.take();
@@ -462,9 +474,11 @@ pub(super) async fn run_terminal_session(task: TerminalSessionTask) {
                         if arm_output_flush && !output.is_empty() {
                             output_flush
                                 .as_mut()
-                                .reset(TokioInstant::now() + OUTPUT_FLUSH_INTERVAL);
+                                .reset(output_flush_deadline(now, interactive_output_until));
                         }
-                        if (flush_for_input || output.len() >= MAX_OUTPUT_BATCH_BYTES)
+                        if (flush_for_input
+                            || output.len() >= MAX_OUTPUT_BATCH_BYTES
+                            || output_flush.deadline() <= now)
                             && !flush_output(
                                 &event_tx,
                                 &mut output,
@@ -704,9 +718,42 @@ async fn flush_output(
     .await
 }
 
+fn output_flush_deadline(
+    now: TokioInstant,
+    interactive_until: Option<TokioInstant>,
+) -> TokioInstant {
+    if interactive_until.is_some_and(|until| now < until) {
+        now + INTERACTIVE_FLUSH_INTERVAL
+    } else {
+        now + OUTPUT_FLUSH_INTERVAL
+    }
+}
+
 fn elapsed_micros(started_at: Instant) -> u64 {
     u64::try_from(started_at.elapsed().as_micros()).unwrap_or(u64::MAX)
 }
+
+#[cfg(test)]
+mod output_tests {
+    use super::*;
+
+    #[test]
+    fn later_output_uses_interactive_deadline_until_input_window_expires() {
+        let input_at = TokioInstant::now();
+        let interactive_until = Some(input_at + INTERACTIVE_OUTPUT_WINDOW);
+        let later_chunk = input_at + Duration::from_millis(12);
+        assert_eq!(
+            output_flush_deadline(later_chunk, interactive_until),
+            later_chunk + INTERACTIVE_FLUSH_INTERVAL,
+        );
+        let idle_chunk = input_at + INTERACTIVE_OUTPUT_WINDOW;
+        assert_eq!(
+            output_flush_deadline(idle_chunk, interactive_until),
+            idle_chunk + OUTPUT_FLUSH_INTERVAL,
+        );
+    }
+}
+
 #[cfg(test)]
 mod x11_tests {
     use std::future::pending;

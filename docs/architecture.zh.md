@@ -1149,7 +1149,7 @@ cookie 只能证明持有此转发连接的授权，不能证明远端 UID/PID�
   高频 resize 更新；
 - 启用 X11 的 Terminal 拥有一个有界服务端 channel receiver 和最多 8 个 relay task；
   SFTP-only mode 不创建 X11 dispatcher；
-- 终端输出按批次限制大小，并通过有界事件 channel 反压后进入有界终端模型；
+- 终端输出按批次限制大小，并通过有界事件 channel 反压后进入有界终端模型。输入后的首块输出立即交付，发送输入后的 80 ms 内后续批次使用 4 ms 期限，空闲时使用 16 ms。
 - 没有 EOF 或 close 消息即结束的 terminal channel 会规范化为 `Disconnected`，worker 会释放会话，
   而不会轮询一个永久关闭的 stream；
 - worker 事件报告 connected、resize、output、disconnected、host-key rejection、
