@@ -1,7 +1,10 @@
 use super::*;
 use crate::app::panes::PanePlacement;
 use crate::app::window_router::WindowTerminalPane;
-use ax_ssh::terminal::TerminalModel;
+use ax_ssh::terminal::{
+    TerminalModel, TerminalMouseButton, TerminalMouseEvent, TerminalMouseEventKind,
+    TerminalMouseModifiers,
+};
 use i_slint_core::cursor::MouseCursorInner;
 use i_slint_core::input::{InternalKeyEvent, KeyEventType};
 use i_slint_core::item_tree::{ItemRc, ParentItemTraversalMode};
@@ -10,7 +13,7 @@ use i_slint_core::items::{
     StyledTextItem, TextInput, Transform,
 };
 use i_slint_core::window::WindowInner;
-use slint::platform::WindowEvent;
+use slint::platform::{Key, PointerEventButton, WindowEvent};
 use std::cell::RefCell;
 use std::ops::ControlFlow;
 use std::rc::Rc;
@@ -85,6 +88,103 @@ fn osc22_pointer_only_snapshot_updates_the_terminal_pane() {
         })
         .join()
         .expect("OSC 22 view thread");
+    }
+}
+
+#[test]
+fn local_selection_alt_override_reports_an_unmodified_mouse_gesture() {
+    for detached in [false, true] {
+        std::thread::spawn(move || {
+            let harness = LayoutTestHarness::new();
+            let ui = &harness.ui;
+            let id = Uuid::from_u128(46);
+            let color = slint::Color::from_rgb_u8(0x12, 0x78, 0x9a);
+            let mut terminal = TerminalModel::new(80, 24, 10);
+            terminal.process(b"\x1b]12;#12789a\x07\x1b[?12l\x1b[?1002h\x1b[?1006h");
+            mount(&harness, detached, id, &mut terminal);
+            let cursor = cursor_item(&harness, color);
+            let geometry = cursor.geometry();
+            let origin = cursor.map_to_window(geometry.origin);
+            let point = |column: f32| {
+                slint::LogicalPosition::new(
+                    origin.x + (column + 0.25) * geometry.size.width,
+                    origin.y + geometry.size.height / 2.0,
+                )
+            };
+            let reports = Rc::new(RefCell::new(Vec::new()));
+            let captured = reports.clone();
+            ui.on_terminal_pointer_input(move |_, event| {
+                if event.button == 0 {
+                    captured.borrow_mut().push(event);
+                }
+            });
+
+            let ordinary_drag = b"\x1b[<0;1;1M\x1b[<32;2;1M\x1b[<0;2;1m";
+            let alt_drag = b"\x1b[<8;1;1M\x1b[<40;2;1M\x1b[<8;2;1m";
+            for (local_priority, alt, expected) in [
+                (false, false, ordinary_drag.as_slice()),
+                (false, true, alt_drag.as_slice()),
+                (true, true, ordinary_drag.as_slice()),
+                (true, false, b"".as_slice()),
+            ] {
+                ui.set_terminal_mouse_local_selection_priority(local_priority);
+                apply_terminal_panes(ui, vec![window_pane(id, &mut terminal)], vec![]);
+                harness.settle();
+                let window = ui.window();
+                if alt {
+                    window.dispatch_event(WindowEvent::KeyPressed {
+                        text: Key::Alt.into(),
+                    });
+                }
+                window.dispatch_event(WindowEvent::PointerPressed {
+                    position: point(0.0),
+                    button: PointerEventButton::Left,
+                });
+                window.dispatch_event(WindowEvent::PointerMoved {
+                    position: point(1.0),
+                });
+                window.dispatch_event(WindowEvent::PointerReleased {
+                    position: point(1.0),
+                    button: PointerEventButton::Left,
+                });
+                if alt {
+                    window.dispatch_event(WindowEvent::KeyReleased {
+                        text: Key::Alt.into(),
+                    });
+                }
+                let mut bytes = Vec::new();
+                for event in reports.borrow_mut().drain(..) {
+                    let kind = match event.kind {
+                        0 => TerminalMouseEventKind::Press,
+                        1 => TerminalMouseEventKind::Release,
+                        2 => TerminalMouseEventKind::Motion,
+                        _ => panic!("unexpected mouse event kind {}", event.kind),
+                    };
+                    bytes.extend(
+                        terminal
+                            .encode_mouse_event(TerminalMouseEvent {
+                                kind,
+                                button: TerminalMouseButton::Left,
+                                row: event.row as usize,
+                                column: event.column as usize,
+                                modifiers: TerminalMouseModifiers {
+                                    shift: event.shift,
+                                    alt: event.alt,
+                                    control: event.control,
+                                },
+                            })
+                            .expect("SGR mouse report"),
+                    );
+                }
+                assert_eq!(
+                    bytes, expected,
+                    "local priority {local_priority}, Alt {alt}"
+                );
+            }
+            ui.hide().unwrap();
+        })
+        .join()
+        .expect("terminal mouse reporting test thread");
     }
 }
 

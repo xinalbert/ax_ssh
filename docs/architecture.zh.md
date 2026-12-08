@@ -181,6 +181,7 @@ Rust
 `TerminalPane` 会暂停闪烁 Timer 并把光标相位重置为可见，避免光标在选区高亮上闪动。
 在 Local selection priority 模式下，普通左键单击、双击、三击和拖选都由本地处理，只有
 Alt/Option button 手势交给启用 mouse reporting 的 TUI，释放时不再补发点击。
+AxSSH 在上报时省略作为路由键的 Alt/Option 修饰位。
 `TerminalPane` 在按下时记录 owner，后续双/三击回调沿用该归属，即使释放前修饰键或 reporting
 发生变化也不重新分配。远端 owner 的按下事件先清除本地选区，再转发，避免旧 overlay
 继续覆盖新的远端选区。
@@ -234,7 +235,8 @@ release 保留按下时的按钮、读取 release 事件发生时的修饰键，
 Settings 提供两种策略：标准 xterm 模式按 reporting
 原样转发 button 手势，`Shift` 作为本地选区绕过键，`Alt`/`Option` 只作为 xterm modifier bit；默认即为标准
 xterm 模式。选择加入的 **Local selection priority** 模式让普通左键拖动保持本地选区，按住 `Alt`/`Option`
-才开始远端 button 手势。两种模式下滚轮都继续遵循 reporting，`Shift` + 滚轮使用本地 scrollback；每个归一化
+才开始远端 button 手势。`TerminalPane` 在该手势的所有上报中省略 Alt/Option 修饰位，按同一键转发的无按键指针移动也使用该规则。
+两种模式下滚轮都继续遵循 reporting，`Shift` + 滚轮使用本地 scrollback；每个归一化
 滚轮单位都会生成一条标准 xterm wheel report，UI 到 application 的单一源事件最多有界为 256 条。`TerminalPane` 在 button down
 时确定唯一 owner；Slint pointer capture 使指针离开 grid 后的 motion/release 仍沿用该 owner，cancel 时则在
 最后一个有界 cell 使用最近一次 pointer 事件的修饰键发送匹配 release，再清理 owner。motion 每个显示帧只

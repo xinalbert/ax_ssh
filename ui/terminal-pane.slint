@@ -446,6 +446,8 @@ export component TerminalPane inherits Rectangle {
     // click callbacks, even if modifiers or reporting change in the meantime.
     private property <bool> last-pointer-forwarded: false;
     private property <int> pressed-button: -1;
+    // Keep the routing modifier local through the entire captured gesture.
+    private property <bool> consume-pressed-mouse-alt: false;
     private property <bool> last-pointer-shift: false;
     private property <bool> last-pointer-alt: false;
     private property <bool> last-pointer-control: false;
@@ -1318,8 +1320,9 @@ export component TerminalPane inherits Rectangle {
                         root.clear-selection();
                         if button <= 2 || (button >= 7 && button <= 8) {
                             root.pressed-button = button;
+                            root.consume-pressed-mouse-alt = root.mouse-local-selection-priority;
                             root.emit-terminal-pointer-input(row, column, x, y, root.pressed-button, 0, 1,
-                                shift, alt, control);
+                                shift, alt && !root.consume-pressed-mouse-alt, control);
                         }
                     }
                     if !forward-pointer-input && left && (!shift || root.view.mouse_button_reporting)
@@ -1357,7 +1360,8 @@ export component TerminalPane inherits Rectangle {
                     root.last-pointer-control = control;
                     if root.pressed-button >= 0 {
                         root.queue-mouse-motion(
-                            row, column, x, y, root.pressed-button, shift, alt, control,
+                            row, column, x, y, root.pressed-button,
+                            shift, alt && !root.consume-pressed-mouse-alt, control,
                         );
                     } else if root.selecting {
                         root.selection-focus-index = row * root.selection-column-count
@@ -1369,7 +1373,8 @@ export component TerminalPane inherits Rectangle {
                         root.clear-terminal-target-highlight();
                         // Button 9 is the bridge's explicit "no button" value.
                         // Button 5 is reserved for horizontal wheel-left input.
-                        root.queue-mouse-motion(row, column, x, y, 9, shift, alt, control);
+                        root.queue-mouse-motion(row, column, x, y, 9,
+                            shift, alt && !root.mouse-local-selection-priority, control);
                     } else {
                         root.terminal-target-highlight = root.terminal-target-at-cell(
                             row, column, control, meta,
@@ -1391,7 +1396,7 @@ export component TerminalPane inherits Rectangle {
                         root.emit-terminal-pointer-input(row, column, x, y,
                             root.pressed-button, 1,
                             1,
-                            shift, alt, control);
+                            shift, alt && !root.consume-pressed-mouse-alt, control);
                         root.pressed-button = -1;
                     }
                     if root.selecting {
@@ -1417,7 +1422,7 @@ export component TerminalPane inherits Rectangle {
                             1,
                             1,
                             root.last-pointer-shift,
-                            root.last-pointer-alt,
+                            root.last-pointer-alt && !root.consume-pressed-mouse-alt,
                             root.last-pointer-control,
                         );
                     }

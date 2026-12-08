@@ -842,7 +842,9 @@ reporting receives ordinary clicks, releases, drags, and motion; `Shift`
 bypasses reporting for local selection, and `Alt`/`Option` is only a reported
 modifier. Enable **Local selection priority** in **Settings > Terminal** when
 ordinary left clicks, double/triple clicks and drags should stay local. Hold
-`Alt` (`Option` on macOS) to send a button gesture to a reporting TUI. A local
+`Alt` (`Option` on macOS) to send a button gesture to a reporting TUI. AxSSH
+uses the key to choose the mouse route and leaves it out of the report, so the
+TUI can handle an ordinary click. A local
 click is never replayed to the remote program on release, so a double-click
 cannot create both a local selection and a remote selection from the same gesture.
 Wheel events go to the TUI while reporting is active in both modes; `Shift` +

@@ -232,6 +232,7 @@ and resets the cursor phase to visible so the cursor does not flicker through th
 selection highlight.
 In Local selection priority mode, ordinary left clicks, double/triple clicks
 and drags remain local; only Alt/Option button gestures reach a reporting TUI.
+AxSSH consumes Alt/Option when it serves as the routing key.
 There is no release-time click replay. `TerminalPane` records the owner at
 button press and reuses it in the later double/triple-click callbacks, even if
 modifiers or reporting change before release. A remote-owned press clears the
@@ -335,7 +336,9 @@ Standard xterm mode forwards reporting gestures normally and uses `Shift` as
 the local-selection bypass; `Alt`/`Option` remains only the xterm modifier bit.
 The default is standard xterm mode. The opt-in **Local selection priority** mode
 keeps direct left dragging local and requires `Alt`/`Option` to start a remote
-button gesture. Wheel events still follow active reporting in either mode, while
+button gesture. `TerminalPane` omits this routing modifier from all reports
+for that gesture and from pointer motion routed by the same key. Wheel events
+still follow active reporting in either mode, while
 `Shift` + wheel uses local scrollback. Each normalized wheel unit emits one
 standards-compatible xterm wheel report; the UI-to-application input is bounded
 to 256 reports per source event. `TerminalPane` chooses the gesture owner at button down;
