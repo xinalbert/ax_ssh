@@ -230,9 +230,11 @@ connection state.
 While a local selection or drag is active, `TerminalPane` pauses its blink timer
 and resets the cursor phase to visible so the cursor does not flicker through the
 selection highlight.
-In Local selection priority mode, ordinary left clicks, double/triple clicks
-and drags remain local; only Alt/Option button gestures reach a reporting TUI.
-AxSSH consumes Alt/Option when it serves as the routing key.
+In either mouse-routing mode, a left click on a recognized target opens it
+through AxSSH before mouse routing, unless `Shift` requests local selection.
+For other clicks, Local selection priority keeps ordinary left clicks,
+double/triple clicks and drags local; only Alt/Option button gestures reach a
+reporting TUI. AxSSH consumes Alt/Option when it serves as the routing key.
 There is no release-time click replay. `TerminalPane` records the owner at
 button press and reuses it in the later double/triple-click callbacks, even if
 modifiers or reporting change before release. A remote-owned press clears the
@@ -332,8 +334,10 @@ lowercase `m`, while legacy X10 release uses button code 3. Vertical wheel maps 
 unclassified platform buttons have no portable identity and are never guessed.
 The protocol encoder is independent from the UI interaction policy. Settings
 expose two policies.
-Standard xterm mode forwards reporting gestures normally and uses `Shift` as
-the local-selection bypass; `Alt`/`Option` remains only the xterm modifier bit.
+Standard xterm mode forwards unmatched reporting gestures normally and uses
+`Shift` as the local-selection bypass; `Alt`/`Option` remains only the xterm
+modifier bit. Recognized target clicks are handled first, except when `Shift`
+is held.
 The default is standard xterm mode. The opt-in **Local selection priority** mode
 keeps direct left dragging local and requires `Alt`/`Option` to start a remote
 button gesture. `TerminalPane` omits this routing modifier from all reports
@@ -573,13 +577,17 @@ and are converted explicitly into the same local half-open representation.
 Terminal target activation follows the same boundary. While the platform primary
 modifier is held (`Cmd` on macOS and `Ctrl` elsewhere), a pointer move or primary
 modifier press asks the application bridge about the current visible row and
-cell. The private parser returns the complete bounded target character range,
+cell to show a complete-target underline. A left click also asks the bridge to
+resolve the target regardless of modifier or mouse-reporting mode. A recognized
+target opens through the local URL/file handler or the SSH SFTP companion, and
+the click is not sent to the remote TUI. The private parser returns the complete
+bounded target character range,
 which `TerminalModel` maps back to a half-open cell range; `TerminalPane` holds
 only that short-lived `TerminalTargetHighlight`, and `TerminalGrid` draws its
 accent underline and pointer cursor across the complete target. The highlight is
-cleared on modifier release, pointer exit, text selection, or scrolling. A
-primary-modifier click revalidates the pane UUID and reads that single row from
-the terminal model before parsing it. The private parser accepts only
+cleared on modifier release, pointer exit, text selection, or scrolling. A target
+click revalidates the pane UUID and reads that single row from the
+terminal model before parsing it. The private parser accepts only
 `http://`/`https://` URLs and Unix-style remote paths beginning with `/`, `./`,
 or `../`, removes terminal punctuation and `:line[:column]` diagnostics, and
 rejects controls and overlong text. Textual URL extraction uses a startup-compiled
@@ -590,10 +598,12 @@ Chinese prose punctuation and quotation marks even without whitespace, so
 policy, separate from URL validity; percent-encoded punctuation remains valid.
 Unicode paths/hosts, IPv6, query strings and fragments are supported, and the
 original spelling is retained instead of replacing it with a normalized URL.
-The same character span drives double-click selection and Cmd/Ctrl target
-interaction, mapped through the terminal's existing wide-cell/soft-wrap logic.
+Target opening and underline spans use the same character range, mapped through
+the terminal's existing wide-cell/soft-wrap logic.
 Explicit OSC 8 metadata takes precedence over interpreting the visible label.
 HTTP(S) and local PTY file links use the default opener on a blocking worker.
+Printed local paths use the same opener, resolving relative paths against a
+validated local shell working-directory report.
 The local file route validates the authority and canonical path, checks for a
 regular file or directory, and rejects executable files and launcher types.
 The SSH file route requires the active connection to match its saved endpoint
@@ -630,10 +640,11 @@ and the previous ordinary-word/phrase vocabulary have no fallback matcher.
 Eligibility remains an ASCII run of at most 512 bytes with one byte per cell,
 default foreground/background, and no inverse/dim/hidden style. Runs and wrapped
 rows are not joined. Compilation failure is reported once and disables the
-optional overlay; no terminal contents are logged. URLs and actionable Unix paths are intentionally excluded from
-this persistent overlay; the separate Cmd/Ctrl target interaction owns their
-temporary accent underline. Each status category uses the selected terminal
-palette by default; an optional normalized `#RRGGBB` Settings override can
+optional overlay; no terminal contents are logged. URLs and actionable Unix
+paths are intentionally excluded from this persistent overlay; target clicks
+open through AxSSH, and the platform primary modifier controls their temporary
+accent underline. Each status category uses the selected terminal palette by
+default; an optional normalized `#RRGGBB` Settings override can
 replace it. Explicit ANSI 16/256/true-color foregrounds are not replaced by
 semantic highlighting. The renderer resolves program colors and inverse first,
 selects an optional semantic foreground, and then applies one HSL-lightness

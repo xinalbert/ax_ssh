@@ -474,11 +474,12 @@ OSC 设置/查询调色板保持不变。`CSI ! p` 软重置已支持的输入/�
 `CSI Ps b` 会重复前一个可打印 Unicode 码点，零宽附标不会替换重复目标。控制/转义序列和 REP 本身会结束重复链。
 多码点 emoji 只重复其中最后一个可打印码点，不会重放整个字素。
 全屏程序的 application-cursor 模式会正确影响 Home 与 End。普通
-启用 xterm mouse reporting 的全屏程序可以收到按下、释放、滚轮、拖动和 cell motion，编码按程序选择的
-SGR、UTF-8 或传统格式发送。默认使用 **标准 xterm 鼠标路由**：普通点击、释放、拖动和 motion 按 reporting
-转发，`Shift` 绕过 reporting 进入本地选区，`Alt`/`Option` 只作为上报的 modifier bit。在
-**Settings > Terminal** 开启 **Local selection priority** 后，普通左键单击、双击、三击和拖选都留在本地；
-按住 `Alt`（macOS 为 `Option`）才把鼠标按键手势交给已启用鼠标上报的 TUI。AxSSH 用这个键切换鼠标路由，
+启用 xterm mouse reporting 的全屏程序可以收到未命中可识别目标的按下、释放、滚轮、拖动和 cell motion，编码按程序选择的
+SGR、UTF-8 或传统格式发送。左键点击可识别的 URL、Unix 路径或有效 OSC 8 链接时，AxSSH 会先处理目标，再执行鼠标路由策略；
+是否按住 `Alt`/`Option` 不影响目标打开。`Shift` 跳过目标打开并绕过 reporting 进入本地选区。默认使用 **标准 xterm 鼠标路由**：
+其它普通点击、释放、拖动和 motion 按 reporting 转发，`Alt`/`Option` 只作为上报的 modifier bit。在
+**Settings > Terminal** 开启 **Local selection priority** 后，其它普通左键单击、双击、三击和拖选都留在本地；
+按住 `Alt`（macOS 为 `Option`）才把非目标鼠标按键手势交给已启用鼠标上报的 TUI。AxSSH 用这个键切换鼠标路由，
 上报时省略它的修饰位，让 TUI 能按普通点击处理。
 本地点击不会在释放时补发给远端，因此同一次双击不会同时创建本地和远端选区。
 两种模式下滚轮在 reporting 开启时都交给 TUI，`Shift` + 滚轮
@@ -489,9 +490,9 @@ SGR、UTF-8 或传统格式发送。默认使用 **标准 xterm 鼠标路由**�
 最终光标位置由程序的按键绑定决定；此设置不改变键盘输入，也不在本地修改绘制光标的位置。启用鼠标上报的程序仍接收原鼠标事件，不追加 Home。
 设置立即生效，并在关闭设置页时保存。
 这些鼠标和滚轮规则在主窗口、独立 Terminal 窗口及其分屏中一致生效。
-在普通屏幕且没有 reporting 时，直接左键拖选和滚轮由本地处理。手势没有交给 reporting 时，左键双击会优先选中完整、有效的 HTTP(S) URL，
-连续软换行会合并，末尾终端标点不会纳入选区。其它位置则按终端核心的标点、空白、宽字符和匹配括号边界选中一个语义词；范围只留在 pane，不会发送给远端程序。Shift 绕过该行为，Cmd/Ctrl 目标激活
-和远端 mouse reporting 保持优先；既有 copy-on-select 偏好也会对 URL 或语义选区生效。同一短点击序列内第三次左键点击会选中完整的逻辑终端行，
+在普通屏幕且没有 reporting 时，直接左键拖选和滚轮由本地处理。点击可识别的 URL、Unix 路径或可用 OSC 8 文件链接时，AxSSH 本地打开目标并优先于远端鼠标上报。
+点击未打开可识别目标时，左键双击会按终端核心的标点、空白、宽字符和匹配括号边界选中一个语义词；
+范围只留在 pane，不会发送给远端程序。Shift 绕过目标打开并继续用于本地选择；既有 copy-on-select 偏好会对语义选区生效。同一短点击序列内第三次左键点击会选中完整的逻辑终端行，
 包括软换行 cell；行边界仍由终端核心计算。行选区留在本地，并沿用语义选区相同的 reporting、修饰键、焦点、刷新和复制规则。
 终端会有意保持未实现上报无响应：DA3/tertiary device attributes、除状态和光标位置外的 DSR 查询，以及没有对应设备或几何数据时的窗口位置/完整屏幕查询。Sixel、Kitty graphics 和 iTerm2 inline images 保持关闭。Telnet 通过 TTYPE 回报 `xterm-256color`，只在协商后发送 NAWS；Serial 是原始字节流，没有 TERM/PTY/NAWS 契约。前台程序通过本地或远端 PTY 控制 Raw Mode，AxSSH 通过对应传输转发终端输入字节。
 一次指针手势从按下到释放或 cancel 始终沿用按下时确定的 owner，指针移出 grid 后也不会切换链路。release
@@ -511,14 +512,17 @@ Windows/Linux 中普通 `Ctrl+A`、`Ctrl+C`、`Ctrl+V` 继续作为终端输入�
 仅适用于主页面的管理动作在独立窗口中禁用，macOS 应用菜单的 Settings/About 由主窗口承接。
 阻塞弹窗期间终端菜单动作禁用。普通非秘密文本字段继续使用原生编辑快捷键和右键菜单；
 秘密字段可粘贴但仍不可复制。
-在 macOS 按住 `Cmd`，或在 Windows/Linux 按住 `Ctrl`，再点击可见终端目标即可打开。
-按住时，完整识别出的 URL 或路径会显示下划线；松开修饰键或开始文本选择时提示消失。AxSSH 识别
-`http://` 和 `https://` URL，并交给本机默认程序；不会自行请求这些 URL。
+点击可见终端中的 URL 或路径即可由 AxSSH 打开，即使远端 TUI 已启用鼠标上报也一样。
+这次本地目标操作会优先于发给远端程序的鼠标点击，直接显示或经 tmux 显示都适用。
+Shift+点击跳过目标打开并按原有 Shift 本地选区规则处理。
+在 macOS 按住 `Cmd`，或在 Windows/Linux 按住 `Ctrl`，可在点击前给完整识别目标显示下划线；
+松开修饰键或开始文本选择时提示消失。AxSSH 识别 `http://` 和 `https://` URL，并交给本机默认程序；不会自行请求这些 URL。
 它也识别以 `/`、`./` 或 `../` 开头的 Unix 远端路径，包括
 `/srv/app/main.rs:42:7` 这类诊断位置。路径会激活对应 SSH Tab 的 SFTP companion 并导航到该位置。
 没有 companion 时，AxSSH 会以该位置作为初始目录新建独立 SFTP Tab，仍执行常规 SSH host-key 与
 认证流程。已有 companion 且 shell 尚未上报目录时，相对路径按当前 SFTP 目录解释；如果 companion 仍在主机密钥确认、
 认证或 browser 启动阶段，路径只保留在该运行时 Tab，正常流程就绪后再处理。
+本地 shell 的绝对路径交给本机默认文件应用打开；相对路径依据 shell 上报的本地工作目录解析。
 
 Shell 可以通过 OSC 7（`file://host/path`）上报工作目录。AxSSH 按输出产生时的目录解释路径，滚屏和调整终端宽度后仍能定位。例如在 `/srv/a` 输出 `./error.log`，再切到 `/srv/b`，点击旧路径会在 SFTP 的 `/srv/a` 列表中选中 `error.log`；点击目录会进入该目录。上报主机需与当前 SSH 连接使用的配置主机匹配。嵌套 SSH 上报的其他主机目录和缺少主机的目录（包括 VS Code 的 `OSC 633;P;Cwd=`）可在右键菜单查看。选择**在 SFTP 中打开目录**可进入当前上报的匹配目录。右键已用于粘贴或由远程应用接管时，请用 **Shift+右键**。
 
@@ -526,8 +530,8 @@ Shell 发送 OSC 133 或 633 的 `A/B/C/D` 标记后，右键点击命令或它�
 
 程序可通过 OSC 9;4 上报标签页进度。例如运行 `printf '\033]9;4;1;47\007'` 显示 47%，运行 `printf '\033]9;4;0\007'` 清除进度。这些功能由 shell 或程序主动发送的序列驱动。
 
-文字 URL 的双击选区和修饰键激活共用同一范围，中文句号、逗号和引号等行文标点会结束该范围：
-`https://www.rfc-editor.org/rfc/rfc9110.html#section-15)。HTTP` 只选中截至 `#section-15` 的 URL。
+文字 URL 的识别与打开共用同一范围，中文句号、逗号和引号等行文标点会结束该范围：
+`https://www.rfc-editor.org/rfc/rfc9110.html#section-15)。HTTP` 识别出的 URL 截止于 `#section-15`。
 支持平衡的 ASCII 括号、IPv6 方括号、Unicode 主机/路径、查询参数及片段；需要在 URL 中使用中文行文
 标点时可采用 percent encoding。显式 OSC 8 链接继续使用程序提供的 URI。
 
@@ -537,7 +541,7 @@ OSC 8 可以把文件或目录绑定到任意文字，包括一个符号。下�
 printf '\033]8;id=report;file:///srv/project/my%%20report.md\033\\↗\033]8;;\033\\\n'
 ```
 
-按住 **Cmd**（macOS）或 **Ctrl**（Windows/Linux）点击符号。终端程序接管鼠标时，同时按住 **Shift**。
+点击符号即可由 AxSSH 打开。Shift+点击跳过目标打开并按原有 Shift 本地选区规则处理。
 本地终端用系统默认程序打开文档或目录。Windows 本地路径采用 `file:///C:/project/report.md`。
 SSH 终端会在当前连接的 SFTP 中选中文件，或直接进入目标目录。URI 省略主机名时沿用输出所在会话。
 如果写了主机名，本地终端要求匹配本机名或 `localhost`，SSH 则要求匹配连接主机。
@@ -590,8 +594,8 @@ HTTP 状态码可出现在 `HTTP/1.1 200 OK`、`HTTP/2 200` 等响应摘要、Co
 [HTTP 语义](https://www.rfc-editor.org/rfc/rfc9110.html#section-15)，颜色映射由 AxSSH 定义。
 裸数字、IP 分段及 `OK`、`connected`、`pending`、`timed out` 等普通状态词不再着色。
 识别仅限不超过 512 字节的默认样式 ASCII 文本段，不跨不同样式段或软换行屏幕行拼接。
-URL 和路径仍由上面的 Cmd/Ctrl 目标交互处理：它们保持原有前景色，仅在按住平台主修饰键时
-短暂显示下划线。开启语义高亮后，状态颜色默认跟随所选 Terminal 色表，Settings 可分别覆盖各类颜色；
+URL 和路径点击时由 AxSSH 打开，并保持原有前景色；按住平台主修饰键时会短暂显示下划线。
+开启语义高亮后，状态颜色默认跟随所选 Terminal 色表，Settings 可分别覆盖各类颜色；
 已经指定 ANSI 或真彩色前景的输出不会被语义高亮替换；非默认背景、反色、dim 和 hidden 样式也保留程序样式。
 **Settings > Terminal** 的 **Local selection priority** 是可选的本地选区优先交互；标准 xterm
 鼠标路由保持默认。**Copy selection on select** 默认关闭。开启后，完成鼠标选区和

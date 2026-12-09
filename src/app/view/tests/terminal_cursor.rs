@@ -14,7 +14,7 @@ use i_slint_core::items::{
 };
 use i_slint_core::window::WindowInner;
 use slint::platform::{Key, PointerEventButton, WindowEvent};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ops::ControlFlow;
 use std::rc::Rc;
 use std::time::Duration;
@@ -185,6 +185,53 @@ fn local_selection_alt_override_reports_an_unmodified_mouse_gesture() {
         })
         .join()
         .expect("terminal mouse reporting test thread");
+    }
+}
+
+#[test]
+fn recognized_terminal_targets_preempt_remote_mouse_reporting() {
+    for detached in [false, true] {
+        std::thread::spawn(move || {
+            let harness = LayoutTestHarness::new();
+            let ui = &harness.ui;
+            let id = Uuid::from_u128(47);
+            let color = slint::Color::from_rgb_u8(0x12, 0x78, 0x9a);
+            let mut terminal = TerminalModel::new(80, 24, 10);
+            terminal.process(b"\x1b]12;#12789a\x07\x1b[?12l\x1b[?1000h\x1b[?1006h");
+            mount(&harness, detached, id, &mut terminal);
+            let cursor = cursor_item(&harness, color);
+            let geometry = cursor.geometry();
+            let origin = cursor.map_to_window(geometry.origin);
+            let point = slint::LogicalPosition::new(
+                origin.x + geometry.size.width / 4.0,
+                origin.y + geometry.size.height / 2.0,
+            );
+            let target_clicks = Rc::new(Cell::new(0));
+            let clicked = target_clicks.clone();
+            ui.on_activate_terminal_target(move |_, _, _, control, meta| {
+                assert!(!control && !meta);
+                clicked.set(clicked.get() + 1);
+                true
+            });
+            let pointer_inputs = Rc::new(RefCell::new(Vec::new()));
+            let inputs = pointer_inputs.clone();
+            ui.on_terminal_pointer_input(move |_, event| inputs.borrow_mut().push(event));
+
+            ui.window().dispatch_event(WindowEvent::PointerPressed {
+                position: point,
+                button: PointerEventButton::Left,
+            });
+            ui.window().dispatch_event(WindowEvent::PointerReleased {
+                position: point,
+                button: PointerEventButton::Left,
+            });
+
+            assert_eq!(target_clicks.get(), 1);
+            assert!(pointer_inputs.borrow().is_empty());
+            ui.hide().unwrap();
+        })
+        .join()
+        .expect("terminal target routing test thread");
     }
 }
 

@@ -451,7 +451,7 @@ export component TerminalPane inherits Rectangle {
     private property <bool> last-pointer-shift: false;
     private property <bool> last-pointer-alt: false;
     private property <bool> last-pointer-control: false;
-    private property <bool> last-primary-target-activated: false;
+    private property <bool> last-terminal-target-activated: false;
     private property <bool> mouse-motion-pending: false;
     private property <int> mouse-motion-row: 0;
     private property <int> mouse-motion-column: 0;
@@ -719,7 +719,7 @@ export component TerminalPane inherits Rectangle {
 
     function apply-semantic-selection(row: int, column: int) {
         if root.last-pointer-shift
-            || root.last-primary-target-activated
+            || root.last-terminal-target-activated
             || root.last-pointer-forwarded {
             return;
         }
@@ -728,7 +728,7 @@ export component TerminalPane inherits Rectangle {
 
     function apply-line-selection(row: int, column: int) {
         if root.last-pointer-shift
-            || root.last-primary-target-activated
+            || root.last-terminal-target-activated
             || root.last-pointer-forwarded {
             return;
         }
@@ -1302,7 +1302,10 @@ export component TerminalPane inherits Rectangle {
                 pointer-down(row, column, boundary-column, x, y, button, shift, alt, control, meta) => {
                     let left = button == 0;
                     let right = button == 2;
-                    let forward-pointer-input = root.forward-mouse-to-terminal(shift, alt);
+                    let target-activated = left && !shift
+                        && root.activate-terminal-target(row, column, control, meta);
+                    let forward-pointer-input = !target-activated
+                        && root.forward-mouse-to-terminal(shift, alt);
                     root.flush-mouse-motion();
                     root.last-pointer-forwarded = forward-pointer-input;
                     root.target-pointer-row = row;
@@ -1313,7 +1316,7 @@ export component TerminalPane inherits Rectangle {
                     root.last-pointer-shift = shift;
                     root.last-pointer-alt = alt;
                     root.last-pointer-control = control;
-                    root.last-primary-target-activated = false;
+                    root.last-terminal-target-activated = target-activated;
                     root.focus-terminal();
                     root.pressed-button = -1;
                     if forward-pointer-input {
@@ -1325,9 +1328,7 @@ export component TerminalPane inherits Rectangle {
                                 shift, alt && !root.consume-pressed-mouse-alt, control);
                         }
                     }
-                    if !forward-pointer-input && left && (!shift || root.view.mouse_button_reporting)
-                        && root.activate-terminal-target(row, column, control, meta) {
-                        root.last-primary-target-activated = true;
+                    if target-activated {
                         root.clear-selection();
                     } else if !forward-pointer-input && left {
                         root.selected-output = "";

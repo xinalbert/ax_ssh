@@ -835,16 +835,19 @@ the current viewport. If no history is available, existing output stays at the
 top and the added blank rows remain below it.
 When a resize wraps a wide character onto the next row, the cursor keeps its
 position in the text and subsequent output continues from that position.
-Full-screen programs that enable xterm mouse reporting receive clicks,
-releases, wheel events, drag motion, and cell motion using their selected SGR,
-UTF-8, or legacy encoding. **Standard xterm mouse routing** is the default:
-reporting receives ordinary clicks, releases, drags, and motion; `Shift`
-bypasses reporting for local selection, and `Alt`/`Option` is only a reported
-modifier. Enable **Local selection priority** in **Settings > Terminal** when
-ordinary left clicks, double/triple clicks and drags should stay local. Hold
-`Alt` (`Option` on macOS) to send a button gesture to a reporting TUI. AxSSH
-uses the key to choose the mouse route and leaves it out of the report, so the
-TUI can handle an ordinary click. A local
+Full-screen programs that enable xterm mouse reporting receive unmatched
+clicks, releases, wheel events, drag motion, and cell motion using their
+selected SGR, UTF-8, or legacy encoding. A left click on a recognized URL,
+Unix path, or active OSC 8 link opens the target through AxSSH before either
+mouse-routing policy, regardless of `Alt`/`Option`. `Shift` skips target opening
+and bypasses reporting for local selection. **Standard xterm mouse routing**
+is the default: reporting receives other clicks, releases, drags, and motion,
+and `Alt`/`Option` is only a reported modifier. Enable **Local selection
+priority** in **Settings > Terminal** when ordinary left clicks, double/triple
+clicks and drags should stay local. Hold `Alt` (`Option` on macOS) to send a
+non-target button gesture to a reporting TUI. AxSSH uses the key to choose the
+mouse route and leaves it out of the report, so the TUI can handle an ordinary
+click. A local
 click is never replayed to the remote program on release, so a double-click
 cannot create both a local selection and a remote selection from the same gesture.
 Wheel events go to the TUI while reporting is active in both modes; `Shift` +
@@ -871,15 +874,13 @@ motion outside the grid, so one drag is never handled by both AxSSH and the
 remote program. Release reports the current modifier state; cancellation uses
 the last observed pointer state. High-frequency motion keeps only the newest
 cell per display frame, while the final motion is flushed before release.
-When reporting does not own the gesture, left-button double-click selects a
-complete valid HTTP(S) URL first, including across soft-wrapped cells while
-omitting trailing terminal punctuation. Otherwise it selects one semantic
-terminal word using the terminal core's punctuation, whitespace, wide-character,
-and matching-bracket boundaries. The range stays local to the pane and is not
-sent to the remote program. Shift bypasses this behavior, and Cmd/Ctrl target
-activation and remote mouse reporting retain priority. The existing
-copy-on-select preference also applies to the resulting URL or semantic
-selection. A third left click in the same short click sequence selects the
+When a click does not open a recognized target, left-button double-click selects
+one semantic terminal word using the terminal core's punctuation, whitespace,
+wide-character, and matching-bracket boundaries. The range stays local to the
+pane and is not sent to the remote program. Shift bypasses target opening and
+continues to bypass remote mouse reporting for local selection.
+The existing copy-on-select preference applies to semantic selection. A third
+left click in the same short click sequence selects the
 complete logical terminal line, including soft-wrapped cells; the terminal core
 provides the line boundaries. The line selection remains local and uses the same
 reporting, modifier, focus, refresh, and copy rules as the semantic selection.
@@ -909,11 +910,14 @@ application menu's Settings/About commands open their pages in the main window.
 Blocking dialogs disable terminal menu actions. Non-secret text fields retain
 their native editing shortcuts and themed context menus; secret fields allow
 paste but remain non-copyable.
-Hold `Cmd` on macOS, or `Ctrl` on Windows/Linux, and click a visible terminal
-target to open it. While that modifier is held, the complete recognized URL or
-path is underlined; the indicator clears when the modifier is released or text
-selection begins. AxSSH recognizes `http://` and `https://` URLs and opens them
-with the local default application; it does not fetch them itself. It also
+Click a visible terminal URL or path to open it through AxSSH, including while
+a TUI has mouse reporting enabled. This local target action takes priority over
+remote mouse routing, whether the output is shown directly or through tmux.
+Hold `Cmd` on macOS, or `Ctrl` on Windows/Linux, to underline the complete
+recognized URL or path before clicking; the indicator clears when that modifier
+is released or text selection begins. AxSSH recognizes `http://` and `https://`
+URLs and opens them with the local default application; it does not fetch them
+itself. It also
 recognizes remote Unix paths beginning with `/`, `./`, or `../`, including
 diagnostic locations such as `/srv/app/main.rs:42:7`. A path activates its SSH
 Tab's SFTP companion and navigates to that location. If no companion exists,
@@ -923,6 +927,8 @@ relative paths use the current SFTP directory of an already-open companion. If t
 still completing host-key confirmation, authentication, or browser startup,
 the path is held only on that runtime Tab and applied when the normal flow is
 ready.
+In a local shell, absolute paths open with the system file handler. Relative
+paths use the shell's reported local working directory.
 
 A shell can report its working directory using OSC 7 (`file://host/path`).
 AxSSH remembers the directory of the original output as the text scrolls or
@@ -946,10 +952,10 @@ Applications can also report tab progress with OSC 9;4. For example,
 `printf '\033]9;4;1;47\007'` displays 47%, and `printf '\033]9;4;0\007'`
 clears it. These features consume sequences emitted by the running shell or program.
 
-Textual URLs use the same range for double-click selection and modifier-key
-activation. Chinese sentence punctuation and quotation marks end that range:
-`https://www.rfc-editor.org/rfc/rfc9110.html#section-15)。HTTP` selects only the
-URL through `#section-15`. Balanced ASCII parentheses, IPv6 brackets, Unicode
+Textual URLs use the same range for opening and the underline preview. Chinese
+sentence punctuation and quotation marks end that range:
+`https://www.rfc-editor.org/rfc/rfc9110.html#section-15)。HTTP` resolves to the
+URL ending at `#section-15`. Balanced ASCII parentheses, IPv6 brackets, Unicode
 hosts/paths, query parameters, and fragments remain supported. If a URL needs
 literal Chinese prose punctuation, percent-encode it. Explicit OSC 8 links keep
 the URI supplied by the program.
@@ -961,9 +967,9 @@ For example, this prints a link to an absolute path with a space in its name.
 printf '\033]8;id=report;file:///srv/project/my%%20report.md\033\\↗\033]8;;\033\\\n'
 ```
 
-Hold **Cmd** on macOS or **Ctrl** on Windows/Linux and click the label. Add
-**Shift** if the terminal program has captured the mouse. In a local shell,
-AxSSH opens a local document or directory with the system default handler.
+Click the label to open it through AxSSH. In a local shell, AxSSH opens a local
+document or directory with the system default handler. A Shift-click skips
+target opening and follows the usual local-selection bypass.
 On Windows, use a drive URI such as `file:///C:/project/report.md`. In an SSH
 terminal, the same click selects the file in its parent SFTP listing or enters
 the directory. A hostless URI uses the emitting session. An explicit host
@@ -1030,9 +1036,8 @@ the color mapping is an AxSSH preference. Bare numbers, IP octets, and ordinary
 state words such as `OK`, `connected`, `pending`, and `timed out` are not colored.
 Recognition is bounded to plain ASCII text runs of at most 512 bytes, without
 joining different style runs or wrapped screen rows.
-URLs and paths use the separate Cmd/Ctrl target interaction above: they stay at
-their normal foreground and receive only a temporary underline while the
-platform primary modifier is held. When semantic highlighting is enabled, its
+URLs and paths open through AxSSH when clicked, while keeping their normal
+foreground. The platform primary modifier displays a temporary underline. When semantic highlighting is enabled, its
 status colors follow the selected terminal palette unless Settings overrides a
 category; explicit ANSI or true-color foregrounds are never replaced. Non-default
 backgrounds, inverse, dim, and hidden styles also keep the program's styling.

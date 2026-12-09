@@ -118,6 +118,14 @@ fn terminal_target_for_pane(
     let context = terminal_model.visible_logical_line_target_context_at_cell(row, column)?;
     Some(match terminal_target_match_at_context(&context)?.target {
         TerminalTarget::Url(url) => PaneTarget::Local(LocalTarget::Web(url)),
+        TerminalTarget::RemotePath(path)
+            if matches!(terminal.backend, state::TerminalBackend::Local) =>
+        {
+            let directory = terminal_model.directory_at_cell(row, column);
+            PaneTarget::Local(LocalTarget::File(local_files::terminal_printed_path(
+                &path, directory,
+            )?))
+        }
         TerminalTarget::RemotePath(path) => PaneTarget::Remote(RemoteLocation::Printed {
             connection: terminal.connection_id(),
             path,
@@ -717,10 +725,7 @@ pub(super) fn wire_targets(
     let font_registry_for_target_open = font_registry.clone();
     let terminal_font_started_for_target_open = terminal_font_started.clone();
     let router_for_target_open = window_router.clone();
-    ui.on_activate_terminal_target(move |tab_id, row, column, control, meta| {
-        if !terminal_target_modifier_held(control, meta) {
-            return false;
-        }
+    ui.on_activate_terminal_target(move |tab_id, row, column, _control, _meta| {
         let Some(tab_id) = parse_uuid(tab_id.as_str(), "terminal", &ui_for_target_open) else {
             return false;
         };

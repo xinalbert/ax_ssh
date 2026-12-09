@@ -179,7 +179,8 @@ Rust
 选区坐标读取最新 cell。重复的同尺寸 resize、零增量/已夹位滚动和空输出不会推进 revision。该 revision
 不携带选区坐标或文字，pane 也不拥有 worker、终端缓冲区或连接状态。进行本地选区或拖选时，
 `TerminalPane` 会暂停闪烁 Timer 并把光标相位重置为可见，避免光标在选区高亮上闪动。
-在 Local selection priority 模式下，普通左键单击、双击、三击和拖选都由本地处理，只有
+两种鼠标路由模式下，点击可识别目标时都会先由 AxSSH 打开，再决定鼠标路由；按住 `Shift` 时跳过打开并进入本地选区。
+未命中目标的点击在 Local selection priority 模式下由本地处理普通左键单击、双击、三击和拖选，只有
 Alt/Option button 手势交给启用 mouse reporting 的 TUI，释放时不再补发点击。
 AxSSH 在上报时省略作为路由键的 Alt/Option 修饰位。
 `TerminalPane` 在按下时记录 owner，后续双/三击回调沿用该归属，即使释放前修饰键或 reporting
@@ -233,7 +234,8 @@ release 保留按下时的按钮、读取 release 事件发生时的修饰键，
 纵向滚轮映射 xterm 按钮 4/5，横向滚轮映射 6/7，Winit 可跨平台识别的 Back/Forward 侧键映射 8/9。领域编码器
 也有界支持标准辅助按键 10/11，但没有可移植身份的平台 `Other` 按键绝不猜测映射。协议编码与 UI 交互策略分离。
 Settings 提供两种策略：标准 xterm 模式按 reporting
-原样转发 button 手势，`Shift` 作为本地选区绕过键，`Alt`/`Option` 只作为 xterm modifier bit；默认即为标准
+原样转发未命中目标的 button 手势，`Shift` 作为本地选区绕过键，`Alt`/`Option` 只作为 xterm modifier bit；识别到目标时先处理目标，按住
+`Shift` 则跳过目标打开。默认即为标准
 xterm 模式。选择加入的 **Local selection priority** 模式让普通左键拖动保持本地选区，按住 `Alt`/`Option`
 才开始远端 button 手势。`TerminalPane` 在该手势的所有上报中省略 Alt/Option 修饰位，按同一键转发的无按键指针移动也使用该规则。
 两种模式下滚轮都继续遵循 reporting，`Shift` + 滚轮使用本地 scrollback；每个归一化
@@ -368,19 +370,22 @@ resize 生命周期仍由 `TerminalPane` 保留。指针 callback 同时携带�
 再统一将该草稿规范化成绘制和剪贴板读取共用的包含式首末格。Rust 边界返回的语义单词和逻辑行范围仍为
 包含式，并显式转换到同一本地半开表示。
 终端目标激活遵循相同边界。按住平台主修饰键时（macOS 为 `Cmd`，其它平台为 `Ctrl`），指针移动或
-按下主修饰键都会让 application bridge 检查当前可见行和单元格。私有 parser 返回完整、有界目标的
+按下主修饰键会让 application bridge 检查当前可见行和单元格并显示完整目标的下划线。左键点击也会在
+任何修饰键或鼠标上报模式下请求 application bridge 解析目标。识别出的目标交给本地 URL/文件处理器或 SSH SFTP companion，
+该点击不会再转发给远端 TUI。私有 parser 返回完整、有界目标的
 字符区间，`TerminalModel` 再将其映射回半开 cell 区间；`TerminalPane` 只短暂保存
 `TerminalTargetHighlight`，`TerminalGrid` 在完整目标下绘制 accent 下划线并切换鼠标指针。松开
-修饰键、指针离开、开始文本选择或滚动时会清除提示。主修饰键点击仍会再次校验 pane UUID，并从
+修饰键、指针离开、开始文本选择或滚动时会清除提示。目标点击仍会再次校验 pane UUID，并从
 终端模型读取这一行后解析。私有 parser 只接受 `http://`/`https://` URL，以及以 `/`、`./` 或
 `../` 开头的 Unix 风格远端路径；会移除终端常见尾随标点和 `:line[:column]` 诊断后缀，并拒绝
 控制字符和过长文本。文字 URL 使用启动预编译的 `regex` 提取候选，经平衡 ASCII 括号/尾随标点处理后，
 交给 [rust-url 的 WHATWG parser](https://docs.rs/url/2.5.8/url/) 校验。中文行文标点和引号即使没有空格
 也会结束候选，因此 `#section-15)。HTTP` 截止于 `#section-15`；这是 AxSSH 文字提取策略，独立于 URL
 语法有效性，percent-encoded 标点仍可保留。支持 Unicode 路径/主机、IPv6、查询及片段，返回原文而非
-规范化 URL。同一字符范围供双击选区和 Cmd/Ctrl 目标交互使用，继续由终端已有的宽字符/软换行逻辑映射
+规范化 URL。同一字符范围用于目标打开和下划线提示，继续由终端已有的宽字符/软换行逻辑映射
 到 cell。显式 OSC 8 链接优先于从可见文字推断目标。HTTP(S) 和本地 PTY 的文件链接在 blocking worker 中交给系统默认程序。
 本地文件链接先核对主机名和规范化路径，并检查目标是否为可打开的普通文件或目录。
+本地 PTY 输出的文字路径也交给系统默认程序；相对路径只依据经过主机匹配校验的本地 shell 工作目录解析。
 SSH 文件链接要求当前连接与已保存端点匹配，并核对 URI 主机名。无主机名的文件 URI 使用当前 SSH 连接，
 但单元格的 OSC 7 目录指向其他主机时拒绝定位。
 远端路径始终复用现有 SSH/SFTP companion 路由：可用 companion 会被激活并导航；仍在主机信任、认证或
@@ -404,7 +409,7 @@ HTTP/2、HTTP/3 前缀仅作为诊断文字摘要识别，不视为线上状态�
 上下文保留原色；裸数字和旧普通状态词/短语没有回退识别器。
 识别条件仍是不超过 512 字节、每字节对应一格的 ASCII run，默认前景/背景且无 inverse/dim/hidden 样式，
 不拼接不同 run 或软换行行。编译失败只报告一次并关闭可选覆盖，不记录终端内容。URL 和可操作的 Unix
-路径不参与常驻覆盖，而由独立的 Cmd/Ctrl 目标交互负责短暂 accent 下划线。默认颜色从当前 Terminal
+路径不参与常驻覆盖；目标点击交给 AxSSH 处理，平台主修饰键负责短暂 accent 下划线。默认颜色从当前 Terminal
 色表派生；Settings 中的规范化 `#RRGGBB` 可按状态类别覆盖。语义高亮不会替换显式 ANSI 16/256/真彩色前景。
 渲染器先解析程序颜色和反色，再选择可选语义前景，最后只对最终可见前景执行一次 HSL lightness 调整；
 `dim` 合并进同一次调整，背景、选区和光标保持不变。

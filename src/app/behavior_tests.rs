@@ -1459,7 +1459,7 @@ fn shell_menu_and_sftp_click_use_the_original_output_directory() {
             assert!(
                 harness
                     .ui
-                    .invoke_activate_terminal_target(id.into(), 1, 2, true, false)
+                    .invoke_activate_terminal_target(id.into(), 1, 2, false, false)
             );
             let app = harness.state.lock().unwrap();
             assert_eq!(app.active_tab_id(), Some(sftp));
@@ -1519,16 +1519,15 @@ fn osc8_file_link_opens_the_ssh_companion_without_using_the_label_as_a_path() {
                     false,
                 )
             };
-            assert!(!click(0, false));
-            assert!(!click(2, true));
-            assert!(!click(3, true));
+            assert!(!click(2, false));
+            assert!(!click(3, false));
             let highlight =
                 harness
                     .ui
                     .invoke_terminal_target_at_cell(ssh.clone().into(), 0, 0, true, false);
             assert!(highlight.active);
             assert_eq!(highlight.segments.row_count(), 2);
-            assert!(click(0, true));
+            assert!(click(0, false));
             let app = harness.state.lock().unwrap();
             assert_eq!(app.active_tab_id(), Some(sftp));
             assert!(

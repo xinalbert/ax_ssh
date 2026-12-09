@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use anyhow::{Context, Result, bail};
-use ax_ssh::terminal::FileHyperlink;
+use ax_ssh::terminal::{FileHyperlink, ShellDirectory};
 use directories::UserDirs;
 
 /// Resolve a file URI supplied by a local PTY. No name lookup is performed.
@@ -32,6 +32,34 @@ pub(super) fn terminal_file_path(link: &FileHyperlink) -> Option<PathBuf> {
     #[cfg(unix)]
     let path = PathBuf::from(&link.path);
     path.is_absolute().then_some(path)
+}
+
+/// Resolve a printed path from a local PTY against its reported working directory.
+pub(super) fn terminal_printed_path(path: &str, directory: &ShellDirectory) -> Option<PathBuf> {
+    let path = Path::new(path);
+    let reported_directory = match directory {
+        ShellDirectory::Reported { host, path } => {
+            let link = FileHyperlink {
+                host: host.clone(),
+                path: String::new(),
+            };
+            if !host.is_empty()
+                && !link.matches_host("localhost")
+                && !local_hostname().is_some_and(|local| link.matches_host(local))
+            {
+                return None;
+            }
+            Some(PathBuf::from(path))
+        }
+        ShellDirectory::Unreported => None,
+        ShellDirectory::Unavailable => return None,
+    };
+
+    if path.is_absolute() {
+        return Some(path.to_path_buf());
+    }
+    let directory = reported_directory?;
+    directory.is_absolute().then(|| directory.join(path))
 }
 
 fn local_hostname() -> Option<&'static str> {
@@ -374,6 +402,43 @@ mod tests {
     use std::io::Read;
 
     use super::*;
+
+    #[test]
+    fn local_printed_paths_use_only_the_local_reported_directory() {
+        let directory = ShellDirectory::Reported {
+            host: String::new(),
+            path: "/tmp/project".into(),
+        };
+        assert_eq!(
+            terminal_printed_path("./src/main.rs", &directory),
+            Some(PathBuf::from("/tmp/project/./src/main.rs"))
+        );
+        assert_eq!(
+            terminal_printed_path("/tmp/output.txt", &ShellDirectory::Unreported),
+            Some(PathBuf::from("/tmp/output.txt"))
+        );
+        assert!(terminal_printed_path("../output.txt", &ShellDirectory::Unreported).is_none());
+        assert!(
+            terminal_printed_path(
+                "./output.txt",
+                &ShellDirectory::Reported {
+                    host: "remote.invalid".into(),
+                    path: "/srv/project".into(),
+                }
+            )
+            .is_none()
+        );
+        assert!(
+            terminal_printed_path(
+                "/srv/output.txt",
+                &ShellDirectory::Reported {
+                    host: "remote.invalid".into(),
+                    path: "/srv/project".into(),
+                }
+            )
+            .is_none()
+        );
+    }
 
     #[test]
     fn osc8_local_links_require_a_local_authority_and_absolute_path() {
