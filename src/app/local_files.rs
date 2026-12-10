@@ -18,20 +18,18 @@ pub(super) fn terminal_file_path(link: &FileHyperlink) -> Option<PathBuf> {
         return None;
     }
     #[cfg(windows)]
-    let path = {
-        let drive_path = link.path.strip_prefix('/')?;
-        let (drive, rest) = drive_path.split_once(":/")?;
-        if drive.len() != 1
-            || !drive.as_bytes()[0].is_ascii_alphabetic()
-            || rest.contains([':', '\\'])
-        {
-            return None;
-        }
-        PathBuf::from(drive_path)
-    };
+    let path = PathBuf::from(windows_file_uri_drive_path(&link.path)?);
     #[cfg(unix)]
     let path = PathBuf::from(&link.path);
     path.is_absolute().then_some(path)
+}
+
+#[cfg(windows)]
+fn windows_file_uri_drive_path(path: &str) -> Option<&str> {
+    let drive_path = path.strip_prefix('/')?;
+    let (drive, rest) = drive_path.split_once(":/")?;
+    (drive.len() == 1 && drive.as_bytes()[0].is_ascii_alphabetic() && !rest.contains([':', '\\']))
+        .then_some(drive_path)
 }
 
 /// Resolve a printed path from a local PTY against its reported working directory.
@@ -39,17 +37,13 @@ pub(super) fn terminal_printed_path(path: &str, directory: &ShellDirectory) -> O
     let path = Path::new(path);
     let reported_directory = match directory {
         ShellDirectory::Reported { host, path } => {
-            let link = FileHyperlink {
-                host: host.clone(),
-                path: String::new(),
-            };
             if !host.is_empty()
-                && !link.matches_host("localhost")
-                && !local_hostname().is_some_and(|local| link.matches_host(local))
+                && directory.path_for_host("localhost").is_none()
+                && !local_hostname().is_some_and(|local| directory.path_for_host(local).is_some())
             {
                 return None;
             }
-            Some(PathBuf::from(path))
+            Some(path.as_str())
         }
         ShellDirectory::Unreported => None,
         ShellDirectory::Unavailable => return None,
@@ -58,7 +52,13 @@ pub(super) fn terminal_printed_path(path: &str, directory: &ShellDirectory) -> O
     if path.is_absolute() {
         return Some(path.to_path_buf());
     }
+    if path.has_root() {
+        return None;
+    }
     let directory = reported_directory?;
+    #[cfg(windows)]
+    let directory = windows_file_uri_drive_path(directory).unwrap_or(directory);
+    let directory = Path::new(directory);
     directory.is_absolute().then(|| directory.join(path))
 }
 
@@ -405,39 +405,47 @@ mod tests {
 
     #[test]
     fn local_printed_paths_use_only_the_local_reported_directory() {
+        #[cfg(unix)]
+        let project_path = "/tmp/project";
+        #[cfg(windows)]
+        let project_path = r"C:\tmp\project";
+        let project = Path::new(project_path);
+        let output = project.join("output.txt");
         let directory = ShellDirectory::Reported {
             host: String::new(),
-            path: "/tmp/project".into(),
+            path: project_path.into(),
         };
         assert_eq!(
             terminal_printed_path("./src/main.rs", &directory),
-            Some(PathBuf::from("/tmp/project/./src/main.rs"))
+            Some(project.join("src").join("main.rs"))
         );
         assert_eq!(
-            terminal_printed_path("/tmp/output.txt", &ShellDirectory::Unreported),
-            Some(PathBuf::from("/tmp/output.txt"))
+            terminal_printed_path(output.to_str().unwrap(), &ShellDirectory::Unreported),
+            Some(output.clone())
         );
         assert!(terminal_printed_path("../output.txt", &ShellDirectory::Unreported).is_none());
-        assert!(
-            terminal_printed_path(
-                "./output.txt",
-                &ShellDirectory::Reported {
-                    host: "remote.invalid".into(),
-                    path: "/srv/project".into(),
-                }
-            )
-            .is_none()
+        let foreign_directory = ShellDirectory::Reported {
+            host: "remote.invalid".into(),
+            path: project_path.into(),
+        };
+        assert!(terminal_printed_path("./output.txt", &foreign_directory).is_none());
+        assert!(terminal_printed_path(output.to_str().unwrap(), &foreign_directory).is_none());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn local_printed_paths_accept_windows_osc7_drive_directories() {
+        let mut model = ax_ssh::terminal::TerminalModel::new(80, 24, 10);
+        model.process(b"\x1b]7;file://localhost/C:/tmp/project\x07./output.txt");
+        let directory = model.directory_at_cell(0, 0);
+        assert_eq!(
+            terminal_printed_path("./output.txt", directory),
+            Some(PathBuf::from(r"C:\tmp\project\output.txt"))
         );
-        assert!(
-            terminal_printed_path(
-                "/srv/output.txt",
-                &ShellDirectory::Reported {
-                    host: "remote.invalid".into(),
-                    path: "/srv/project".into(),
-                }
-            )
-            .is_none()
-        );
+        assert!(terminal_printed_path("/tmp/output.txt", directory).is_none());
+
+        model.process(b"\r\n\x1b]7;file://localhost/tmp/project\x07./output.txt");
+        assert!(terminal_printed_path("./output.txt", model.directory_at_cell(1, 0)).is_none());
     }
 
     #[test]

@@ -523,6 +523,7 @@ Shift+点击跳过目标打开并按原有 Shift 本地选区规则处理。
 认证流程。已有 companion 且 shell 尚未上报目录时，相对路径按当前 SFTP 目录解释；如果 companion 仍在主机密钥确认、
 认证或 browser 启动阶段，路径只保留在该运行时 Tab，正常流程就绪后再处理。
 本地 shell 的绝对路径交给本机默认文件应用打开；相对路径依据 shell 上报的本地工作目录解析。
+在 Windows 上，本地 shell 通过 OSC 7 上报 `file://localhost/C:/project` 后，AxSSH 可在 `C:/project` 下解析 `./report.md`。
 
 Shell 可以通过 OSC 7（`file://host/path`）上报工作目录。AxSSH 按输出产生时的目录解释路径，滚屏和调整终端宽度后仍能定位。例如在 `/srv/a` 输出 `./error.log`，再切到 `/srv/b`，点击旧路径会在 SFTP 的 `/srv/a` 列表中选中 `error.log`；点击目录会进入该目录。上报主机需与当前 SSH 连接使用的配置主机匹配。嵌套 SSH 上报的其他主机目录和缺少主机的目录（包括 VS Code 的 `OSC 633;P;Cwd=`）可在右键菜单查看。选择**在 SFTP 中打开目录**可进入当前上报的匹配目录。右键已用于粘贴或由远程应用接管时，请用 **Shift+右键**。
 

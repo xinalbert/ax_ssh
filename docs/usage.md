@@ -928,7 +928,9 @@ still completing host-key confirmation, authentication, or browser startup,
 the path is held only on that runtime Tab and applied when the normal flow is
 ready.
 In a local shell, absolute paths open with the system file handler. Relative
-paths use the shell's reported local working directory.
+paths use the shell's reported local working directory. On Windows, a local
+OSC 7 report such as `file://localhost/C:/project` lets AxSSH resolve
+`./report.md` under `C:/project`.
 
 A shell can report its working directory using OSC 7 (`file://host/path`).
 AxSSH remembers the directory of the original output as the text scrolls or
