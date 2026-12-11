@@ -116,7 +116,8 @@ fn schedule_pending_ui_refresh(
                 .enumerate()
                 .map(|(index, (id, _, _))| (*id, index as i32))
                 .collect::<std::collections::HashMap<_, _>>();
-            ui.set_forwarding_manager_rows(slint::ModelRc::new(slint::VecModel::from(
+            apply_forwarding_manager_rows(
+                &ui,
                 view.forwarding_rows
                     .into_iter()
                     .map(|row| ForwardingManagerRow {
@@ -134,7 +135,7 @@ fn schedule_pending_ui_refresh(
                         connected: row.connected,
                     })
                     .collect::<Vec<_>>(),
-            )));
+            );
             ui.set_forwarding_manager_profiles(ModelRc::new(VecModel::from(
                 view.forwarding_profiles
                     .into_iter()
@@ -298,36 +299,53 @@ pub(super) fn system_platform(release: &str) -> &'static str {
 }
 
 pub(super) fn apply_workspace_tab_rows(ui: &AppWindow, tabs: Vec<WorkspaceTabRow>) {
-    let current = ui.get_workspace_tabs();
-    if current.row_count() == tabs.len()
-        && tabs.iter().enumerate().all(|(index, tab)| {
-            current
-                .row_data(index)
-                .is_some_and(|existing| existing == *tab)
-        })
+    if let Some(model) =
+        refresh_workspace_rows(ui.get_workspace_tabs(), tabs, |old, new| old.id == new.id)
     {
-        return;
+        ui.set_workspace_tabs(model);
     }
+}
 
-    if current.row_count() == tabs.len()
-        && tabs.iter().enumerate().all(|(index, tab)| {
-            current
-                .row_data(index)
-                .is_some_and(|existing| existing.id == tab.id)
+pub(super) fn apply_forwarding_manager_rows(ui: &AppWindow, rows: Vec<ForwardingManagerRow>) {
+    // A menu belongs to its ListView row. Keep that row alive for status updates,
+    // and replace it when the rule at that position changes.
+    if let Some(model) =
+        refresh_workspace_rows(ui.get_forwarding_manager_rows(), rows, |old, new| {
+            old.profile_id == new.profile_id
+                && old.history_index == new.history_index
+                && old.mode == new.mode
+                && old.listen == new.listen
+                && old.target == new.target
         })
     {
-        for (index, tab) in tabs.into_iter().enumerate() {
-            let changed = current
+        ui.set_forwarding_manager_rows(model);
+    }
+}
+
+fn refresh_workspace_rows<T: Clone + PartialEq + 'static>(
+    current: ModelRc<T>,
+    rows: Vec<T>,
+    same_identity: impl Fn(&T, &T) -> bool,
+) -> Option<ModelRc<T>> {
+    if current.row_count() == rows.len()
+        && rows.iter().enumerate().all(|(index, row)| {
+            current
                 .row_data(index)
-                .is_none_or(|existing| existing != tab);
-            if changed {
-                current.set_row_data(index, tab);
+                .is_some_and(|existing| same_identity(&existing, row))
+        })
+    {
+        for (index, row) in rows.into_iter().enumerate() {
+            if current
+                .row_data(index)
+                .is_none_or(|existing| existing != row)
+            {
+                current.set_row_data(index, row);
             }
         }
-        return;
+        return None;
     }
 
-    ui.set_workspace_tabs(ModelRc::new(VecModel::from(tabs)));
+    Some(ModelRc::new(VecModel::from(rows)))
 }
 
 fn apply_menu_workspace_state(

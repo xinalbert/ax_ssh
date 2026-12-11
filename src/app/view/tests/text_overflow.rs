@@ -477,6 +477,42 @@ fn forwarding_manager_keeps_table_compact_and_description_on_tab_hover() {
             harness.settle();
         };
         right_click(second.y);
+        let window = WindowInner::from_pub(ui.window());
+        let row_menu = window
+            .active_popups()
+            .iter()
+            .find(|popup| matches!(popup.window_kind, WindowKind::Popup))
+            .expect("right-click opens the row menu")
+            .popup_id;
+        let mut rows = ui.get_forwarding_manager_rows().iter().collect::<Vec<_>>();
+        workspace::apply_forwarding_manager_rows(ui, rows.clone());
+        harness.settle();
+        assert!(
+            window
+                .active_popups()
+                .iter()
+                .any(|popup| popup.popup_id == row_menu),
+            "workspace refresh keeps the forwarding row menu open"
+        );
+        rows[1].connected = true;
+        workspace::apply_forwarding_manager_rows(ui, rows);
+        harness.settle();
+        assert!(
+            window
+                .active_popups()
+                .iter()
+                .any(|popup| popup.popup_id == row_menu),
+            "status refresh keeps the forwarding row menu open"
+        );
+        let connected = displayed_text(&harness, "Connected");
+        assert!(
+            (connected.map_to_window(LogicalPoint::default()).y
+                - displayed_text(&harness, "Second SSH host")
+                    .map_to_window(LogicalPoint::default())
+                    .y)
+                .abs()
+                < 0.5
+        );
         harness.press_key(Key::End);
         harness.press_key(Key::Return);
         assert!(ui.get_modal_open());
@@ -510,7 +546,6 @@ fn forwarding_manager_keeps_table_compact_and_description_on_tab_hover() {
             });
             icons
         };
-        let window = WindowInner::from_pub(ui.window());
         let main = ItemRc::new_root(window.component());
         let second_icon = option_icons(
             &main,
