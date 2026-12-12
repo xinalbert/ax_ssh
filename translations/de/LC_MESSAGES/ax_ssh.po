@@ -16,6 +16,15 @@ msgstr "%"
 msgid "+"
 msgstr "+"
 
+msgid "-D SOCKS5 proxy"
+msgstr "-D SOCKS5-Proxy"
+
+msgid "-L Local → Remote"
+msgstr "-L Lokal → Entfernt"
+
+msgid "-R Remote → Local"
+msgstr "-R Entfernt → Lokal"
+
 msgid "/dev/cu.usbserial or COM3"
 msgstr "/dev/cu.usbserial oder COM3"
 
@@ -418,6 +427,9 @@ msgstr "Standardgröße des Terminals"
 msgid "Default terminal text color"
 msgstr "Standardtextfarbe des Terminals"
 
+msgid "Default: {}"
+msgstr "Standard: {}"
+
 msgid "Delete"
 msgstr "Löschen"
 
@@ -450,6 +462,9 @@ msgstr "Ziel"
 
 msgid "Destination host:port or Unix socket path"
 msgstr "Ziel als Host:Port oder Unix-Socket-Pfad"
+
+msgid "Destination reachable from the SSH server"
+msgstr "Vom SSH-Server erreichbares Ziel"
 
 msgid "Destination: {0}"
 msgstr "Ziel: {0}"
@@ -498,9 +513,6 @@ msgstr "Duplizieren"
 
 msgid "Duplicate Group"
 msgstr "Gruppe duplizieren"
-
-msgid "Dynamic SOCKS5 (-D)"
-msgstr "Dynamisches SOCKS5 (-D)"
 
 msgid "ETA"
 msgstr "Restzeit"
@@ -769,9 +781,6 @@ msgstr "Lauschport oder Unix-Socket-Pfad"
 msgid "Loading..."
 msgstr "Wird geladen…"
 
-msgid "Local (-L)"
-msgstr "Lokal (-L)"
-
 msgid "Local SFTP file open snapshot limit in MiB"
 msgstr "Limit der lokalen SFTP-Öffnungskopie in MiB"
 
@@ -787,6 +796,9 @@ msgstr "Lokaler X-Server-Anbieter"
 msgid "Local default directory"
 msgstr "Lokales Standardverzeichnis"
 
+msgid "Local destination"
+msgstr "Lokales Ziel"
+
 msgid "Local file already exists"
 msgstr "Lokale Datei ist bereits vorhanden"
 
@@ -801,6 +813,9 @@ msgstr "Lokale Datei: {0} – Geändert: {1}"
 
 msgid "Local files"
 msgstr "Lokale Dateien"
+
+msgid "Local listening endpoint"
+msgstr "Lokaler Listen-Endpunkt"
 
 msgid "Local port (0 for automatic)"
 msgstr "Lokaler Port (0 für automatisch)"
@@ -1153,9 +1168,6 @@ msgstr "Serielle Anschlüsse aktualisieren"
 msgid "Remembered password storage"
 msgstr "Speicher für gemerkte Passwörter"
 
-msgid "Remote (-R)"
-msgstr "Remote (-R)"
-
 msgid "Remote and local file pane sizes"
 msgstr "Größe der Remote- und lokalen Dateibereiche"
 
@@ -1185,6 +1197,9 @@ msgstr "Remote-Datei: {0} - Geändert: {1}"
 
 msgid "Remote files"
 msgstr "Remote-Dateien"
+
+msgid "Remote listening endpoint"
+msgstr "Entfernter Listen-Endpunkt"
 
 msgid "Remote sample rate"
 msgstr "Remote-Abtastrate"
@@ -1275,6 +1290,9 @@ msgstr "Rechtsklick fügt immer ein"
 
 msgid "Right-click copy or paste"
 msgstr "Kopieren oder Einfügen per Rechtsklick"
+
+msgid "Rule saved. Could not start forwarding."
+msgstr "Regel gespeichert. Portweiterleitung konnte nicht gestartet werden."
 
 msgid "Run"
 msgstr "Ausführen"

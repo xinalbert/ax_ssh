@@ -1,7 +1,7 @@
 import { CheckBox } from "std-widgets.slint";
 import { ElidedButton, ElidedLabel } from "elided-controls.slint";
 import { FlatTextEdit } from "flat-text-edit.slint";
-import { ForwardingFields } from "forwarding-fields.slint";
+import { ForwardingFields, ForwardingForm } from "forwarding-fields.slint";
 import { ForwardingManagerRow, ForwardingManagerRequest } from "forwarding-manager-page.slint";
 import { ModalFrame } from "modal-frame.slint";
 import { ServerComboBox, ServerOption } from "themed-combo-box.slint";
@@ -17,8 +17,14 @@ export component ForwardingRuleDialog inherits ModalFrame {
     callback submit(ForwardingManagerRequest);
     callback close();
 
-    private property <bool> editing: root.action == "new" || root.action == "edit";
+    private property <bool> created: root.action == "new" && !root.result.is-empty
+        && root.result != "error";
+    private property <bool> editing: (root.action == "new" && !root.created) || root.action == "edit";
     private property <bool> checking: root.action == "check";
+    private property <bool> starting: root.action == "start";
+    private property <bool> finished-start: root.starting
+        && (root.result == "listening" || root.result == "starting");
+    private property <bool> result-only: root.created || root.finished-start;
     private property <int> server-index: root.profiles.length == 1 ? 0
         : root.original.profile_id.is-empty || root.original.profile_index < 0
             || root.original.profile_index >= root.profiles.length ? -1
@@ -30,17 +36,20 @@ export component ForwardingRuleDialog inherits ModalFrame {
         : root.original.mode == "remote" ? 1 : root.original.mode == "dynamic" ? 2 : 0;
     private property <string> listen: root.action == "new" ? "" : root.original.listen;
     private property <string> target: root.action == "new" ? "" : root.original.target;
+    private property <string> destination: ForwardingForm.destination(root.mode, root.listen, root.target);
     private property <bool> enabled-rule: root.action == "new" || root.original.enabled;
     private property <string> status: root.busy && root.checking ? @tr("Checking forwarding…")
+        : root.busy && root.starting ? @tr("Forwarding is starting.")
         : root.result == "offline" ? @tr("Configuration valid. SSH server is offline.")
         : root.result == "inactive" ? @tr("Configuration valid. This rule is not listening.")
         : root.result == "starting" ? @tr("Forwarding is starting.")
         : root.result == "listening" ? @tr("Forwarding is listening.")
         : root.result == "unavailable" ? @tr("Configuration valid. Listener status is unavailable.")
-        : root.result == "error" ? root.details : "";
+        : root.result == "saved-start-error" ? @tr("Rule saved. Could not start forwarding.")
+        : root.result == "error" && !root.starting ? root.details : "";
 
     dialog-width: Theme.host-dialog-width;
-    dialog-height: root.editing ? 306px : root.checking ? 254px : 210px;
+    dialog-height: root.editing ? 340px : root.checking || root.starting || root.created ? 254px : 210px;
     dismissed => { if !root.busy || root.checking { root.close(); } }
 
     VerticalLayout {
@@ -49,12 +58,13 @@ export component ForwardingRuleDialog inherits ModalFrame {
         Text {
             text: root.action == "new" ? @tr("New forwarding")
                 : root.action == "edit" ? @tr("Edit forwarding")
-                : root.checking ? @tr("Check forwarding") : @tr("Delete forwarding");
+                : root.checking ? @tr("Check forwarding")
+                : root.starting ? @tr("Start forwarding") : @tr("Delete forwarding");
             color: Theme.text;
             font-size: Theme.font-title;
             font-weight: 700;
         }
-        if root.action == "new" : ServerComboBox {
+        if root.action == "new" && root.editing : ServerComboBox {
             servers: root.profiles;
             current-index <=> root.server-index;
             allow-empty-selection: true;
@@ -78,9 +88,15 @@ export component ForwardingRuleDialog inherits ModalFrame {
             checked <=> root.enabled-rule;
             enabled: !root.busy;
         }
-        if !root.editing : ElidedLabel {
-            text: (root.mode == 0 ? "-L" : root.mode == 1 ? "-R" : "-D")
-                + " · " + root.listen + (root.target.is-empty ? "" : " → " + root.target);
+        if root.action != "new" && !root.editing : VerticalLayout {
+            spacing: Theme.space-xs;
+            ElidedLabel {
+                text: ForwardingForm.mode-label(root.original.mode);
+                text-color: Theme.accent;
+            }
+            ElidedLabel {
+                text: root.listen + (root.target.is-empty ? "" : " → " + root.target);
+            }
         }
         if root.action == "delete" : Text {
             text: @tr("Remove this saved rule? It will no longer start on reconnect.");
@@ -89,9 +105,11 @@ export component ForwardingRuleDialog inherits ModalFrame {
         }
         if !root.status.is-empty : ElidedLabel {
             text: root.status;
-            text-color: root.result == "error" ? Theme.danger : Theme.text;
+            text-color: root.result == "error" || root.result == "saved-start-error"
+                ? Theme.danger : Theme.text;
         }
-        if root.result == "listening" : FlatTextEdit {
+        if root.result == "listening" || root.result == "saved-start-error"
+                || (root.starting && root.result == "error") : FlatTextEdit {
             text: root.details;
             read-only: true;
             accessible-label: @tr("Result");
@@ -101,14 +119,15 @@ export component ForwardingRuleDialog inherits ModalFrame {
             alignment: end;
             spacing: Theme.space-sm;
             ElidedButton {
-                text: root.checking ? @tr("Close") : @tr("Cancel");
+                text: root.checking || root.starting || root.created ? @tr("Close") : @tr("Cancel");
                 enabled: !root.busy || root.checking;
                 clicked => { root.close(); }
             }
-            ElidedButton {
-                text: root.editing ? @tr("Save") : root.checking ? @tr("Check forwarding") : @tr("Delete");
+            if !root.result-only : ElidedButton {
+                text: root.editing ? @tr("Save") : root.checking ? @tr("Check forwarding")
+                    : root.starting ? @tr("Start forwarding") : @tr("Delete");
                 enabled: !root.busy && (!root.editing || (!root.listen.is-empty
-                    && (root.mode == 2 || !root.target.is-empty)
+                    && (root.mode == 2 || !root.destination.is-empty)
                     && (root.action != "new" || !root.selected-server-id.is-empty)));
                 clicked => {
                     root.submit({
@@ -117,7 +136,7 @@ export component ForwardingRuleDialog inherits ModalFrame {
                         profile_id: root.action == "new" ? root.selected-server-id : root.original.profile_id,
                         mode: root.mode == 0 ? "local" : root.mode == 1 ? "remote" : "dynamic",
                         listen: root.listen,
-                        target: root.target,
+                        target: root.destination,
                         enabled: root.enabled-rule,
                     });
                 }

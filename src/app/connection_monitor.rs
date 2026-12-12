@@ -173,7 +173,7 @@ pub(super) fn spawn_session_monitor(
                     {
                         for preset in ssh.forwarding_history.iter().filter(|preset| preset.enabled) {
                             let requested = super::ssh_tools::parse_forwarding_preset(preset)
-                                .and_then(|rule| worker.request_tool(ax_ssh::ssh::SshTool::StartForward(rule)));
+                                .and_then(|rule| worker.request_tool(ax_ssh::ssh::SshTool::EnsureForward(rule)));
                             if let Err(error) = requested {
                                 warn!(%error, "could not auto-start enabled forwarding rule");
                             }

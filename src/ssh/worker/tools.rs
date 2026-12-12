@@ -17,6 +17,7 @@ pub enum SshTool {
     Execute { command: String },
     CancelCommand,
     StartForward(ForwardRule),
+    EnsureForward(ForwardRule),
     StopForward,
     StopForwardRule(ForwardRule),
     ForwardStatus,
@@ -88,6 +89,7 @@ impl ToolTasks {
         self.forwards.retain(|forward| {
             !forward.task.is_finished() && !matches!(*forward.state.borrow(), ForwardState::Stopped)
         });
+        let ensure_forward = matches!(&tool, SshTool::EnsureForward(_));
         let result =
             match tool {
                 SshTool::Execute { command } => {
@@ -118,9 +120,16 @@ impl ToolTasks {
                     self.cancel_command().await;
                     Ok(SshToolResult::CommandCancelled)
                 }
-                SshTool::StartForward(rule) => {
+                SshTool::StartForward(rule) | SshTool::EnsureForward(rule) => {
                     if let Err(error) = rule.validate() {
                         Err(error)
+                    } else if ensure_forward
+                        && let Some(forward) = self
+                            .forwards
+                            .iter()
+                            .find(|forward| forward.requested == rule && forward.is_running())
+                    {
+                        Ok(forward.status())
                     } else if self.forwards.iter().any(|forward| {
                         forward.is_running() && forward_rule_conflicts(&rule, forward)
                     }) {

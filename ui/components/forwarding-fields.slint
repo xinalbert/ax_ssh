@@ -2,18 +2,39 @@ import { FlatTextInput } from "flat-text-input.slint";
 import { ThemedComboBox } from "themed-combo-box.slint";
 import { Theme } from "../theme.slint";
 
+export global ForwardingForm {
+    pure callback default-local-target(string) -> string;
+
+    public pure function mode-label(mode: string) -> string {
+        return mode == "local" ? @tr("-L Local → Remote")
+            : mode == "remote" ? @tr("-R Remote → Local") : @tr("-D SOCKS5 proxy");
+    }
+
+    public pure function destination(mode: int, listen: string, target: string) -> string {
+        return mode == 0 && target.is-empty ? self.default-local-target(listen) : target;
+    }
+}
+
 export component ForwardingFields inherits VerticalLayout {
     in property <bool> editable: true;
     in-out property <int> mode;
     in-out property <string> listen;
     in-out property <string> target;
-    out property <string> mode-key: root.mode == 0 ? "local" : root.mode == 1 ? "remote" : "dynamic";
+    private property <string> listen-label: root.mode == 1 ? @tr("Remote listening endpoint")
+        : @tr("Local listening endpoint");
+    private property <string> target-label: root.mode == 1 ? @tr("Local destination")
+        : @tr("Destination reachable from the SSH server");
+    private property <string> default-target: ForwardingForm.destination(root.mode, root.listen, "");
 
     forward-focus: listen-input;
     spacing: Theme.space-sm;
 
     ThemedComboBox {
-        model: [@tr("Local (-L)"), @tr("Remote (-R)"), @tr("Dynamic SOCKS5 (-D)")];
+        model: [
+            ForwardingForm.mode-label("local"),
+            ForwardingForm.mode-label("remote"),
+            ForwardingForm.mode-label("dynamic"),
+        ];
         current-index: root.mode;
         accessible-label: @tr("Forwarding mode");
         enabled: root.editable;
@@ -22,17 +43,37 @@ export component ForwardingFields inherits VerticalLayout {
             if index == 2 { root.target = ""; }
         }
     }
-    listen-input := FlatTextInput {
-        text <=> root.listen;
-        placeholder-text: root.mode == 2
-            ? @tr("Local port (0 for automatic)") : @tr("Listening port or Unix socket path");
-        accessible-label: self.placeholder-text;
-        enabled: root.editable;
+    VerticalLayout {
+        spacing: Theme.space-xs;
+        Text {
+            text: root.listen-label;
+            color: Theme.muted;
+            font-size: Theme.font-caption;
+            overflow: elide;
+        }
+        listen-input := FlatTextInput {
+            text <=> root.listen;
+            placeholder-text: root.mode == 2
+                ? @tr("Local port (0 for automatic)") : @tr("Listening port or Unix socket path");
+            accessible-label: root.listen-label;
+            enabled: root.editable;
+        }
     }
-    if root.mode != 2 : FlatTextInput {
-        text <=> root.target;
-        placeholder-text: @tr("Destination host:port or Unix socket path");
-        accessible-label: self.placeholder-text;
-        enabled: root.editable;
+    if root.mode != 2 : VerticalLayout {
+        spacing: Theme.space-xs;
+        Text {
+            text: root.target-label;
+            color: Theme.muted;
+            font-size: Theme.font-caption;
+            overflow: elide;
+        }
+        FlatTextInput {
+            text <=> root.target;
+            placeholder-text: root.default-target.is-empty
+                ? @tr("Destination host:port or Unix socket path")
+                : @tr("Default: {}", root.default-target);
+            accessible-label: root.target-label;
+            enabled: root.editable;
+        }
     }
 }

@@ -1,6 +1,7 @@
 import { CheckBox, ListView } from "std-widgets.slint";
 import { ElidedButton, ElidedLabel } from "elided-controls.slint";
 import { FlatActionMenu, MenuActions } from "flat-action-menu.slint";
+import { ForwardingForm } from "forwarding-fields.slint";
 import { Theme } from "../theme.slint";
 
 export struct ForwardingManagerRow {
@@ -33,7 +34,7 @@ component ForwardingTableRow inherits Rectangle {
     callback action(string);
 
     private property <length> actions-width: 40px;
-    private property <length> mode-width: min(64px, root.width * 0.14);
+    private property <length> mode-width: min(186px, root.width * 0.30);
     private property <length> status-width: min(108px, root.width * 0.18);
     private property <length> enabled-width: min(112px, root.width * 0.19);
     private property <length> endpoint-width:
@@ -52,7 +53,7 @@ component ForwardingTableRow inherits Rectangle {
         ? [@tr("Server"), @tr("Mode"), @tr("Listen"), @tr("Destination"), @tr("Status"), @tr("Enabled")]
         : [
             root.rule.profile_name,
-            root.rule.mode == "local" ? "-L" : root.rule.mode == "remote" ? "-R" : "-D",
+            ForwardingForm.mode-label(root.rule.mode),
             root.rule.listen,
             root.rule.target.is-empty ? "—" : root.rule.target,
             root.rule.connected ? @tr("Connected") : @tr("Offline"),
@@ -79,7 +80,7 @@ component ForwardingTableRow inherits Rectangle {
             : index == 1 ? Theme.accent
             : index == 4 ? (root.rule.connected ? Theme.success : Theme.muted)
             : Theme.text;
-        font-size: root.header ? Theme.font-caption : Theme.font-body;
+        font-size: root.header || index == 1 ? Theme.font-caption : Theme.font-body;
         font-weight: root.header ? 700 : 400;
     }
 
@@ -108,6 +109,7 @@ component ForwardingTableRow inherits Rectangle {
             MenuActions.item("check", @tr("Check forwarding"), true),
             MenuActions.item("edit", @tr("Edit forwarding"), true),
             MenuActions.item("delete", @tr("Delete forwarding"), true),
+            MenuActions.item("start", @tr("Start forwarding"), true),
             MenuActions.separator(),
             MenuActions.item("new", @tr("New forwarding"), root.can-create),
         ];

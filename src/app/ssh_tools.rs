@@ -8,6 +8,16 @@ use super::*;
 use ax_ssh::config::{ForwardingPreset, ForwardingPresetMode};
 use ax_ssh::ssh::{ForwardListener, ForwardRule, ForwardTarget, SshTool, SshToolResult};
 
+pub(super) fn wire_form(ui: &AppWindow) {
+    ui.global::<ForwardingForm>()
+        .on_default_local_target(|listen| {
+            match listen.as_str().trim().parse::<std::num::NonZeroU16>() {
+                Ok(port) => format!("127.0.0.1:{port}").into(),
+                Err(_) => SharedString::default(),
+            }
+        });
+}
+
 pub(super) fn wire(
     ui: &AppWindow,
     state: Arc<Mutex<AppState>>,
@@ -16,6 +26,7 @@ pub(super) fn wire(
     window: Uuid,
     persistence: Arc<PersistenceCoordinator>,
 ) {
+    wire_form(ui);
     forwarding_manager::wire(ui, state.clone(), runtime.clone(), persistence.clone());
 
     let open_ui = ui.as_weak();

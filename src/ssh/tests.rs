@@ -1592,7 +1592,12 @@ async fn ssh_tools_execute_and_forward_on_the_trusted_terminal_worker() {
             },
         };
         assert!(matches!(
-            forward_tool(&worker, SshTool::ForwardRuleStatus(requested)).await,
+            forward_tool(&worker, SshTool::ForwardRuleStatus(requested.clone())).await,
+            SshToolResult::Forward(ForwardRule::Local { listen: ForwardListener::Tcp(actual), .. })
+                if actual == port
+        ));
+        assert!(matches!(
+            forward_tool(&worker, SshTool::EnsureForward(requested)).await,
             SshToolResult::Forward(ForwardRule::Local { listen: ForwardListener::Tcp(actual), .. })
                 if actual == port
         ));

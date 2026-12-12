@@ -56,14 +56,14 @@ pub(super) fn wire(
         let reply = reply.clone();
         let state = state.clone();
         let persistence = persistence.clone();
-        let check = request.action == "check";
+        let changes_rules = matches!(request.action.as_str(), "new" | "edit" | "delete");
         runtime.spawn(async move {
             let result = apply(&state, &persistence, request).await;
             let (kind, details) = match result {
                 Ok((kind, details)) => (kind, details),
                 Err(error) => ("error", format!("{error:#}")),
             };
-            if !check && kind != "error" {
+            if changes_rules && kind != "error" {
                 refresh_workspace(&reply, &state);
             }
             if let Err(error) = slint::invoke_from_event_loop(move || {
@@ -102,8 +102,18 @@ async fn apply(
     persistence: &PersistenceCoordinator,
     request: ForwardingManagerRequest,
 ) -> Result<(&'static str, String)> {
-    if request.action == "check" {
-        return check_forwarding(state, &request.original).await;
+    match request.action.as_str() {
+        "check" => return check_forwarding(state, &request.original).await,
+        "start" => {
+            let status = check_forwarding(state, &request.original).await?;
+            if status.0 != "inactive" {
+                return Ok(status);
+            }
+            let id = profile_id(request.original.profile_id.as_str())?;
+            let preset = saved_preset(&request.original)?;
+            return start_forwarding(state, id, &preset).await;
+        }
+        _ => {}
     }
     let (id, original) = match request.action.as_str() {
         "new" => (profile_id(request.profile_id.as_str())?, None),
@@ -123,8 +133,63 @@ async fn apply(
         preset.enabled = request.enabled;
         Some(preset)
     };
+    let start = replacement
+        .as_ref()
+        .filter(|preset| original.is_none() && preset.enabled)
+        .cloned();
     save_forwarding_rule(state, persistence, id, original, replacement).await?;
+    if let Some(preset) = start {
+        return Ok(match start_forwarding(state, id, &preset).await {
+            Ok(("offline", _)) => ("saved", String::new()),
+            Ok(result) => result,
+            Err(error) => ("saved-start-error", format!("{error:#}")),
+        });
+    }
     Ok(("saved", String::new()))
+}
+
+async fn start_forwarding(
+    state: &Arc<Mutex<AppState>>,
+    id: Uuid,
+    preset: &ForwardingPreset,
+) -> Result<(&'static str, String)> {
+    let rule = parse_forwarding_preset(preset)?;
+    let reply = {
+        let app = state
+            .lock()
+            .map_err(|_| anyhow::anyhow!("cannot read session state"))?;
+        ensure_saved_preset(&app, id, preset)?;
+        // A local listener can only be bound once. Reuse one authenticated
+        // connection to the saved profile, even when it has multiple tabs.
+        app.connected_forwarding_workers(id)
+            .next()
+            .map(|worker| worker.request_tool(SshTool::EnsureForward(rule)))
+            .transpose()?
+    };
+    let Some(reply) = reply else {
+        return Ok(("offline", String::new()));
+    };
+    match timeout(Duration::from_secs(10), reply).await {
+        Ok(reply) => match reply.context("SSH worker disconnected")?? {
+            SshToolResult::Forward(active) => Ok(("listening", describe_forward(&active))),
+            SshToolResult::ForwardStarting => Ok(("starting", String::new())),
+            _ => anyhow::bail!("unexpected forwarding start result"),
+        },
+        Err(_) => Ok(("unavailable", String::new())),
+    }
+}
+
+fn ensure_saved_preset(app: &AppState, id: Uuid, preset: &ForwardingPreset) -> Result<()> {
+    anyhow::ensure!(
+        app.sessions
+            .sessions
+            .iter()
+            .find(|profile| profile.id == id)
+            .and_then(|profile| profile.ssh())
+            .is_some_and(|ssh| ssh.forwarding_history.contains(preset)),
+        "forwarding rule changed; reopen the rule and try again"
+    );
+    Ok(())
 }
 
 async fn check_forwarding(
@@ -138,15 +203,7 @@ async fn check_forwarding(
         let app = state
             .lock()
             .map_err(|_| anyhow::anyhow!("cannot read session state"))?;
-        anyhow::ensure!(
-            app.sessions
-                .sessions
-                .iter()
-                .find(|profile| profile.id == id)
-                .and_then(|profile| profile.ssh())
-                .is_some_and(|ssh| ssh.forwarding_history.contains(&preset)),
-            "forwarding rule changed; reopen the rule and try again"
-        );
+        ensure_saved_preset(&app, id, &preset)?;
         app.connected_forwarding_workers(id)
             .map(|worker| worker.request_tool(SshTool::ForwardRuleStatus(rule.clone())))
             .collect::<Vec<_>>()

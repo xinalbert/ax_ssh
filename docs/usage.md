@@ -424,15 +424,19 @@ Each saved SSH server can hold up to 16 forwarding rules. A successful start in 
 
 Choose **Pane > Forwarding Manager** or press `Cmd+Shift+F` on macOS and `Ctrl+Shift+F` on Windows/Linux to open or switch to the forwarding page. You can change the shortcut in **Settings > Shortcuts > Forwarding Manager**. If the default shortcut is already assigned in an older configuration, the existing assignment is preserved and Forwarding Manager starts with no shortcut. The table shows each rule's server, mode, listening endpoint, destination, connection state and enabled state. Changes to **Enabled** are persisted to the server profile and take effect on the next SSH connection. Hover over the **Forwarding Manager** tab for its description.
 
-Right-click the table background and choose **New forwarding**, then select a saved SSH server and enter the mode and endpoints. Right-click a rule or use its **…** menu to check, edit, delete, or create a new rule with that server preselected. The server picker uses the same icons as the sidebar. Rules can be saved while the server is offline. Saving validates the endpoints and rejects duplicates. Deleting asks for confirmation. **Check forwarding** validates the saved configuration and queries the current listener when an SSH terminal is connected. For TCP port `0` it shows the actual assigned port. This check reports listener status. To verify that an application can reach its destination through the tunnel, connect to the listener with that application.
+Right-click the table background and choose **New forwarding**, then select a saved SSH server and enter the mode and endpoints. Saving a new **Enabled** rule starts it on an existing SSH terminal connection and shows the result. If the server is offline, the rule starts on the next connection. If startup fails, the rule stays saved and the dialog shows the error. Right-click a saved rule or open its **…** menu to start or retry it on a connected terminal, check it, edit it, delete it, or create a new rule with that server preselected. Saving validates the endpoints and rejects duplicates. Deleting asks for confirmation. **Check forwarding** validates the saved configuration and queries the current listener. For TCP port `0` it shows the actual assigned port. To verify that an application can reach its destination through the tunnel, connect to the listener with that application.
 
-Changes made in Forwarding Manager apply on the next SSH connection. Use **Pane > Port Forwarding** on the connected terminal to control forwarding on the current connection.
+Edits, deletions, and changes to **Enabled** in Forwarding Manager apply on the next SSH connection. Use **Pane > Port Forwarding** on the connected terminal to stop an active listener.
 
 | Mode | Listener | Destination |
 | --- | --- | --- |
-| **Local (-L)** | This computer | Resolved and opened by the SSH server |
-| **Remote (-R)** | The SSH server | Resolved and opened by AxSSH on this computer |
-| **Dynamic SOCKS5 (-D)** | This computer | Supplied by the local SOCKS5 client over TCP |
+| **-L Local → Remote** | This computer | Resolved and opened by the SSH server |
+| **-R Remote → Local** | The SSH server | Resolved and opened by AxSSH on this computer |
+| **-D SOCKS5 proxy** | This computer | Supplied by the local SOCKS5 client over TCP |
+
+For **-L Local → Remote**, entering a fixed local port such as `18080` shows `127.0.0.1:18080` as the default destination on the SSH server. Leave the destination blank to use that address. To reach another device from the SSH server, enter its address and port, for example `192.168.1.50:8080`. The local client still connects to `127.0.0.1:18080`. Provide an explicit destination if the listener uses port `0` or a Unix socket.
+
+For **-R Remote → Local**, set **Remote listening endpoint** to `18080` and **Local destination** to `127.0.0.1:8080`. A client on the SSH server can then connect to its own `127.0.0.1:18080` to reach the service on this computer at port `8080`.
 
 For TCP listeners, enter a port or use 0 for automatic allocation. The result shows the assigned port. Use `host:port` for a fixed TCP destination and brackets for IPv6, as in `[::1]:5432`. The TCP listen address is `127.0.0.1`. AxSSH requests remote loopback and only accepts SSH forwarding channels for that address and port with a loopback origin reported by the server. OpenSSH servers can override the actual bind address with `GatewayPorts`. SOCKS5 supports unauthenticated TCP CONNECT with IPv4, IPv6 or a hostname. A hostname is resolved on the server side. Other users on the same computer can connect to a loopback listener. [OpenSSH server configuration](https://man.openbsd.org/sshd_config#GatewayPorts)
 

@@ -16,6 +16,15 @@ msgstr "%"
 msgid "+"
 msgstr "+"
 
+msgid "-D SOCKS5 proxy"
+msgstr "-D SOCKS5 プロキシ"
+
+msgid "-L Local → Remote"
+msgstr "-L ローカル → リモート"
+
+msgid "-R Remote → Local"
+msgstr "-R リモート → ローカル"
+
 msgid "/dev/cu.usbserial or COM3"
 msgstr "/dev/cu.usbserial or COM3"
 
@@ -418,6 +427,9 @@ msgstr "端末の既定のサイズ"
 msgid "Default terminal text color"
 msgstr "端末の既定の文字色"
 
+msgid "Default: {}"
+msgstr "既定値: {}"
+
 msgid "Delete"
 msgstr "削除"
 
@@ -450,6 +462,9 @@ msgstr "宛先"
 
 msgid "Destination host:port or Unix socket path"
 msgstr "接続先 ホスト:ポート または Unix ソケットのパス"
+
+msgid "Destination reachable from the SSH server"
+msgstr "SSH サーバーから接続できる転送先"
 
 msgid "Destination: {0}"
 msgstr "転送先: {0}"
@@ -498,9 +513,6 @@ msgstr "複製"
 
 msgid "Duplicate Group"
 msgstr "グループを複製"
-
-msgid "Dynamic SOCKS5 (-D)"
-msgstr "動的 SOCKS5 (-D)"
 
 msgid "ETA"
 msgstr "残り時間"
@@ -769,9 +781,6 @@ msgstr "待受ポートまたは Unix ソケットのパス"
 msgid "Loading..."
 msgstr "読み込み中…"
 
-msgid "Local (-L)"
-msgstr "ローカル (-L)"
-
 msgid "Local SFTP file open snapshot limit in MiB"
 msgstr "ローカルSFTPファイルを開く際のコピー上限（MiB）"
 
@@ -787,6 +796,9 @@ msgstr "ローカルXサーバーのプロバイダー"
 msgid "Local default directory"
 msgstr "ローカルの既定ディレクトリ"
 
+msgid "Local destination"
+msgstr "ローカルの転送先"
+
 msgid "Local file already exists"
 msgstr "ローカルファイルは既に存在します"
 
@@ -801,6 +813,9 @@ msgstr "ローカルファイル: {0} - 更新日時: {1}"
 
 msgid "Local files"
 msgstr "ローカルファイル"
+
+msgid "Local listening endpoint"
+msgstr "ローカルの待ち受け先"
 
 msgid "Local port (0 for automatic)"
 msgstr "ローカルポート（0 で自動割り当て）"
@@ -1153,9 +1168,6 @@ msgstr "シリアルポートを再検出"
 msgid "Remembered password storage"
 msgstr "保存するパスワードの保存先"
 
-msgid "Remote (-R)"
-msgstr "リモート (-R)"
-
 msgid "Remote and local file pane sizes"
 msgstr "リモート／ローカルのファイルペインのサイズ"
 
@@ -1185,6 +1197,9 @@ msgstr "リモートファイル：{0} - 更新日時：{1}"
 
 msgid "Remote files"
 msgstr "リモートファイル"
+
+msgid "Remote listening endpoint"
+msgstr "リモートの待ち受け先"
 
 msgid "Remote sample rate"
 msgstr "リモートのサンプルレート"
@@ -1275,6 +1290,9 @@ msgstr "右クリックで常に貼り付け"
 
 msgid "Right-click copy or paste"
 msgstr "右クリックでコピーまたは貼り付け"
+
+msgid "Rule saved. Could not start forwarding."
+msgstr "ルールを保存しました。ポート転送を開始できませんでした。"
 
 msgid "Run"
 msgstr "実行"

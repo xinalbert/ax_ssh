@@ -16,6 +16,15 @@ msgstr "%"
 msgid "+"
 msgstr "+"
 
+msgid "-D SOCKS5 proxy"
+msgstr "-D Проксі SOCKS5"
+
+msgid "-L Local → Remote"
+msgstr "-L Локально → Віддалено"
+
+msgid "-R Remote → Local"
+msgstr "-R Віддалено → Локально"
+
 msgid "/dev/cu.usbserial or COM3"
 msgstr "/dev/cu.usbserial або COM3"
 
@@ -418,6 +427,9 @@ msgstr "Типовий розмір термінала"
 msgid "Default terminal text color"
 msgstr "Типовий колір тексту термінала"
 
+msgid "Default: {}"
+msgstr "Типово: {}"
+
 msgid "Delete"
 msgstr "Видалити"
 
@@ -450,6 +462,9 @@ msgstr "Призначення"
 
 msgid "Destination host:port or Unix socket path"
 msgstr "Вузол:порт або шлях до сокета Unix"
+
+msgid "Destination reachable from the SSH server"
+msgstr "Призначення, доступне із сервера SSH"
 
 msgid "Destination: {0}"
 msgstr "Призначення: {0}"
@@ -498,9 +513,6 @@ msgstr "Дублювати"
 
 msgid "Duplicate Group"
 msgstr "Дублювати групу"
-
-msgid "Dynamic SOCKS5 (-D)"
-msgstr "Динамічний SOCKS5 (-D)"
 
 msgid "ETA"
 msgstr "Залишилося"
@@ -769,9 +781,6 @@ msgstr "Порт прослуховування або шлях до сокет�
 msgid "Loading..."
 msgstr "Завантаження…"
 
-msgid "Local (-L)"
-msgstr "Локальний (-L)"
-
 msgid "Local SFTP file open snapshot limit in MiB"
 msgstr "Обмеження локальної копії перед відкриттям файлів SFTP у MiB"
 
@@ -787,6 +796,9 @@ msgstr "Постачальник локального X-сервера"
 msgid "Local default directory"
 msgstr "Типовий локальний каталог"
 
+msgid "Local destination"
+msgstr "Локальне призначення"
+
 msgid "Local file already exists"
 msgstr "Локальний файл уже існує"
 
@@ -801,6 +813,9 @@ msgstr "Локальний файл: {0} - Змінено: {1}"
 
 msgid "Local files"
 msgstr "Локальні файли"
+
+msgid "Local listening endpoint"
+msgstr "Локальна точка прослуховування"
 
 msgid "Local port (0 for automatic)"
 msgstr "Локальний порт (0 — автоматично)"
@@ -1153,9 +1168,6 @@ msgstr "Оновити послідовні порти"
 msgid "Remembered password storage"
 msgstr "Зберігання збережених паролів"
 
-msgid "Remote (-R)"
-msgstr "Віддалений (-R)"
-
 msgid "Remote and local file pane sizes"
 msgstr "Розміри панелей віддалених і локальних файлів"
 
@@ -1185,6 +1197,9 @@ msgstr "Віддалений файл: {0} - Змінено: {1}"
 
 msgid "Remote files"
 msgstr "Віддалені файли"
+
+msgid "Remote listening endpoint"
+msgstr "Віддалена точка прослуховування"
 
 msgid "Remote sample rate"
 msgstr "Віддалена частота дискретизації"
@@ -1275,6 +1290,9 @@ msgstr "Права кнопка завжди вставляє"
 
 msgid "Right-click copy or paste"
 msgstr "Копіювання або вставлення правою кнопкою"
+
+msgid "Rule saved. Could not start forwarding."
+msgstr "Правило збережено. Не вдалося запустити перенаправлення."
 
 msgid "Run"
 msgstr "Виконати"

@@ -16,6 +16,15 @@ msgstr "%"
 msgid "+"
 msgstr "+"
 
+msgid "-D SOCKS5 proxy"
+msgstr "-D SOCKS5 代理"
+
+msgid "-L Local → Remote"
+msgstr "-L 本机 → 远端"
+
+msgid "-R Remote → Local"
+msgstr "-R 远端 → 本机"
+
 msgid "/dev/cu.usbserial or COM3"
 msgstr "/dev/cu.usbserial or COM3"
 
@@ -418,6 +427,9 @@ msgstr "默认终端尺寸"
 msgid "Default terminal text color"
 msgstr "默认终端文字颜色"
 
+msgid "Default: {}"
+msgstr "默认：{}"
+
 msgid "Delete"
 msgstr "删除"
 
@@ -450,6 +462,9 @@ msgstr "目标"
 
 msgid "Destination host:port or Unix socket path"
 msgstr "目标主机:端口或 Unix 套接字路径"
+
+msgid "Destination reachable from the SSH server"
+msgstr "SSH 服务器可访问的目标"
 
 msgid "Destination: {0}"
 msgstr "目标：{0}"
@@ -498,9 +513,6 @@ msgstr "创建副本"
 
 msgid "Duplicate Group"
 msgstr "创建组副本"
-
-msgid "Dynamic SOCKS5 (-D)"
-msgstr "动态 SOCKS5（-D）"
 
 msgid "ETA"
 msgstr "预计剩余"
@@ -769,9 +781,6 @@ msgstr "监听端口或 Unix 套接字路径"
 msgid "Loading..."
 msgstr "正在加载..."
 
-msgid "Local (-L)"
-msgstr "本地（-L）"
-
 msgid "Local SFTP file open snapshot limit in MiB"
 msgstr "SFTP 本地文件打开快照上限（MiB）"
 
@@ -787,6 +796,9 @@ msgstr "本地 X server 提供程序"
 msgid "Local default directory"
 msgstr "本地默认目录"
 
+msgid "Local destination"
+msgstr "本机目标"
+
 msgid "Local file already exists"
 msgstr "本地文件已存在"
 
@@ -801,6 +813,9 @@ msgstr "本地文件：{0} - 修改时间：{1}"
 
 msgid "Local files"
 msgstr "本地文件"
+
+msgid "Local listening endpoint"
+msgstr "本机监听端点"
 
 msgid "Local port (0 for automatic)"
 msgstr "本地端口（0 为自动分配）"
@@ -1153,9 +1168,6 @@ msgstr "刷新串口"
 msgid "Remembered password storage"
 msgstr "已记住密码的存储位置"
 
-msgid "Remote (-R)"
-msgstr "远程（-R）"
-
 msgid "Remote and local file pane sizes"
 msgstr "远端和本地文件窗格大小"
 
@@ -1185,6 +1197,9 @@ msgstr "远端文件：{0} - 修改时间：{1}"
 
 msgid "Remote files"
 msgstr "远端文件"
+
+msgid "Remote listening endpoint"
+msgstr "远端监听端点"
 
 msgid "Remote sample rate"
 msgstr "远端采样率"
@@ -1275,6 +1290,9 @@ msgstr "右键始终粘贴"
 
 msgid "Right-click copy or paste"
 msgstr "右键复制或粘贴"
+
+msgid "Rule saved. Could not start forwarding."
+msgstr "规则已保存。启动转发失败。"
 
 msgid "Run"
 msgstr "运行"

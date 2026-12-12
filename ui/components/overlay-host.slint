@@ -84,7 +84,7 @@ export component OverlayHost inherits Rectangle {
         root.forwarding-manager-details = "";
         root.forwarding-manager-busy = false;
         root.forwarding-manager-action = action;
-        if action == "check" {
+        if action == "check" || action == "start" {
             root.submit-forwarding-manager({ action: action, original: row });
         }
     }

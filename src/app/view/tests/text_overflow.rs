@@ -384,6 +384,7 @@ fn forwarding_manager_keeps_table_compact_and_description_on_tab_hover() {
             harness.settle();
             for (column, cell) in [
                 ("Server", "First SSH host"),
+                ("Mode", "-L Local → Remote"),
                 ("Listen", "127.0.0.1:19082"),
                 ("Destination", "localhost:82"),
             ] {
@@ -395,6 +396,7 @@ fn forwarding_manager_keeps_table_compact_and_description_on_tab_hover() {
                     "{column} at {width}px"
                 );
             }
+            displayed_text(&harness, "-R Remote → Local");
             let mut ancestor = Some(displayed_text(&harness, "Second SSH host"));
             let viewport = loop {
                 let item = ancestor.expect("forwarding ListView viewport");
@@ -447,6 +449,7 @@ fn forwarding_manager_keeps_table_compact_and_description_on_tab_hover() {
             harness.settle();
         };
         super::wire_menu_helpers(ui);
+        crate::app::ssh_tools::wire_form(ui);
         let checked = std::rc::Rc::new(std::cell::RefCell::new(None));
         let received = checked.clone();
         ui.on_forwarding_manager_submit(move |request, revision| {
@@ -572,24 +575,66 @@ fn forwarding_manager_keeps_table_compact_and_description_on_tab_hover() {
         );
         assert_eq!(first_icon.as_slice(), &popup_icons[..1]);
         assert_ne!(first_icon, second_icon);
-        for (placeholder, value) in [
-            ("Listening port or Unix socket path", "19080"),
-            (
-                "Destination host:port or Unix socket path",
-                "localhost:8080",
-            ),
-        ] {
-            click(placeholder);
+        let enter = |value: &str| {
             ui.window()
                 .dispatch_event(WindowEvent::KeyPressed { text: value.into() });
             ui.window()
                 .dispatch_event(WindowEvent::KeyReleased { text: value.into() });
             harness.settle();
-        }
+        };
+        displayed_text(&harness, "Local listening endpoint");
+        displayed_text(&harness, "Destination reachable from the SSH server");
+        click("Listening port or Unix socket path");
+        enter("19080");
+        displayed_text(&harness, "Default: 127.0.0.1:19080");
         click("Save");
         let (request, revision) = checked.borrow_mut().take().expect("new rule request");
         assert_eq!(request.action, "new");
         assert_eq!(request.profile_id, "first");
+        assert_eq!(request.target, "127.0.0.1:19080");
+        assert!(request.enabled);
+        ui.invoke_finish_forwarding_manager(
+            revision,
+            "listening".into(),
+            "Local · 19080 → 127.0.0.1:19080".into(),
+        );
+        harness.settle();
+        displayed_text(&harness, "Forwarding is listening.");
+        assert!(find_displayed_text(&harness, "Save").is_none());
+        click("Close");
+        assert!(!ui.get_modal_open());
+
+        right_click(second.y);
+        harness.press_key(Key::Home);
+        for _ in 0..3 {
+            harness.press_key(Key::DownArrow);
+        }
+        harness.press_key(Key::Return);
+        let (request, revision) = checked.borrow_mut().take().expect("row start request");
+        assert_eq!(request.action, "start");
+        assert_eq!(request.original.profile_id, "second");
+        ui.invoke_finish_forwarding_manager(revision, "listening".into(), "".into());
+        harness.settle();
+        displayed_text(&harness, "Forwarding is listening.");
+        click("Close");
+        assert!(!ui.get_modal_open());
+
+        right_click(second.y);
+        harness.press_key(Key::End);
+        harness.press_key(Key::Return);
+        displayed_text(&harness, "Group / Second SSH host");
+        click("Listening port or Unix socket path");
+        enter("0");
+        displayed_text(&harness, "Destination host:port or Unix socket path");
+        click("Save");
+        assert!(checked.borrow().is_none());
+        click("Destination host:port or Unix socket path");
+        enter("192.0.2.10:8080");
+        click("Save");
+        let (request, revision) = checked.borrow_mut().take().expect("explicit destination");
+        assert_eq!(request.profile_id, "second");
+        assert_eq!(request.listen, "0");
+        assert_eq!(request.target, "192.0.2.10:8080");
         ui.invoke_finish_forwarding_manager(revision, "saved".into(), "".into());
         harness.settle();
         assert!(!ui.get_modal_open());

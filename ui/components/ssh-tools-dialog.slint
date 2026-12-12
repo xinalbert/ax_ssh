@@ -1,7 +1,7 @@
 import { ElidedButton } from "elided-controls.slint";
 import { FlatTextEdit } from "flat-text-edit.slint";
 import { FlatTextInput } from "flat-text-input.slint";
-import { ForwardingFields } from "forwarding-fields.slint";
+import { ForwardingFields, ForwardingForm } from "forwarding-fields.slint";
 import { ThemedComboBox } from "themed-combo-box.slint";
 import { ModalFrame } from "modal-frame.slint";
 import { Theme } from "../theme.slint";
@@ -29,9 +29,11 @@ export component SshToolsDialog inherits ModalFrame {
     callback close();
 
     private property <bool> command-mode: root.mode == "exec";
+    private property <string> destination: ForwardingForm.destination(root.forward-mode,
+        root.listen, root.target);
 
     dialog-width: Theme.host-dialog-width;
-    dialog-height: root.command-mode || root.history-options.length == 0 ? 360px : 430px;
+    dialog-height: root.command-mode || root.history-options.length == 0 ? 360px : 460px;
     dismissed => { root.close(); }
 
     VerticalLayout {
@@ -84,7 +86,7 @@ export component SshToolsDialog inherits ModalFrame {
                 toggled => {
                     root.history-toggle(
                         root.listen,
-                        root.target,
+                        root.destination,
                         root.forward-mode == 0 ? "local" : root.forward-mode == 1 ? "remote" : "dynamic",
                         root.history-enabled,
                     );
@@ -116,10 +118,10 @@ export component SshToolsDialog inherits ModalFrame {
                 text: root.command-mode ? @tr("Run") : @tr("Start forwarding");
                 enabled: !root.busy && (root.command-mode ? !root.command.is-empty
                     : !root.listen.is-empty
-                        && (root.forward-mode == 2 || !root.target.is-empty));
+                        && (root.forward-mode == 2 || !root.destination.is-empty));
                 clicked => {
                     if root.command-mode { root.submit(root.command, "", ""); }
-                    else { root.submit(root.listen, root.target,
+                    else { root.submit(root.listen, root.destination,
                         root.forward-mode == 0 ? "local" : root.forward-mode == 1 ? "remote" : "dynamic"); }
                 }
             }

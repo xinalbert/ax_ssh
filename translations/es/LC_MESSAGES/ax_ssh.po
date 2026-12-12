@@ -16,6 +16,15 @@ msgstr "%"
 msgid "+"
 msgstr "+"
 
+msgid "-D SOCKS5 proxy"
+msgstr "-D Proxy SOCKS5"
+
+msgid "-L Local → Remote"
+msgstr "-L Local → Remoto"
+
+msgid "-R Remote → Local"
+msgstr "-R Remoto → Local"
+
 msgid "/dev/cu.usbserial or COM3"
 msgstr "/dev/cu.usbserial o COM3"
 
@@ -418,6 +427,9 @@ msgstr "Tamaño predeterminado del terminal"
 msgid "Default terminal text color"
 msgstr "Color de texto predeterminado del terminal"
 
+msgid "Default: {}"
+msgstr "Predeterminado: {}"
+
 msgid "Delete"
 msgstr "Eliminar"
 
@@ -450,6 +462,9 @@ msgstr "Destino"
 
 msgid "Destination host:port or Unix socket path"
 msgstr "Destino host:puerto o ruta del socket Unix"
+
+msgid "Destination reachable from the SSH server"
+msgstr "Destino accesible desde el servidor SSH"
 
 msgid "Destination: {0}"
 msgstr "Destino: {0}"
@@ -498,9 +513,6 @@ msgstr "Duplicar"
 
 msgid "Duplicate Group"
 msgstr "Duplicar grupo"
-
-msgid "Dynamic SOCKS5 (-D)"
-msgstr "SOCKS5 dinámico (-D)"
 
 msgid "ETA"
 msgstr "Tiempo restante"
@@ -769,9 +781,6 @@ msgstr "Puerto de escucha o ruta del socket Unix"
 msgid "Loading..."
 msgstr "Cargando…"
 
-msgid "Local (-L)"
-msgstr "Local (-L)"
-
 msgid "Local SFTP file open snapshot limit in MiB"
 msgstr "Límite de copia local antes de abrir archivos SFTP en MiB"
 
@@ -787,6 +796,9 @@ msgstr "Proveedor de servidor X local"
 msgid "Local default directory"
 msgstr "Directorio local predeterminado"
 
+msgid "Local destination"
+msgstr "Destino local"
+
 msgid "Local file already exists"
 msgstr "El archivo local ya existe"
 
@@ -801,6 +813,9 @@ msgstr "Archivo local: {0} - Modificado: {1}"
 
 msgid "Local files"
 msgstr "Archivos locales"
+
+msgid "Local listening endpoint"
+msgstr "Punto de escucha local"
 
 msgid "Local port (0 for automatic)"
 msgstr "Puerto local (0 para automático)"
@@ -1153,9 +1168,6 @@ msgstr "Actualizar puertos serie"
 msgid "Remembered password storage"
 msgstr "Almacenamiento de contraseñas guardadas"
 
-msgid "Remote (-R)"
-msgstr "Remoto (-R)"
-
 msgid "Remote and local file pane sizes"
 msgstr "Tamaños de paneles de archivos remotos y locales"
 
@@ -1185,6 +1197,9 @@ msgstr "Archivo remoto: {0} - Modificado: {1}"
 
 msgid "Remote files"
 msgstr "Archivos remotos"
+
+msgid "Remote listening endpoint"
+msgstr "Punto de escucha remoto"
 
 msgid "Remote sample rate"
 msgstr "Frecuencia de muestreo remota"
@@ -1275,6 +1290,9 @@ msgstr "El clic derecho siempre pega"
 
 msgid "Right-click copy or paste"
 msgstr "Copiar o pegar con clic derecho"
+
+msgid "Rule saved. Could not start forwarding."
+msgstr "Regla guardada. No se pudo iniciar el reenvío."
 
 msgid "Run"
 msgstr "Ejecutar"
