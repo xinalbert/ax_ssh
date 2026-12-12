@@ -39,7 +39,7 @@ or build dependency.
 
 ## Dependency baseline
 
-The lockfile uses Tokio 1.54.1, arboard 3.7.0, serde_json 1.0.154, uuid 1.29.3,
+The lockfile uses Tokio 1.54.1, arboard 3.7.0, serde_json 1.0.157, uuid 1.29.3,
 notify 8.2.2, russh 0.65.4, rubato 5.1.0, rand 0.10.4, and base64 0.23.1. CPAL stays pinned
 to 0.17.3 to preserve macOS 11 support. Slint and its local patches remain on
 1.18.1. notify 8.2.2 requires Rust 1.88, within the application's Rust 1.92

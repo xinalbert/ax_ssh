@@ -35,7 +35,7 @@ macOS 麦克风测试应运行含麦克风用途声明的打包 `.app`；
 
 ## 依赖基线
 
-锁文件使用 Tokio 1.54.1、arboard 3.7.0、serde_json 1.0.154、uuid 1.29.3、
+锁文件使用 Tokio 1.54.1、arboard 3.7.0、serde_json 1.0.157、uuid 1.29.3、
 notify 8.2.2、russh 0.65.4、rubato 5.1.0、rand 0.10.4 和 base64 0.23.1。CPAL 仍固定为
 0.17.3，以保留 macOS 11 支持；Slint 及其本地补丁保持 1.18.1。notify 8.2.2 要求 Rust 1.88，
 仍符合应用的 Rust 1.92 基线，并修复 Windows watcher 关闭死锁。

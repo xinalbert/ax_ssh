@@ -40,7 +40,7 @@ sha1 = "0.11.0"
 sha2 = "0.11.1"
 open = "5.3.6"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1.0.154"
+serde_json = "1.0.157"
 slint = { version = "1.18.1", default-features = false, features = ["backend-winit", "compat-1-2", "raw-window-handle-06", "renderer-skia", "renderer-software", "std", "unstable-fontique-011", "unstable-winit-030"] }
 sys-locale = "0.3.2"
 tempfile = "=3.27.0"
@@ -83,7 +83,7 @@ raw-window-handle = "0.6.2"
 [build-dependencies]
 embed-resource = "3.0.9"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1.0.154"
+serde_json = "1.0.157"
 slint-build = "1.18.1"
 
 [patch.crates-io]
