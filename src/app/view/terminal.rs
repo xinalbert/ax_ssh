@@ -929,18 +929,34 @@ fn terminal_cursor_state(
         .unwrap_or(snapshot.cursor_column);
     let column = visual_column.min(i32::MAX as usize) as i32;
     let cells = snapshot.cursor_cells.clamp(1, 2) as i32;
-    let shaped_run = line
-        .filter(|_| {
-            snapshot.cursor_visible
-                && snapshot.cursor_shape == ax_ssh::terminal::TerminalCursorShape::Block
-        })
+    let block_line = line.filter(|_| {
+        snapshot.cursor_visible
+            && snapshot.cursor_shape == ax_ssh::terminal::TerminalCursorShape::Block
+    });
+    let covers_cursor = |start: i32, width: i32| {
+        column >= start && column.saturating_add(cells) <= start.saturating_add(width)
+    };
+    let shaped_run = block_line
         .and_then(|line| {
-            line.shaped_runs.iter().find(|run| {
-                column >= run.column
-                    && column.saturating_add(cells) <= run.column.saturating_add(run.cells)
-            })
+            line.shaped_runs
+                .iter()
+                .find(|run| covers_cursor(run.column, run.cells))
         })
         .unwrap_or_default();
+    let symbol_path = block_line
+        .and_then(|line| {
+            line.runs
+                .iter()
+                .find(|run| run.column == column && !run.symbol_path.is_empty())
+        })
+        .map_or_else(SharedString::default, |run| run.symbol_path);
+    let symbol_stroke = block_line
+        .and_then(|line| {
+            line.runs
+                .iter()
+                .find(|run| run.column == column && !run.symbol_path.is_empty())
+        })
+        .is_some_and(|run| run.symbol_stroke);
     TerminalCursorState {
         row: snapshot.cursor_row.min(i32::MAX as usize) as i32,
         column,
@@ -951,6 +967,8 @@ fn terminal_cursor_state(
         color: to_slint_color(renderer.cursor_color(snapshot.cursor_color)),
         text: snapshot.cursor_text.as_str().into(),
         shaped_run,
+        symbol_path,
+        symbol_stroke,
         font_role: terminal_font_role(super::super::terminal_render::text_font_role(
             &snapshot.cursor_text,
         )),

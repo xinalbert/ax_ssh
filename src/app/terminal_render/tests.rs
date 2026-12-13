@@ -41,14 +41,14 @@ fn terminal_symbols_choose_text_fonts_but_explicit_emoji_keeps_its_presentation(
             "rendering must not rewrite source Unicode"
         );
         assert_eq!(terminal.snapshot().cursor_column, column);
-        if text.chars().count() > 1 {
+        if text.chars().count() > 1 && run.geometry.is_empty() {
             assert!(!run.fixed_spacing);
         }
     }
 }
 
 #[test]
-fn braille_patterns_keep_their_source_cells_and_colors_with_the_symbol_font() {
+fn braille_patterns_keep_their_source_cells_and_colors_as_cell_geometry() {
     let text = ('\u{2800}'..='\u{28ff}').collect::<String>();
     let mut terminal = ax_ssh::terminal::TerminalModel::new(260, 3, 10);
     terminal.process(format!("\x1b[38;2;30;210;80m{text}\x1b[0mA").as_bytes());
@@ -61,9 +61,13 @@ fn braille_patterns_keep_their_source_cells_and_colors_with_the_symbol_font() {
     let mut symbols = String::new();
     for run in runs.iter().take_while(|run| run.column < 256) {
         assert_eq!(run.font_role, FontRole::Symbol, "{:?}", run.text);
-        assert_eq!((run.column, run.cells), (column, run.text.chars().count()));
+        assert_eq!((run.column, run.cells), (column, 1));
         assert_eq!(run.foreground, RgbColor::new(30, 210, 80));
-        assert!(run.geometry.is_empty());
+        assert!(!run.geometry.symbol.is_empty());
+        assert_eq!(
+            run.geometry.symbol.matches(" Z ").count(),
+            (run.text.chars().next().unwrap() as u32 - 0x2800).count_ones() as usize
+        );
         symbols.push_str(&run.text);
         column += run.cells;
     }
@@ -78,24 +82,49 @@ fn braille_patterns_keep_their_source_cells_and_colors_with_the_symbol_font() {
 }
 
 #[test]
-fn compatible_symbol_runs_batch_without_crossing_style_or_combining_boundaries() {
+fn terminal_arrows_use_cell_geometry_without_crossing_style_or_combining_boundaries() {
     let mut terminal = ax_ssh::terminal::TerminalModel::new(80, 3, 10);
     terminal.process("←↑→\x1b[31m↓\x1b[0me\u{301}中⏺\u{fe0f}".as_bytes());
     let before = terminal.snapshot();
     let expected_column = before.cursor_column;
     let rendered = render_terminal(before, settings());
     let runs = &rendered.lines[0].runs;
-    assert_eq!(runs[0].text, "←↑→");
-    assert_eq!((runs[0].column, runs[0].cells), (0, 3));
-    assert!(runs[0].fixed_spacing);
-    assert_eq!(runs[1].text, "↓");
-    assert_eq!(runs[1].column, 3);
-    assert_eq!(runs[2].text, "e\u{301}");
-    assert!(!runs[2].fixed_spacing);
-    assert_eq!(runs[3].text, "中");
-    assert_eq!(runs[3].cells, 2);
-    assert_eq!(runs[4].font_role, FontRole::Emoji);
+    for (column, arrow) in ["←", "↑", "→"].into_iter().enumerate() {
+        assert_eq!(runs[column].text, arrow);
+        assert_eq!((runs[column].column, runs[column].cells), (column, 1));
+        assert!(runs[column].fixed_spacing);
+        assert!(!runs[column].geometry.symbol.is_empty());
+    }
+    assert_eq!(runs[3].text, "↓");
+    assert_eq!(runs[3].column, 3);
+    assert!(!runs[3].geometry.symbol.is_empty());
+    assert_eq!(runs[4].text, "e\u{301}");
+    assert!(!runs[4].fixed_spacing);
+    assert_eq!(runs[5].text, "中");
+    assert_eq!(runs[5].cells, 2);
+    assert_eq!(runs[6].font_role, FontRole::Emoji);
     assert_eq!(terminal.snapshot().cursor_column, expected_column);
+}
+
+#[test]
+fn bent_arrows_and_key_modifiers_keep_their_ansi_cells_as_stroked_geometry() {
+    let symbols = "⌘⌃←↑→↓↰↱↲↳↴↵⎿";
+    let mut terminal = ax_ssh::terminal::TerminalModel::new(80, 3, 10);
+    terminal.process(format!("\x1b[38;2;30;210;80m{symbols}\x1b[0m\x1b[1;1H").as_bytes());
+    let selected = terminal.selection_text(0, 0, 0, symbols.chars().count() - 1);
+    let rendered = render_terminal(terminal.snapshot(), settings());
+    let runs = &rendered.lines[0].runs;
+
+    for (column, (symbol, run)) in symbols.chars().zip(runs).enumerate() {
+        assert_eq!(run.text, symbol.to_string());
+        assert_eq!((run.column, run.cells), (column, 1));
+        assert_eq!(run.foreground, RgbColor::new(30, 210, 80));
+        assert!(!run.geometry.symbol.is_empty(), "{symbol}");
+        assert!(run.geometry.symbol_stroke, "{symbol}");
+        assert!(run.geometry.light.is_empty(), "{symbol}");
+    }
+    assert_eq!(selected, symbols);
+    assert_eq!(terminal.snapshot().cursor_column, 0);
 }
 
 #[test]
@@ -332,7 +361,7 @@ fn shortcut_modifiers_use_the_shortcut_font_without_moving_or_rewriting_the_lett
         assert_eq!((key.column, key.cells), (4, 1));
         assert_eq!(symbol.font_role, FontRole::Shortcut);
         assert_eq!(key.font_role, FontRole::Primary);
-        assert!(symbol.geometry.is_empty());
+        assert!(!symbol.geometry.symbol.is_empty());
         assert!(key.geometry.is_empty());
         assert_eq!(symbol.foreground, key.foreground);
         assert_eq!(
@@ -412,8 +441,17 @@ fn text_symbol_fallback_keeps_program_colors_and_original_characters() {
     assert_eq!(circles.len(), 2);
     assert_eq!(circles[0].foreground, RgbColor::new(225, 40, 60));
     assert_eq!(circles[1].foreground, RgbColor::new(30, 210, 80));
-    assert!(circles.iter().all(|run| run.font_role == FontRole::Symbol));
-    assert!(runs.iter().all(|run| run.geometry.is_empty()));
+    assert!(circles.iter().all(|run| !run.geometry.symbol.is_empty()));
+    assert!(
+        runs.iter()
+            .filter(|run| matches!(run.text.as_str(), "↳" | "⎿"))
+            .all(|run| !run.geometry.symbol.is_empty())
+    );
+    assert!(
+        runs.iter()
+            .filter(|run| !matches!(run.text.as_str(), "⏺" | "↳" | "⎿"))
+            .all(|run| run.geometry.is_empty())
+    );
     let joined = runs.iter().map(|run| run.text.as_str()).collect::<String>();
     assert_eq!(joined.trim_end(), format!("{text}⏺⏺"));
     assert_eq!(terminal.snapshot().cursor_column, cursor);

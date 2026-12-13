@@ -1207,13 +1207,20 @@ target indication is an interaction-only underline. Bundled fonts appear before
 discovered system monospace fonts in both font lists. AxSSH measures the selected
 Terminal font's actual cell advances. If they are not equal, it uses JetBrains
 Mono for the grid without changing the saved choice. Missing Han glyphs use
-bundled Maple Mono NF CN first. Text symbols such as `⏺` and `↴` explicitly use
-Iosevka Term; missing text glyphs then use automatically discovered system
-monospace fonts and preserved platform fallbacks. Coverage depends on installed
-fonts. Symbols retain the program's ANSI foreground color, so a text circle can
-change colors without becoming a color emoji. Explicit emoji sequences and
-default emoji keep emoji presentation. Restored and retried terminals initialize
+bundled Maple Mono NF CN first. AxSSH draws single-cell arrows, tree connectors,
+Braille patterns, and the text forms of `⌘` and `⌃` using terminal-cell geometry.
+The Braille dots follow the encoded pattern, including a blank U+2800 frame.
+These paths retain the program's ANSI foreground color and original copied
+characters. Other text symbols use Iosevka Term, then automatically discovered
+system monospace fonts and preserved platform fallbacks. Explicit emoji
+sequences and default emoji keep emoji presentation. Restored and retried terminals initialize
 the same font fallbacks automatically.
+
+AxSSH draws single-cell text forms of `•`, `◦`, `●`, `○`, and `⏺` as centered
+terminal geometry. It also draws arrows such as `↴`, tree-output marks such as
+`↳` and `⎿`, Braille spinner frames, and the `⌘` and `⌃` shortcut symbols.
+The glyph and its color still follow the program's output, so these symbols
+look consistent across selected terminal fonts while retaining ANSI colors.
 
 Joined emoji such as `👩‍💻`, `👋🏽`, and `🇨🇳` occupy two cells and are copied as
 one glyph. Keycaps and emoji presentation selectors can expand a glyph to

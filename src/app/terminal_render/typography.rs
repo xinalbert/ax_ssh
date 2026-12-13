@@ -60,16 +60,25 @@ pub(super) fn prepare(runs: Vec<RenderedTerminalRun>) -> Vec<RenderedTerminalRun
     let mut result: Vec<RenderedTerminalRun> = Vec::with_capacity(runs.len());
     for mut run in runs {
         run.font_role = font_role(&run.text);
+        if run.cells == 1 && run.text_size == 0 && run.geometry.set_symbol(&run.text) {
+            run.fixed_spacing = run.text.chars().next().is_some_and(fixed_symbol);
+            result.push(run);
+            continue;
+        }
         let characters = run.text.chars().count();
-        // A wide base plus a zero-width mark can also have cells == scalars.
-        // Only the domain's known box-line batches may be split into cells;
-        // every other multi-scalar composition must remain intact.
+        // A drawable symbol may share an upstream run with neighboring text.
+        // Split only code points that each have a known single-cell advance;
+        // combining and joined sequences therefore remain together.
         let simple = run.cells == characters
             && (characters == 1
                 || run
                     .text
                     .chars()
-                    .all(|ch| matches!(ch as u32, 0x2500..=0x257f)));
+                    .all(|ch| matches!(ch as u32, 0x2500..=0x257f))
+                || run.text.chars().any(single_cell_symbol)
+                    && run.text.chars().all(|ch| {
+                        single_cell_symbol(ch) || fixed_symbol(ch) || ch.is_ascii() || ch == '·'
+                    }));
         if run.text_size != 0 || !simple || run.font_role == FontRole::Emoji || run.text.is_ascii()
         {
             result.push(run);
@@ -85,7 +94,9 @@ pub(super) fn prepare(runs: Vec<RenderedTerminalRun>) -> Vec<RenderedTerminalRun
             cell.font_role = font_role(&cell.text);
             cell.fixed_spacing = fixed_symbol(character);
             cell.geometry = GlyphPaths::default();
-            cell.geometry.append(character, 0);
+            if !cell.geometry.set_symbol(&cell.text) {
+                cell.geometry.append(character, 0);
+            }
             if let Some(previous) = result.last_mut()
                 && can_append(previous, &cell)
             {
@@ -311,7 +322,9 @@ fn escape_markup_text(output: &mut String, text: &str) {
 }
 
 fn can_append(left: &RenderedTerminalRun, right: &RenderedTerminalRun) -> bool {
-    let geometry = !left.geometry.is_empty()
+    let geometry = left.geometry.symbol.is_empty()
+        && right.geometry.symbol.is_empty()
+        && !left.geometry.is_empty()
         && !right.geometry.is_empty()
         && left.geometry.opacity == right.geometry.opacity;
     let symbols = left.geometry.is_empty()
@@ -319,6 +332,29 @@ fn can_append(left: &RenderedTerminalRun, right: &RenderedTerminalRun) -> bool {
         && left.fixed_spacing
         && right.fixed_spacing;
     (geometry || symbols) && same_style(left, right)
+}
+
+fn single_cell_symbol(character: char) -> bool {
+    matches!(
+        character,
+        '•' | '◦'
+            | '●'
+            | '○'
+            | '⏺'
+            | '⌘'
+            | '⌃'
+            | '←'
+            | '↑'
+            | '→'
+            | '↓'
+            | '↰'
+            | '↱'
+            | '↲'
+            | '↳'
+            | '↴'
+            | '↵'
+            | '⎿'
+    ) || matches!(character as u32, 0x2800..=0x28ff)
 }
 
 fn same_style(left: &RenderedTerminalRun, right: &RenderedTerminalRun) -> bool {

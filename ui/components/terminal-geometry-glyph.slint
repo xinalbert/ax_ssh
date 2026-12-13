@@ -4,6 +4,8 @@ export component TerminalGeometryGlyph inherits Rectangle {
     in property <string> fill-path;
     in property <string> light-path;
     in property <string> heavy-path;
+    in property <string> symbol-path;
+    in property <bool> symbol-stroke;
     in property <color> glyph-color;
     private property <length> physical-pixel: 1phx;
     private property <length> light-width:
@@ -12,6 +14,20 @@ export component TerminalGeometryGlyph inherits Rectangle {
                 / root.physical-pixel) * root.physical-pixel);
     background: transparent;
 
+    if !root.symbol-path.is-empty : Path {
+        width: min(parent.width, parent.height);
+        height: self.width;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        viewbox-width: 128;
+        viewbox-height: 128;
+        commands: root.symbol-path;
+        fill: root.symbol-stroke ? transparent : root.glyph-color;
+        stroke: root.symbol-stroke ? root.glyph-color : transparent;
+        stroke-width: root.light-width;
+        stroke-line-cap: square;
+        fill-rule: evenodd;
+    }
     Path {
         width: parent.width;
         height: parent.height;

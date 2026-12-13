@@ -241,14 +241,16 @@ fn main_and_detached_terminals_render_symbol_batches_on_the_fixed_grid() {
             let harness = LayoutTestHarness::new();
             let ui = &harness.ui;
             let mut terminal = TerminalModel::new(80, 24, 10);
-            terminal
-                .process("←↑→\x1b[31m⏺\x1b[0m⏺\u{fe0f}中\r\n┌──┐\r\n█\u{e0b0}\x1b[1;4H".as_bytes());
+            terminal.process(
+                "⇐⇑⇒\x1b[31m⏺\x1b[0m⏺\u{fe0f}中\r\n┌──┐\r\n█\u{e0b0}\r\n⏺\u{fe0e}\x1b[1;4H"
+                    .as_bytes(),
+            );
             setup(&harness, detached, &mut terminal);
             for compact in [false, true] {
                 ui.set_terminal_compact_rendering(compact);
                 publish(ui, &mut terminal);
                 harness.settle();
-                let arrows = text_item(ui, "←↑→");
+                let arrows = text_item(ui, "⇐⇑⇒");
                 assert_eq!(text_family(&arrows), "Iosevka Term");
                 let measured = text_width(&harness, &arrows);
                 assert!(
@@ -256,28 +258,17 @@ fn main_and_detached_terminals_render_symbol_batches_on_the_fixed_grid() {
                     "batched symbols must match their allocated cells: {measured} vs {:?}",
                     arrows.geometry()
                 );
-                let record = text_item(ui, "⏺");
-                assert_eq!(text_family(&record), "Iosevka Term");
-                let mut record_count = 0;
-                ItemRc::new_root(WindowInner::from_pub(ui.window()).component()).visit_descendants(
-                    |item| {
-                        if item.is_visible()
-                            && let Some(text) = item.downcast::<ComplexText>()
-                            && ComplexText::FIELD_OFFSETS
-                                .text()
-                                .apply_pin(text.as_pin_ref())
-                                .get()
-                                == "⏺"
-                        {
-                            assert_eq!(text_family(item), "Iosevka Term");
-                            record_count += 1;
-                        }
-                        ControlFlow::<()>::Continue(())
-                    },
-                );
+                assert!(terminal_text_items(ui, "⏺").is_empty());
+                let pane = ui.get_terminal_panes().row_data(0).unwrap();
+                let runs = pane.terminal.render_lines.row_data(0).unwrap().runs;
+                let record = runs.iter().find(|run| run.text == "⏺").unwrap();
+                let cursor = pane.terminal.cursor_state.row_data(0).unwrap();
+                assert!(!record.symbol_path.is_empty());
+                assert_eq!(cursor.symbol_path, record.symbol_path);
+                let explicit_text = pane.terminal.render_lines.row_data(3).unwrap().runs;
                 assert_eq!(
-                    record_count, 2,
-                    "the block cursor must use the same symbol font"
+                    explicit_text.row_data(0).unwrap().symbol_path,
+                    record.symbol_path
                 );
                 let emoji = text_item(ui, "⏺\u{fe0f}");
                 let family = font_bridge::terminal_emoji_font_family();
@@ -285,7 +276,6 @@ fn main_and_detached_terminals_render_symbol_batches_on_the_fixed_grid() {
                     assert_eq!(text_family(&emoji), family);
                 }
                 assert_eq!(text_family(&text_item(ui, "中")), "JetBrains Mono");
-                let pane = ui.get_terminal_panes().row_data(0).unwrap();
                 let border = pane.terminal.render_lines.row_data(1).unwrap();
                 assert!(border.runs.iter().any(|run| !run.light_path.is_empty()));
                 let blocks = pane.terminal.render_lines.row_data(2).unwrap();
@@ -310,7 +300,8 @@ fn main_and_detached_terminals_render_symbol_batches_on_the_fixed_grid() {
             harness.settle();
             assert!(runs.iter().all(|run| run.light_path.is_empty()
                 && run.fill_path.is_empty()
-                && run.heavy_path.is_empty()));
+                && run.heavy_path.is_empty()
+                && run.symbol_path.is_empty()));
             assert!(text_item(ui, "plain").is_visible());
             assert_eq!(
                 focus,
@@ -323,6 +314,83 @@ fn main_and_detached_terminals_render_symbol_batches_on_the_fixed_grid() {
         })
         .join()
         .expect("terminal typography regression");
+    }
+}
+
+#[test]
+fn terminal_symbol_paths_keep_source_characters_colors_and_grid_positions() {
+    for detached in [false, true] {
+        std::thread::spawn(move || {
+            let harness = LayoutTestHarness::new();
+            let ui = &harness.ui;
+            let mut terminal = TerminalModel::new(80, 24, 10);
+            terminal.process(b"\x1b[2 q");
+            setup(&harness, detached, &mut terminal);
+            for compact in [false, true] {
+                ui.set_terminal_compact_rendering(compact);
+                for (frame, contours, channel) in [
+                    ('•', 1, 30),
+                    ('•', 1, 210),
+                    ('◦', 2, 30),
+                    ('●', 1, 210),
+                    ('○', 2, 30),
+                ] {
+                    terminal.process(
+                        format!("\r\x1b[38;2;{channel};80;120m{frame}{frame}\x1b[0m·\r").as_bytes(),
+                    );
+                    publish(ui, &mut terminal);
+                    harness.settle();
+                    let pane = ui.get_terminal_panes().row_data(0).unwrap();
+                    let runs = pane.terminal.render_lines.row_data(0).unwrap().runs;
+                    let text = frame.to_string();
+                    let paths = runs.iter().take(2).collect::<Vec<_>>();
+                    assert_eq!(paths.len(), 2);
+                    for (column, run) in paths.iter().enumerate() {
+                        assert_eq!(run.text, text);
+                        assert_eq!((run.column, run.cells), (column as i32, 1));
+                        assert_eq!(run.symbol_path.matches(" Z ").count(), contours);
+                        assert_eq!(run.foreground, slint::Color::from_rgb_u8(channel, 80, 120));
+                    }
+                    assert_eq!(runs.row_data(2).unwrap().column, 2);
+                    assert!(terminal_text_items(ui, &text).is_empty());
+                    assert_eq!(text_family(&text_item(ui, "·")), "JetBrains Mono");
+                    let cursor = pane.terminal.cursor_state.row_data(0).unwrap();
+                    assert_eq!(cursor.symbol_path, paths[0].symbol_path);
+                    let mut drawn = 0;
+                    ItemRc::new_root(WindowInner::from_pub(ui.window()).component())
+                        .visit_descendants(|item| {
+                            use i_slint_core::graphics::PathData;
+                            use i_slint_core::items::{FillRule, Path};
+
+                            if item.is_visible()
+                                && let Some(path) = item.downcast::<Path>()
+                                && path.as_pin_ref().fill_rule() == FillRule::Evenodd
+                                && let PathData::Commands(commands) = path.as_pin_ref().elements()
+                                && commands == paths[0].symbol_path
+                            {
+                                let (offset, events) =
+                                    path.as_pin_ref().fitted_path_events(item).unwrap();
+                                assert!(
+                                    events.to_fitted_path(offset).sample_at(0.25).is_some(),
+                                    "the renderer must parse a nonempty circular path"
+                                );
+                                let size = item.geometry().size;
+                                assert!((size.width - size.height).abs() < 0.01);
+                                drawn += 1;
+                            }
+                            ControlFlow::<()>::Continue(())
+                        });
+                    assert_eq!(drawn, 3, "two circles and their block cursor overlay");
+                    assert_eq!(
+                        terminal.selection_text(0, 0, 0, 2),
+                        format!("{frame}{frame}·")
+                    );
+                }
+            }
+            ui.hide().unwrap();
+        })
+        .join()
+        .expect("terminal circle geometry regression");
     }
 }
 
@@ -412,7 +480,7 @@ fn complex_script_color_spans_keep_the_real_parley_shaping_advance() {
 }
 
 #[test]
-fn braille_spinner_frames_keep_the_symbol_font_in_main_and_detached_terminals() {
+fn arrows_braille_and_key_modifiers_use_cell_geometry_in_both_terminals() {
     for detached in [false, true] {
         std::thread::spawn(move || {
             let harness = LayoutTestHarness::new();
@@ -422,34 +490,50 @@ fn braille_spinner_frames_keep_the_symbol_font_in_main_and_detached_terminals() 
             setup(&harness, detached, &mut terminal);
             for compact in [false, true] {
                 ui.set_terminal_compact_rendering(compact);
-                for frame in "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏\u{2800}".chars() {
+                for frame in "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏\u{2800}↴↳⌘⌃⎿".chars() {
                     terminal
                         .process(format!("\r\x1b[38;2;30;210;80m{frame}\x1b[0m A\r").as_bytes());
                     publish(ui, &mut terminal);
                     harness.settle();
                     let frame = frame.to_string();
-                    let mut count = 0;
-                    ItemRc::new_root(WindowInner::from_pub(ui.window()).component())
-                        .visit_descendants(|item| {
-                            if item.is_visible()
-                                && let Some(text) = item.downcast::<ComplexText>()
-                                && ComplexText::FIELD_OFFSETS
-                                    .text()
-                                    .apply_pin(text.as_pin_ref())
-                                    .get()
-                                    == frame
-                            {
-                                assert_eq!(text_family(item), "Iosevka Term");
-                                count += 1;
-                            }
-                            ControlFlow::<()>::Continue(())
-                        });
-                    assert_eq!(count, 2, "spinner and block cursor must share the font");
                     let pane = ui.get_terminal_panes().row_data(0).unwrap();
                     let runs = pane.terminal.render_lines.row_data(0).unwrap().runs;
                     let spinner = runs.row_data(0).unwrap();
                     assert_eq!(spinner.text, frame);
                     assert_eq!((spinner.column, spinner.cells), (0, 1));
+                    assert!(!spinner.symbol_path.is_empty());
+                    let is_braille = frame
+                        .chars()
+                        .next()
+                        .is_some_and(|character| ('\u{2800}'..='\u{28ff}').contains(&character));
+                    assert_eq!(spinner.symbol_stroke, !is_braille);
+                    assert_eq!(terminal_text_items(ui, &frame).len(), 0);
+                    let cursor = pane.terminal.cursor_state.row_data(0).unwrap();
+                    assert_eq!(cursor.symbol_path, spinner.symbol_path);
+                    assert_eq!(cursor.symbol_stroke, spinner.symbol_stroke);
+                    let mut drawn = 0;
+                    ItemRc::new_root(WindowInner::from_pub(ui.window()).component())
+                        .visit_descendants(|item| {
+                            use i_slint_core::graphics::PathData;
+                            use i_slint_core::items::{FillRule, Path};
+
+                            if item.is_visible()
+                                && let Some(path) = item.downcast::<Path>()
+                                && path.as_pin_ref().fill_rule() == FillRule::Evenodd
+                                && let PathData::Commands(commands) = path.as_pin_ref().elements()
+                                && commands == spinner.symbol_path
+                            {
+                                let (offset, events) =
+                                    path.as_pin_ref().fitted_path_events(item).unwrap();
+                                assert_eq!(
+                                    events.to_fitted_path(offset).sample_at(0.25).is_some(),
+                                    spinner.symbol_stroke || frame != "\u{2800}"
+                                );
+                                drawn += 1;
+                            }
+                            ControlFlow::<()>::Continue(())
+                        });
+                    assert_eq!(drawn, 2, "glyph and block cursor share one path");
                     assert_eq!(runs.row_data(1).unwrap().column, 1);
                     assert_eq!(terminal.selection_text(0, 0, 0, 3), format!("{frame} A"));
                 }
@@ -462,11 +546,9 @@ fn braille_spinner_frames_keep_the_symbol_font_in_main_and_detached_terminals() 
 }
 
 #[test]
-fn hermes_nested_output_shapes_the_original_prefix_in_both_terminal_windows() {
+fn hermes_nested_output_uses_single_cell_geometry_in_both_terminal_windows() {
     for detached in [false, true] {
         std::thread::spawn(move || {
-            use i_slint_core::textlayout::sharedparley::parley;
-
             let harness = LayoutTestHarness::new();
             let ui = &harness.ui;
             let mut terminal = TerminalModel::new(80, 24, 10);
@@ -476,45 +558,22 @@ fn hermes_nested_output_shapes_the_original_prefix_in_both_terminal_windows() {
             );
             let copy = terminal.selection_text(0, 0, 2, 60);
             setup(&harness, detached, &mut terminal);
-            let maple = std::fs::read(
-                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("assets/fonts/MapleMono-NF-CN-Regular.ttf"),
-            )
-            .expect("read bundled Maple font for fallback comparison");
             for compact in [false, true] {
                 ui.set_terminal_compact_rendering(compact);
                 publish(ui, &mut terminal);
                 harness.settle();
-                let prefix = text_item(ui, "⎿");
-                let family = text_family(&prefix);
-                let text = prefix.downcast::<ComplexText>().unwrap();
-                let weight = ComplexText::FIELD_OFFSETS
-                    .font_weight()
-                    .apply_pin(text.as_pin_ref())
-                    .get();
-                let context = WindowInner::from_pub(ui.window()).context().clone();
-                let mut fonts = context.font_context().borrow_mut();
-                let mut layouts = parley::LayoutContext::<()>::new();
-                let mut builder = layouts.ranged_builder(&mut fonts.inner, "⎿", 1.0, false);
-                builder.push_default(parley::StyleProperty::FontFamily(
-                    parley::FontFamily::Single(parley::FontFamilyName::named(family.as_str())),
-                ));
-                builder.push_default(parley::StyleProperty::FontWeight(parley::FontWeight::new(
-                    weight as f32,
-                )));
-                let mut layout = builder.build("⎿");
-                layout.break_all_lines(None);
-                let runs = layout.lines().flat_map(|line| line.runs()).collect::<Vec<_>>();
-                assert!(!runs.is_empty());
-                assert!(runs.iter().all(|run| run.clusters().all(|cluster| {
-                    cluster.glyphs().all(|glyph| glyph.id != 0)
-                })), "missing nested-output glyph in UI font context for {family}");
-                assert!(runs.iter().all(|run| run.font().data.as_ref() == maple));
                 let pane = ui.get_terminal_panes().row_data(0).unwrap();
                 let runs = pane.terminal.render_lines.row_data(0).unwrap().runs;
                 let prefix = runs.iter().find(|run| run.text == "⎿").unwrap();
                 assert_eq!((prefix.column, prefix.cells), (2, 1));
+                assert!(!prefix.symbol_path.is_empty());
+                assert!(prefix.symbol_stroke);
                 assert_eq!(prefix.foreground, slint::Color::from_rgb_u8(230, 190, 70));
+                let branch = pane.terminal.render_lines.row_data(1).unwrap().runs;
+                let branch = branch.iter().find(|run| run.text == "↳").unwrap();
+                assert!(!branch.symbol_path.is_empty());
+                assert!(branch.symbol_stroke);
+                assert!(terminal_text_items(ui, "↳").is_empty());
                 assert_eq!(terminal.selection_text(0, 0, 2, 60), copy);
             }
             ui.hide().unwrap();
@@ -692,7 +751,7 @@ fn assert_shortcut_shaping(ui: &AppWindow, item: &ItemRc, expected: &str, size: 
 }
 
 #[test]
-fn shortcut_modifiers_use_selected_fonts_at_full_size_without_changing_cells() {
+fn osc_sized_shortcut_modifiers_use_selected_fonts_without_changing_cells() {
     for detached in [false, true] {
         std::thread::spawn(move || {
             let harness = LayoutTestHarness::new();
@@ -707,13 +766,13 @@ fn shortcut_modifiers_use_selected_fonts_at_full_size_without_changing_cells() {
                     for compact in [false, true] {
                         ui.set_terminal_compact_rendering(compact);
                         for sgr in ["0", "1", "3", "1;3"] {
-                            terminal.process(format!("\x1b[H\x1b[{sgr}m⌘S\x1b[0m\r\n\x1b[{sgr}m⌃g\x1b[0m\x1b[2 q\x1b[2;1H").as_bytes());
+                            terminal.process(format!("\x1b[H\x1b[{sgr}m\x1b]66;n=1:d=2:w=1;⌘\x07S\x1b[0m\r\n\x1b[{sgr}m\x1b]66;n=1:d=2:w=1;⌃\x07g\x1b[0m\x1b[2 q\x1b[3;1H").as_bytes());
                             publish(ui, &mut terminal);
                             harness.settle();
                             let cell_width = size as f32 * cell_advance;
                             for (glyph, letter) in [("⌘", "S"), ("⌃", "g")] {
                                 let item = text_item(ui, glyph);
-                                assert_shortcut_shaping(ui, &item, family, size);
+                                assert_shortcut_shaping(ui, &item, family, size / 2);
                                 let text = item.downcast::<ComplexText>().unwrap();
                                 let advance = harness.window.renderer().text_size(
                                     text.as_pin_ref(), &item, None, TextWrap::NoWrap,
@@ -722,18 +781,6 @@ fn shortcut_modifiers_use_selected_fonts_at_full_size_without_changing_cells() {
                                 let next = text_item(ui, letter).map_to_window(Default::default()).x;
                                 assert!((next - item.map_to_window(Default::default()).x - cell_width).abs() < 0.02);
                             }
-                            let mut cursors = 0;
-                            ItemRc::new_root(WindowInner::from_pub(ui.window()).component()).visit_descendants(|item| {
-                                if item.is_visible()
-                                    && let Some(text) = item.downcast::<ComplexText>()
-                                    && ComplexText::FIELD_OFFSETS.text().apply_pin(text.as_pin_ref()).get() == "⌃"
-                                {
-                                    assert_shortcut_shaping(ui, item, family, size);
-                                    cursors += 1;
-                                }
-                                ControlFlow::<()>::Continue(())
-                            });
-                            assert_eq!(cursors, 2, "row and block cursor");
                             let pane = ui.get_terminal_panes().row_data(0).unwrap();
                             for row in [0, 1] {
                                 let run = pane.terminal.render_lines.row_data(row).unwrap().runs.row_data(0).unwrap();
@@ -758,7 +805,10 @@ fn shortcut_font_choices_refresh_after_registration_without_replacing_text_model
             let harness = LayoutTestHarness::new();
             let ui = &harness.ui;
             let mut terminal = TerminalModel::new(80, 24, 10);
-            terminal.process("⌘S\r\n⌃g\x1b[2 q\x1b[2;1H".as_bytes());
+            terminal.process(
+                "\x1b]66;n=1:d=2:w=1;⌘\x07S\r\n\x1b]66;n=1:d=2:w=1;⌃\x07g\x1b[2 q\x1b[3;1H"
+                    .as_bytes(),
+            );
             setup(&harness, detached, &mut terminal);
             ui.set_terminal_font_family("AxSSH Late Shortcut Fixture".into());
             ui.set_terminal_font_size(24);
@@ -790,13 +840,13 @@ fn shortcut_font_choices_refresh_after_registration_without_replacing_text_model
                         ui,
                         &text_item(ui, "⌘"),
                         "AxSSH Late Shortcut Fixture",
-                        size,
+                        size / 2,
                     );
                     assert_shortcut_shaping(
                         ui,
                         &text_item(ui, "⌃"),
                         "AxSSH Late Shortcut Fixture",
-                        size,
+                        size / 2,
                     );
                     assert_eq!(
                         ui.get_terminal_panes()
@@ -867,7 +917,10 @@ fn shortcut_native_fonts_keep_selected_menlo_and_use_platform_fallbacks_in_both_
             let harness = LayoutTestHarness::new();
             let ui = &harness.ui;
             let mut terminal = TerminalModel::new(80, 24, 10);
-            terminal.process("⌘S\r\n⌃g\x1b[2 q\x1b[2;1H".as_bytes());
+            terminal.process(
+                "\x1b]66;n=1:d=2:w=1;⌘\x07S\r\n\x1b]66;n=1:d=2:w=1;⌃\x07g\x1b[2 q\x1b[3;1H"
+                    .as_bytes(),
+            );
             setup(&harness, detached, &mut terminal);
             for family in ["Menlo", "Iosevka Term"] {
                 ui.set_terminal_font_family(family.into());
@@ -887,7 +940,7 @@ fn shortcut_native_fonts_keep_selected_menlo_and_use_platform_fallbacks_in_both_
                                 ui,
                                 &text_item(ui, glyph),
                                 expected_family,
-                                size,
+                                size / 2,
                             );
                         }
                     }

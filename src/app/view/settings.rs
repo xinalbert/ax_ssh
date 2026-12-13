@@ -603,6 +603,8 @@ pub(in crate::app) fn terminal_render_run(run: RenderedTerminalRun) -> TerminalR
         fill_path: run.geometry.fill.into(),
         light_path: run.geometry.light.into(),
         heavy_path: run.geometry.heavy.into(),
+        symbol_path: run.geometry.symbol.into(),
+        symbol_stroke: run.geometry.symbol_stroke,
         glyph_opacity: run.geometry.opacity,
         shape_overlay: false,
     }

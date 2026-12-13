@@ -2720,13 +2720,14 @@ short probes can visibly diverge from a long box-drawing glyph run. The terminal
 grid uses that Latin monospace advance as its logical cell width; registered
 Han fallback draws from the left edge of its allocated two-cell span instead
 of enlarging every column. `src/app/terminal_render/typography.rs` keeps source
-Unicode and protocol columns intact while assigning text symbols such as `⏺`
-and Braille patterns U+2800–U+28FF to Iosevka Term. This includes spinner
-frames and the blank U+2800 frame, so they use the bundled glyphs even when the
-primary family lacks Braille coverage. VS15 requests text presentation; VS16,
-keycap sequences, default emoji, and joined pictographs retain emoji presentation using the
-platform's resolved Emoji generic family, cached once per UI thread. The block
-cursor uses the same font role as its source glyph.
+Unicode and protocol columns intact while drawing selected single-cell symbols
+as cell geometry. This includes directional and return arrows, tree connectors
+such as `↳` and `⎿`, all Braille patterns U+2800–U+28FF, and the text forms of
+`⌘` and `⌃`. Braille dot positions follow the encoded eight-bit pattern, with
+the blank U+2800 frame remaining ink-free. VS15 requests text presentation;
+VS16, keycap sequences, default emoji, joined pictographs, and OSC 66 sized text
+retain font rendering and their existing fallback policies. The block cursor
+reuses the source glyph's geometry or font role.
 
 The Rust terminal grid owns grapheme continuation across output chunks. Unicode
 17 segmentation and Unicode 18 string widths let ZWJ, skin-tone, and flag
@@ -2777,12 +2778,9 @@ replace the candidate, while C0 controls, escape/control sequences, and REP
 itself clear it. Repeating a multi-scalar grapheme therefore repeats only its
 last printable scalar.
 
-The Hermes nested-output regression checks U+23BF `⎿` through the actual
-Slint window font context: although Iosevka does not contain it, Fontique
-resolves it to bundled Maple Mono NF CN. Missing coverage in an explicit
-family alone does not establish a rendering failure. The regression retains
-the source character, ANSI color, protocol columns and selection text in
-main/detached windows and both text modes.
+The Hermes nested-output regression checks `⎿` and `↳` as single-cell paths in
+the main and detached terminal, in both text modes. It keeps the original
+characters, ANSI color, protocol columns and selection text.
 
 ASCII remains batched. Same-style one-cell symbols can also share a shaping
 run only when the bundled regular, bold, italic, and bold-italic Iosevka faces
@@ -2795,25 +2793,25 @@ box uses the larger of that width and its protocol cell span, capped at the
 remaining pane width. A wide fallback glyph can therefore paint beyond a narrow
 logical cell without being cut in half. Run origins, following columns, cursor,
 selection, and copying continue to use the terminal model's cell coordinates.
-The single-cell shortcut symbols `⌘` and `⌃` resolve actual glyph coverage per
-normal/bold/italic/bold-italic style: the selected terminal family comes first,
-then captured native Monospace and original Common/Han candidates, then the
-bounded background-discovered system monospace families, and finally registered
-bundled fallbacks. A selected JetBrains Mono glyph is not replaced. The bridge
-caches eight owned family names by selected family and font generation; font
-registration and system discovery invalidate the cache. Initial/incremental
-snapshots and shallow equality carry those names to both window layouts. Other
-symbol, Braille, emoji, and Han policies remain unchanged.
-Normal and compact text and the block cursor use the resolved family at the
-configured font size, with natural-advance paint bounds instead of hand-drawn
-paths, one-cell centering, or a fixed shrink factor. Protocol columns, input,
-and copied Unicode stay unchanged. This is a font-selection experiment, not a
-guarantee of single-cell ink fit: a native glyph may still exceed a narrower
-selected font's cell and overlap its neighbor. Actual font data, glyph IDs,
-styles, sizes, and layout are regression-tested; visual acceptance remains manual.
+The one-cell text forms of `⌘` and `⌃` use the same 128-unit cell geometry as
+arrows and Braille, so their stroke size follows the configured terminal cell
+and their advances remain one column. Text that explicitly requests OSC 66
+sizing retains the font-rendered path. The shortcut font bridge supplies that
+fallback and still resolves actual glyph coverage per normal, bold, italic,
+and bold-italic style. It checks the selected family first, then captured
+native Monospace and original Common/Han candidates, bounded background
+discovery, and registered bundled fallbacks. The bridge caches eight family
+names by selected family and font generation. Geometry and font rendering both
+preserve protocol columns, input, and copied Unicode.
 `src/app/terminal_render/geometry.rs` independently generates bounded paths in
 128-unit cell coordinates for basic light/heavy orthogonal box drawing,
-block elements, and Powerline U+E0B0–U+E0B7. Other shapes retain font rendering.
+block elements, Powerline U+E0B0–U+E0B7, and the single-cell text forms of
+`• ◦ ● ○ ⏺`. The symbol paths also cover single-cell directional/return arrows,
+tree connectors such as `↳` and `⎿`, all Braille patterns, and `⌘`/`⌃`.
+Braille patterns are generated from their eight encoded dot bits, and the blank
+pattern has no visible ink. The paths preserve the source glyph's ANSI color
+and are reused by the block cursor. Emoji presentation, combining sequences,
+and OSC 66 sized text use the font path.
 `TerminalGeometryGlyph` scales these paths to physical-pixel aligned cell
 boundaries, using the resolved foreground and shade opacity.
 Paths and text share the existing stable run models and optional static row
