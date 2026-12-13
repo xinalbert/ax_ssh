@@ -396,7 +396,7 @@ fn run_local_shell(task: LocalShellTask) -> Result<()> {
     #[cfg(unix)]
     configure_local_pty_output_modes(pair.master.as_ref())?;
     let mut command = CommandBuilder::new(&shell_path);
-    command.env("TERM", "xterm-256color");
+    configure_local_shell_terminal_environment(&mut command);
     #[cfg(unix)]
     configure_local_shell_locale(&mut command);
     configure_local_shell_command(&mut command, &shell_path);
@@ -826,6 +826,11 @@ fn configure_local_shell_command(command: &mut CommandBuilder, shell_path: &Path
     configure_macos_zsh_command(command, shell_path);
     #[cfg(not(target_os = "macos"))]
     let _ = (command, shell_path);
+}
+
+fn configure_local_shell_terminal_environment(command: &mut CommandBuilder) {
+    command.env("TERM", "xterm-256color");
+    command.env("COLORTERM", "truecolor");
 }
 
 #[cfg(unix)]

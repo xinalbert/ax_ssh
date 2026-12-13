@@ -585,13 +585,16 @@ callback 竞争。按 Tab 归属的 terminal connection notice 刻意继续保�
    timer；worker 取出输入后立即发送。这些传输设置能消除客户端附加等待，但不能消除远端 PTY
    或 Telnet 服务端回显必需的网络往返。交互 SSH PTY 请求同时启用 `OPOST` 和
    `ONLCR`，使远端普通换行回到第 0 列，避免裸 line feed 在本地终端模型中逐行累积列偏移。
+   SSH PTY 使用 `xterm-256color`，并通过 channel environment 请求 `COLORTERM=truecolor`。
+   OpenSSH 服务器需通过 `AcceptEnv` 显式允许该变量；拒收不会导致 shell 请求失败。
 7. 本地终端 Tab 持有一个 `portable-pty` worker 线程；它在 Tab 生命周期内独占 child、reader、
    writer、resize 状态、有界命令/事件队列、取消标记、child-killer handle 和所有线程 join。
    shutdown 会设置取消、唤醒 worker、强制终止隔离的 Unix PTY 进程组或平台 child、关闭 PTY
    资源，并异步等待 worker 可 join。与最后已应用行列数相同的重复尺寸会在调用平台 PTY resize
    前丢弃；满事件队列的反压可响应取消，不会卡住 reader。worker shutdown 使用固定超时，不会
    无限等待；controller 会保留 child-killer 兜底，直到 worker 收尾明确清除它。
-   Unix 上，native PTY 创建后、shell 启动前，AxSSH 会在 PTY 行规程中启用
+   子进程启动前，本地 PTY 设置 `TERM=xterm-256color` 和 `COLORTERM=truecolor`。Unix 上，native PTY
+   创建后、shell 启动前，AxSSH 会在 PTY 行规程中启用
    `OPOST | ONLCR`。普通子进程输出的 `LF` 因而以 `CRLF` 到达终端；刻意将
    terminal 切换为 raw 输出的程序仍自行负责控制字节。
    shell 启动按平台判断：`SHELL` 不可用时 macOS 默认使用 `/bin/zsh`；macOS 的 `zsh` 会收到 `-l`，

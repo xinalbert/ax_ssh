@@ -946,7 +946,10 @@ tab-local terminal connection notice deliberately remains non-blocking.
    echo input. Interactive SSH PTY
    requests also enable `OPOST` and `ONLCR`, so ordinary remote line feeds
    return to column zero instead of accumulating a column offset in the local
-   terminal model.
+   terminal model. The SSH PTY advertises `xterm-256color` and requests
+   `COLORTERM=truecolor` through the channel environment. OpenSSH servers must
+   explicitly allow that variable with `AcceptEnv`; rejecting it does not fail
+   the shell request.
 7. A local terminal tab instead owns one `portable-pty` worker thread. That
    worker owns its child, reader, writer, resize state, bounded command/event
    queues, cancellation flag, child-killer handle, and every thread join for
@@ -957,7 +960,8 @@ tab-local terminal connection notice deliberately remains non-blocking.
    PTY resize operation. A full event queue is cancellation-aware and cannot
    strand the reader. Worker shutdown has a fixed timeout and never waits forever;
    the controller retains its child-killer fallback until worker cleanup clears it.
-   On Unix, immediately after native PTY creation and before the shell starts,
+   Before the child starts, the local PTY sets `TERM=xterm-256color` and
+   `COLORTERM=truecolor`. On Unix, immediately after native PTY creation and before the shell starts,
    AxSSH enables `OPOST | ONLCR` in the PTY line discipline. Ordinary child
    `LF` output therefore reaches the terminal as `CRLF`; applications that
    deliberately switch their terminal to raw output remain responsible for

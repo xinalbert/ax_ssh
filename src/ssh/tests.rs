@@ -339,6 +339,7 @@ async fn external_agent_signer_authenticates_against_a_trusted_server() {
                 send_initial_prompt: false,
                 x11_requests: None,
                 pty_modes: None,
+                environment_requests: None,
                 window_size: None,
             },
         )
@@ -427,6 +428,7 @@ struct TestServer {
     send_initial_prompt: bool,
     x11_requests: Option<mpsc::UnboundedSender<()>>,
     pty_modes: Option<mpsc::UnboundedSender<Vec<(russh::Pty, u32)>>>,
+    environment_requests: Option<mpsc::UnboundedSender<(String, String)>>,
     window_size:
         Option<tokio::sync::watch::Sender<Option<crate::terminal_dimensions::TerminalSize>>>,
 }
@@ -438,18 +440,21 @@ impl TestServer {
             send_initial_prompt: true,
             x11_requests: None,
             pty_modes: None,
+            environment_requests: None,
             window_size: None,
         }
     }
 
     fn silent_password_only_with_pty_modes(
         pty_modes: mpsc::UnboundedSender<Vec<(russh::Pty, u32)>>,
+        environment_requests: mpsc::UnboundedSender<(String, String)>,
     ) -> Self {
         Self {
             expected_public_key: None,
             send_initial_prompt: false,
             x11_requests: None,
             pty_modes: Some(pty_modes),
+            environment_requests: Some(environment_requests),
             window_size: None,
         }
     }
@@ -606,6 +611,19 @@ impl server::Handler for TestServer {
             let _ = pty_modes.send(modes.to_vec());
         }
         session.channel_success(channel)?;
+        Ok(())
+    }
+
+    async fn env_request(
+        &mut self,
+        _channel: russh::ChannelId,
+        variable_name: &str,
+        variable_value: &str,
+        _session: &mut server::Session,
+    ) -> Result<(), Self::Error> {
+        if let Some(requests) = &self.environment_requests {
+            let _ = requests.send((variable_name.to_owned(), variable_value.to_owned()));
+        }
         Ok(())
     }
 
@@ -792,6 +810,7 @@ async fn idle_shell_does_not_disconnect_when_no_channel_data_arrives() {
         .local_addr()
         .expect("test SSH listener should have an address");
     let (pty_modes_tx, mut pty_modes_rx) = mpsc::unbounded_channel();
+    let (environment_tx, mut environment_rx) = mpsc::unbounded_channel();
     let server_task = tokio::spawn(async move {
         let mut sessions = Vec::new();
         for _ in 0..2 {
@@ -802,7 +821,10 @@ async fn idle_shell_does_not_disconnect_when_no_channel_data_arrives() {
             let session = server::run_stream(
                 server_config.clone(),
                 stream,
-                TestServer::silent_password_only_with_pty_modes(pty_modes_tx.clone()),
+                TestServer::silent_password_only_with_pty_modes(
+                    pty_modes_tx.clone(),
+                    environment_tx.clone(),
+                ),
             )
             .await
             .expect("test SSH session should start");
@@ -841,6 +863,13 @@ async fn idle_shell_does_not_disconnect_when_no_channel_data_arrives() {
         .expect("PTY mode capture channel should remain open");
     assert!(pty_modes.contains(&(russh::Pty::OPOST, 1)));
     assert!(pty_modes.contains(&(russh::Pty::ONLCR, 1)));
+    assert_eq!(
+        timeout(Duration::from_secs(2), environment_rx.recv())
+            .await
+            .expect("SSH shell should request the truecolor environment")
+            .expect("environment request capture should remain open"),
+        ("COLORTERM".to_owned(), "truecolor".to_owned())
+    );
 
     // The SSH handshake needs real I/O time; only pause the post-connect idle interval.
     pause();
@@ -1284,6 +1313,7 @@ async fn x11_request_does_not_prepare_a_local_server_before_a_remote_channel_ope
                 send_initial_prompt: true,
                 x11_requests: Some(x11_request_tx.clone()),
                 pty_modes: None,
+                environment_requests: None,
                 window_size: None,
             };
             tokio::spawn(
@@ -1408,6 +1438,7 @@ async fn private_key_login_opens_interactive_shell() {
                     send_initial_prompt: true,
                     x11_requests: None,
                     pty_modes: None,
+                    environment_requests: None,
                     window_size: None,
                 },
             )

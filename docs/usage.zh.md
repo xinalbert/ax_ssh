@@ -440,7 +440,11 @@ EOF/Close 的 SSH transport 断开，以及非主动 Telnet/Serial 断开，都�
 窗口客户区不再额外绘制应用框线；单个 Terminal pane（包括分屏 pane）也不绘制自己的框线。
 
 终端支持有界回滚、ANSI 颜色、文本选择、原生输入法、F1-F24 和常见 xterm 风格
-控制/导航序列。终端启动时使用传统按键序列。前台程序可协商 Kitty/CSI-u，取得无歧义键码、重复和释放事件、
+控制/导航序列。本地 Shell 会设置 `COLORTERM=truecolor`；SSH 会话在保留
+`TERM=xterm-256color` 的同时请求传送相同变量。OpenSSH 服务器需通过 `AcceptEnv COLORTERM`
+允许该变量，默认策略会拒绝额外的客户端环境变量。依赖 terminfo 的程序可能还需要远端安装
+`xterm-direct` 条目。AxSSH 保留兼容性更广的 `xterm-256color`，以便远端没有该条目时仍能识别终端。
+终端启动时使用传统按键序列。前台程序可协商 Kitty/CSI-u，取得无歧义键码、重复和释放事件、
 备用键值、小键盘和修饰键事件及关联文本。输入法提交的文字只发送一次。程序也可以启用 xterm `modifyOtherKeys` 模式 1 或 2，
 Kitty 标志生效时优先采用 Kitty。终端输入沿用应用快捷键和 Option-as-Meta 设置。标准终端事件也会保留：OSC 0/2 可更新运行时 Terminal Tab 标题，CSI 22/23
 恢复标题栈，BEL 产生短暂视觉提示。动态标题只存在运行时，不写入 profile 或 workspace。

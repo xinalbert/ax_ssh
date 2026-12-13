@@ -972,6 +972,9 @@ impl SshConnection {
                 INTERACTIVE_TERMINAL_MODES,
             )
             .await?;
+        if let Err(error) = channel.set_env(false, "COLORTERM", "truecolor").await {
+            debug!(%error, "cannot publish terminal truecolor capability");
+        }
         let x11_status = match x11 {
             Some(x11) => {
                 let fake_cookie = x11.fake_cookie_hex();

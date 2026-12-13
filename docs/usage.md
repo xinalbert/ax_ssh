@@ -750,6 +750,12 @@ individual Terminal panes remain borderless, including split panes.
 
 The terminal supports bounded scrollback, ANSI colors, text selection, native
 input methods, F1-F24, and common xterm-style control and navigation sequences.
+Local Shell sets `COLORTERM=truecolor`, and SSH sessions request the same
+variable while retaining `TERM=xterm-256color`. OpenSSH servers must permit it
+with `AcceptEnv COLORTERM`; their default policy rejects extra client environment
+variables. Programs that rely on terminfo may also need the `xterm-direct`
+entry installed remotely. AxSSH keeps the broadly available `xterm-256color`
+terminal type so hosts without that entry remain compatible.
 The terminal starts with legacy key sequences. A foreground program can
 negotiate Kitty/CSI-u for disambiguation, repeat and release, alternate key
 values, keypad and modifier keys, and associated text. IME commits use the

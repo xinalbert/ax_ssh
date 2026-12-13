@@ -109,6 +109,22 @@ fn invalid_shell_is_rejected_without_fallback() {
     assert!(resolve_shell("bad\nshell").is_err());
 }
 
+#[test]
+fn local_shell_advertises_truecolor_and_256_color_terminal_capabilities() {
+    let mut command = CommandBuilder::new("sh");
+
+    configure_local_shell_terminal_environment(&mut command);
+
+    assert_eq!(
+        command.get_env("TERM").and_then(OsStr::to_str),
+        Some("xterm-256color")
+    );
+    assert_eq!(
+        command.get_env("COLORTERM").and_then(OsStr::to_str),
+        Some("truecolor")
+    );
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 fn zsh_shell_detection_uses_the_executable_name() {
