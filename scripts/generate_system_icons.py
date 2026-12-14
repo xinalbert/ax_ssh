@@ -114,11 +114,11 @@ def slint_icons(icons: list[SystemIcon]) -> str:
         if icon.id != "linux":
             lines.append(
                 f'        root.platform == "{icon.id}" ? '
-                f'@image-url("../../assets/os-icons/{icon.icon}") :'
+                f'@image-url("../../../../assets/os-icons/{icon.icon}") :'
             )
     fallback = next(icon for icon in icons if icon.id == "linux")
     lines.extend([
-        f'        @image-url("../../assets/os-icons/{fallback.icon}");',
+        f'        @image-url("../../../../assets/os-icons/{fallback.icon}");',
         '}',
         '',
     ])
@@ -191,9 +191,9 @@ def main() -> int:
     try:
         icons = load_catalog(PROJECT_ROOT)
         outputs = {
-            "src/app/system_icons/catalog.rs": rust_catalog(icons),
-            "src/config/system_icons/catalog.rs": domain_catalog(icons),
-            "ui/components/system-platform-icon.slint": slint_icons(icons),
+            "crates/axssh-app/src/app/system_icons/catalog.rs": rust_catalog(icons),
+            "crates/axssh-config/src/config/system_icons/catalog.rs": domain_catalog(icons),
+            "crates/axssh-app/ui/components/system-platform-icon.slint": slint_icons(icons),
             "assets/os-icons/names.md": name_index(icons, chinese=False),
             "assets/os-icons/names.zh.md": name_index(icons, chinese=True),
         }

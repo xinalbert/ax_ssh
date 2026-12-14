@@ -48,7 +48,7 @@ export component AppWindow inherits Window {
     title: root.detached-window && !root.active-tab-title.is-empty
         ? root.active-tab-title
         : "AxSSH";
-    icon: @image-url("../assets/ion/terminal_icon_all_formats/terminal_icon_256.png");
+    icon: @image-url("../../../assets/ion/terminal_icon_all_formats/terminal_icon_256.png");
     min-width: Theme.window-min-width;
     min-height: Theme.window-min-height;
     preferred-width: Theme.window-preferred-width;
@@ -111,7 +111,7 @@ export component AppWindow inherits Window {
     in property <string> active-tab-system-platform;
     in property <string> active-tab-system-release;
     out property <image> active-tab-system-image: active-tab-system-platform.is-empty
-        ? @image-url("../assets/os-icons/ui/server/server.svg")
+        ? @image-url("../../../assets/os-icons/ui/server/server.svg")
         : detached-system-icon.source;
     in property <string> active-tab-status: "";
     in property <bool> active-tab-notice-visible: false;

@@ -97,7 +97,7 @@ def search_rows(repo_root: Path) -> list[tuple[str, str, str]]:
 
 def source_keys(repo_root: Path) -> set[MessageKey]:
     """Combine Slint keys and settings-search context keys."""
-    keys = slint_keys(repo_root / "ui")
+    keys = slint_keys(repo_root / "crates/axssh-app/ui")
     keys.update(
         MessageKey("settings-search", value)
         for row in search_rows(repo_root)

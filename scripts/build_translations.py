@@ -140,7 +140,7 @@ def main(argv: list[str] | None = None) -> int:
                 write_or_check(path, synchronize_catalog(path, keys), args.check)
                 and valid
             )
-        output = root / "src/app/settings_bridge/settings_search_catalog.rs"
+        output = root / "crates/axssh-app/src/app/settings_bridge/settings_search_catalog.rs"
         valid = (
             write_or_check(output, render_search_catalog(root), args.check) and valid
         )
