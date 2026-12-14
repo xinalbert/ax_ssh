@@ -79,12 +79,12 @@ class RepositoryTests(unittest.TestCase):
     def test_layout_rejects_duplicate_entries_old_modules_and_extra_ui_entries(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / "src").mkdir()
             app = root / "crates/axssh-app/src/app.rs"
             app.parent.mkdir(parents=True)
             app.write_text("slint::include_modules!();\n", encoding="utf-8")
-            root_build = root / "build.rs"
-            root_build.write_text("fn main() {}\n", encoding="utf-8")
+            desktop_build = root / "crates/axssh-desktop/build.rs"
+            desktop_build.parent.mkdir(parents=True)
+            desktop_build.write_text("fn main() {}\n", encoding="utf-8")
             build = root / "crates/axssh-app/build.rs"
             build.write_text(
                 'const UI_ENTRY: &str = "ui/app.slint";\n'
@@ -96,7 +96,7 @@ class RepositoryTests(unittest.TestCase):
             crates.mkdir(parents=True)
             (crates / "lib.rs").write_text("pub fn core_api() {}\n", encoding="utf-8")
             self.assertEqual(repository.validate_source_layout(root), [])
-            (root / "src/mod.rs").write_text(
+            (crates / "mod.rs").write_text(
                 "slint::include_modules!();\n", encoding="utf-8"
             )
             build.write_text(
@@ -105,10 +105,15 @@ class RepositoryTests(unittest.TestCase):
                 "slint_build::compile(extra_entry);\n",
                 encoding="utf-8",
             )
-            root_build.write_text(
+            desktop_build.write_text(
                 'slint_build::compile("ui/other.slint");\n', encoding="utf-8"
             )
             self.assertEqual(len(repository.validate_source_layout(root)), 4)
+            (root / "src").mkdir()
+            self.assertIn(
+                "desktop sources and build script belong in crates/axssh-desktop",
+                repository.validate_source_layout(root),
+            )
 
 
 if __name__ == "__main__":

@@ -211,7 +211,7 @@ jobs:
           cp LICENSE THIRD_PARTY_NOTICES.md "$stage/"
           tar -czf "${stage}.tar.gz" "$stage"
 
-          cargo deb --locked --no-build --no-strip \
+          cargo deb --package ax_ssh --locked --no-build --no-strip \
             --target "${{ matrix.target }}" \
             --deb-version "$RELEASE_DEBIAN_VERSION" \
             --output "${stage}.deb"

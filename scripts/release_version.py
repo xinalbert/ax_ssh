@@ -92,7 +92,7 @@ def today_in_timezone(timezone: str, revision: int = 0) -> ReleaseVersion:
 
 
 def read_package_version(cargo_toml: Path) -> str:
-    """Read the root package version without treating dependency versions as package data."""
+    """Read the package version from the selected Cargo manifest."""
     in_package = False
     for line in cargo_toml.read_text(encoding="utf-8").splitlines():
         stripped = line.strip()
@@ -106,8 +106,8 @@ def read_package_version(cargo_toml: Path) -> str:
     raise ValueError(f"cannot read [package] version from {cargo_toml}")
 
 
-def replace_root_package_version(path: Path, package_name: str, version: str) -> bool:
-    """Replace a root package version in Cargo.toml or Cargo.lock exactly once."""
+def replace_package_version(path: Path, package_name: str, version: str) -> bool:
+    """Replace the selected package version in Cargo.toml or Cargo.lock."""
     lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
     in_package = path.name == "Cargo.toml"
     matching_lock_package = False
@@ -131,7 +131,7 @@ def replace_root_package_version(path: Path, package_name: str, version: str) ->
         if matching_lock_package and stripped.startswith("version = "):
             return replace_line(path, lines, index, version)
 
-    raise ValueError(f"cannot find root package {package_name!r} version in {path}")
+    raise ValueError(f"cannot find package {package_name!r} version in {path}")
 
 
 def replace_line(path: Path, lines: list[str], index: int, version: str) -> bool:
@@ -230,7 +230,7 @@ def add_version_source_arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def add_release_file_arguments(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--cargo-toml", default="Cargo.toml")
+    parser.add_argument("--cargo-toml", default="crates/axssh-desktop/Cargo.toml")
     parser.add_argument("--cargo-lock", default="Cargo.lock")
     parser.add_argument("--macos-plist", default="packaging/macos/Info.plist")
     parser.add_argument("--package-name", default="ax_ssh")
@@ -262,8 +262,8 @@ def main() -> int:
         if args.command == "env":
             print_environment(version)
         elif args.command == "sync":
-            replace_root_package_version(Path(args.cargo_toml), args.package_name, version.cargo_version)
-            replace_root_package_version(Path(args.cargo_lock), args.package_name, version.cargo_version)
+            replace_package_version(Path(args.cargo_toml), args.package_name, version.cargo_version)
+            replace_package_version(Path(args.cargo_lock), args.package_name, version.cargo_version)
             update_macos_plist(Path(args.macos_plist), version)
             print_environment(version)
         else:

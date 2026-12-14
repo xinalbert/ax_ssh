@@ -88,10 +88,9 @@ def validate_source_layout(root: Path) -> list[str]:
     """Check modern module filenames and the unique Slint build/type entry."""
     errors: list[str] = []
     include_sites: list[str] = []
-    source_roots = (root / "src", root / "crates")
-    for path in sorted(
-        path for source_root in source_roots for path in source_root.rglob("*.rs")
-    ):
+    if (root / "src").exists() or (root / "build.rs").exists():
+        errors.append("desktop sources and build script belong in crates/axssh-desktop")
+    for path in sorted((root / "crates").rglob("*.rs")):
         label = path.relative_to(root).as_posix()
         if path.name == "mod.rs":
             errors.append(f"{label}: use foo.rs and foo/ child modules")
@@ -106,9 +105,9 @@ def validate_source_layout(root: Path) -> list[str]:
             "generated Slint types must be included once in "
             "crates/axssh-app/src/app.rs"
         )
-    root_build = (root / "build.rs").read_text(encoding="utf-8")
-    if re.search(r"slint_build::compile(?:_with_config)?\s*\(", root_build):
-        errors.append("root build.rs must not compile the Slint UI")
+    desktop_build = (root / "crates/axssh-desktop/build.rs").read_text(encoding="utf-8")
+    if re.search(r"slint_build::compile(?:_with_config)?\s*\(", desktop_build):
+        errors.append("crates/axssh-desktop/build.rs must not compile the Slint UI")
     build = (root / "crates/axssh-app/build.rs").read_text(encoding="utf-8")
     entries = re.findall(r'const UI_ENTRY: &str = "([^"\n]+)";', build)
     compile_calls = re.findall(

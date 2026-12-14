@@ -1,0 +1,54 @@
+[package]
+name = "ax_ssh"
+version = "2026.12.3"
+edition.workspace = true
+rust-version.workspace = true
+description = "A Slint desktop terminal workspace for SSH, Telnet, and serial sessions"
+license.workspace = true
+publish.workspace = true
+readme = "../../README.md"
+repository = "https://github.com/xinalbert/ax_ssh"
+
+[dependencies]
+axssh-app.workspace = true
+axssh-core.workspace = true
+axssh-config.workspace = true
+axssh-media.workspace = true
+axssh-terminal.workspace = true
+axssh-transport.workspace = true
+anyhow.workspace = true
+chrono = "0.4"
+directories = { workspace = true }
+tracing-appender = "0.2"
+tracing-subscriber = { workspace = true }
+tracing = { workspace = true }
+
+[build-dependencies]
+embed-resource = "3.0.9"
+
+[dev-dependencies]
+slint.workspace = true
+tempfile = "=3.27.0"
+uuid.workspace = true
+
+[package.metadata.deb]
+name = "axssh"
+maintainer = "AxSSH contributors"
+section = "net"
+priority = "optional"
+assets = [
+    ["target/release/ax_ssh", "usr/bin/ax_ssh", "755"],
+    ["../../packaging/linux/axssh.desktop", "usr/share/applications/axssh.desktop", "644"],
+    ["../../assets/ion/terminal_icon_all_formats/terminal_icon_16.png", "usr/share/icons/hicolor/16x16/apps/axssh.png", "644"],
+    ["../../assets/ion/terminal_icon_all_formats/terminal_icon_24.png", "usr/share/icons/hicolor/24x24/apps/axssh.png", "644"],
+    ["../../assets/ion/terminal_icon_all_formats/terminal_icon_32.png", "usr/share/icons/hicolor/32x32/apps/axssh.png", "644"],
+    ["../../assets/ion/terminal_icon_all_formats/terminal_icon_48.png", "usr/share/icons/hicolor/48x48/apps/axssh.png", "644"],
+    ["../../assets/ion/terminal_icon_all_formats/terminal_icon_64.png", "usr/share/icons/hicolor/64x64/apps/axssh.png", "644"],
+    ["../../assets/ion/terminal_icon_all_formats/terminal_icon_128.png", "usr/share/icons/hicolor/128x128/apps/axssh.png", "644"],
+    ["../../assets/ion/terminal_icon_all_formats/terminal_icon_256.png", "usr/share/icons/hicolor/256x256/apps/axssh.png", "644"],
+    ["../../assets/ion/terminal_icon_all_formats/terminal_icon_512.png", "usr/share/icons/hicolor/512x512/apps/axssh.png", "644"],
+    ["../../assets/ion/terminal_icon_all_formats/terminal_icon_1024.png", "usr/share/icons/hicolor/1024x1024/apps/axssh.png", "644"],
+    ["../../LICENSE", "usr/share/doc/axssh/LICENSE", "644"],
+    ["../../THIRD_PARTY_NOTICES.md", "usr/share/doc/axssh/THIRD_PARTY_NOTICES.md", "644"],
+    ["../../assets/fonts/*", "usr/share/ax_ssh/assets/fonts/", "644"],
+]

@@ -1,15 +1,20 @@
 use std::env;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 fn main() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     println!("cargo:rerun-if-env-changed=AXSSH_BUILD_REVISION");
-    println!("cargo:rerun-if-changed=assets/os-icons/ui/folder/material-symbols-folder.svg");
-    println!("cargo:rerun-if-changed=assets/ion/terminal_icon.svg");
-    println!("cargo:rerun-if-changed=assets/ion/terminal_icon_all_formats/terminal_icon_256.png");
-    println!("cargo:rerun-if-changed=assets/ion/terminal_icon_all_formats/terminal_icon.ico");
-    println!("cargo:rerun-if-changed=assets/ion/terminal_icon_all_formats/terminal_icon.icns");
-    println!("cargo:rerun-if-changed=packaging/windows/axssh.rc");
+    for path in [
+        "assets/os-icons/ui/folder/material-symbols-folder.svg",
+        "assets/ion/terminal_icon.svg",
+        "assets/ion/terminal_icon_all_formats/terminal_icon_256.png",
+        "assets/ion/terminal_icon_all_formats/terminal_icon.ico",
+        "assets/ion/terminal_icon_all_formats/terminal_icon.icns",
+        "packaging/windows/axssh.rc",
+    ] {
+        println!("cargo:rerun-if-changed={}", root.join(path).display());
+    }
 
     let revision = std::env::var("AXSSH_BUILD_REVISION")
         .ok()
@@ -25,8 +30,7 @@ fn main() {
     println!("cargo:rustc-env=AXSSH_BUILD_REVISION={revision}");
 
     let resource_file = if matches!(env::var("TARGET"), Ok(target) if target.contains("windows")) {
-        let icon_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("assets/ion/terminal_icon_all_formats/terminal_icon.ico");
+        let icon_path = root.join("assets/ion/terminal_icon_all_formats/terminal_icon.ico");
         assert!(
             icon_path.is_file(),
             "Windows application icon is missing: {}",
@@ -43,7 +47,7 @@ fn main() {
         });
         resource_file
     } else {
-        PathBuf::from("packaging/windows/axssh.rc")
+        root.join("packaging/windows/axssh.rc")
     };
 
     embed_resource::compile(resource_file, embed_resource::NONE)

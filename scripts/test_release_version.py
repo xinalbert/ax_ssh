@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import io
 import plistlib
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -13,7 +14,7 @@ from contextlib import redirect_stderr
 from pathlib import Path
 
 
-SCRIPT_PATH = Path(__file__).with_name("release_version.py")
+SCRIPT_PATH = Path(__file__).resolve().with_name("release_version.py")
 SPEC = importlib.util.spec_from_file_location("release_version", SCRIPT_PATH)
 assert SPEC and SPEC.loader
 release_version = importlib.util.module_from_spec(SPEC)
@@ -65,12 +66,19 @@ class ReleaseVersionTests(unittest.TestCase):
                 Namespace(date="2026-08-12", tag=None, timezone=None, revision=1),
             )
 
-    def test_sync_updates_only_root_package_and_macos_version_keys(self) -> None:
+    def test_sync_updates_only_selected_package_and_macos_version_keys(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            cargo_toml = root / "Cargo.toml"
+            workspace_toml = root / "Cargo.toml"
+            workspace_toml.write_text(
+                '[workspace]\nmembers = ["crates/axssh-desktop"]\n',
+                encoding="utf-8",
+            )
+            cargo_toml = root / "crates/axssh-desktop/Cargo.toml"
+            cargo_toml.parent.mkdir(parents=True)
             cargo_lock = root / "Cargo.lock"
-            plist = root / "Info.plist"
+            plist = root / "packaging/macos/Info.plist"
+            plist.parent.mkdir(parents=True)
             cargo_toml.write_text(
                 '[package]\nname = "ax_ssh"\nversion = "0.1.0"\n\n[dependencies]\nfoo = "1"\n',
                 encoding="utf-8",
@@ -90,25 +98,25 @@ class ReleaseVersionTests(unittest.TestCase):
                     sort_keys=False,
                 )
 
-            version = release_version.release_version_from_tag("2026-08-12-1")
-            self.assertTrue(release_version.replace_root_package_version(cargo_toml, "ax_ssh", version.cargo_version))
-            self.assertTrue(release_version.replace_root_package_version(cargo_lock, "ax_ssh", version.cargo_version))
-            self.assertTrue(release_version.update_macos_plist(plist, version))
-            release_version.verify_release_files(
-                type(
-                    "Arguments",
-                    (),
-                    {
-                        "cargo_toml": str(cargo_toml),
-                        "cargo_lock": str(cargo_lock),
-                        "macos_plist": str(plist),
-                        "package_name": "ax_ssh",
-                    },
-                )(),
-                version,
-            )
+            for command in ("sync", "verify"):
+                result = subprocess.run(
+                    [sys.executable, str(SCRIPT_PATH), command, "--tag", "2026-08-12-1"],
+                    cwd=root,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("RELEASE_CARGO_VERSION=2026.8.12+1", result.stdout)
 
-            self.assertIn('name = "other"\nversion = "0.1.0"', cargo_lock.read_text(encoding="utf-8"))
+            self.assertEqual(
+                workspace_toml.read_text(encoding="utf-8"),
+                '[workspace]\nmembers = ["crates/axssh-desktop"]\n',
+            )
+            self.assertIn('foo = "1"', cargo_toml.read_text(encoding="utf-8"))
+            self.assertIn(
+                'name = "other"\nversion = "0.1.0"', cargo_lock.read_text(encoding="utf-8")
+            )
             with plist.open("rb") as file:
                 contents = plistlib.load(file)
             self.assertEqual(contents["CFBundleName"], "AxSSH")

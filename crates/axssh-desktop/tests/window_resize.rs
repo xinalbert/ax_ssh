@@ -6,5 +6,5 @@ use slint::winit_030::winit;
 
 include!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/vendor/i-slint-backend-winit/drag_resize_window.rs"
+    "/../../vendor/i-slint-backend-winit/drag_resize_window.rs"
 ));
