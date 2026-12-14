@@ -77,14 +77,14 @@ jobs:
           python scripts/build_translations.py --check
           python -m unittest scripts/test_translations.py -v
       - name: Check
-        run: cargo check --locked --target ${{ matrix.target }}
+        run: cargo check --workspace --locked --target ${{ matrix.target }}
       - name: Clippy
-        run: cargo clippy --all-targets --locked --target ${{ matrix.target }} -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked --target ${{ matrix.target }} -- -D warnings
       - name: Build
-        run: cargo build --locked --target ${{ matrix.target }}
+        run: cargo build --workspace --locked --target ${{ matrix.target }}
       - name: Test
         if: matrix.run_tests
-        run: cargo test --locked --target ${{ matrix.target }}
+        run: cargo test --workspace --locked --target ${{ matrix.target }}
       - name: Test release helper scripts
         run: python -m unittest scripts/test_release_version.py scripts/test_generate_release_highlights.py scripts/test_macos_signing.py -v
 
@@ -127,7 +127,7 @@ jobs:
       - name: Set up Linux build dependencies
         uses: ./.github/actions/setup-linux-build
       - name: Check at the declared MSRV
-        run: cargo check --locked --target x86_64-unknown-linux-gnu
+        run: cargo check --workspace --locked --target x86_64-unknown-linux-gnu
 
   security-audit:
     name: RustSec audit

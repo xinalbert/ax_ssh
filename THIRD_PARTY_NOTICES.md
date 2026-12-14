@@ -348,7 +348,7 @@ their respective owners.
 ## Lucide
 
 The [Arrow Left Right icon](https://lucide.dev/icons/arrow-left-right) from
-Lucide Static 1.17.0 is bundled as `ui/icons/workspace-forwarding.svg`.
+Lucide Static 1.17.0 is bundled as `crates/axssh-app/ui/icons/workspace-forwarding.svg`.
 
 ```text
 ISC License

@@ -13,15 +13,21 @@
 ## Package And Target Layout
 
 ```text
-Cargo.toml           package, dependencies, profiles, MSRV
-build.rs             Slint compile entry only
-src/main.rs          thin process/binary entry
-src/lib.rs           reusable and testable crate boundary
-src/app.rs           private binary-side Slint bridge
-src/config.rs        session domain and persistence
-src/ssh.rs           russh transport and trust boundary
-ui/app.slint         single Slint build entry
-tests/               cross-module public behavior when needed
+Cargo.toml                    desktop package, workspace, profiles, MSRV
+build.rs                      executable resources and revision metadata
+src/main.rs                   thin process and logging setup
+src/lib.rs                    library module re-exports and logging module
+crates/axssh-app/build.rs     Slint compilation and bundled translations
+crates/axssh-app/src/lib.rs   application startup API
+crates/axssh-app/src/app.rs   private Slint bridge and callback composition
+crates/axssh-app/src/app/     application state and feature wiring
+crates/axssh-app/ui/          Slint sources and component icons, with app.slint as the build entry
+crates/axssh-core/            shared bounded values and limits
+crates/axssh-config/          session domain, persistence, credentials
+crates/axssh-media/           audio and media preparation
+crates/axssh-terminal/        terminal emulation and input encoding
+crates/axssh-transport/       session workers and SSH trust boundary
+tests/                        cross-crate public behavior when needed
 ```
 
 Keep unit tests beside private implementation. Add `tests/*.rs` only when a

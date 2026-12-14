@@ -33,9 +33,14 @@ compiles the enabled Skia dependency.
 macOS microphone testing uses a packaged `.app` with the microphone usage
 description; device permissions and real audio behavior need native testing.
 
-The implicit root Cargo workspace contains only the `ax_ssh` package.
-`third_package/axshell` is a reference submodule and is not a workspace member
-or build dependency.
+The Cargo workspace contains the desktop package `ax_ssh` and six internal
+packages under `crates/`. Cargo defaults to the desktop package, so
+`cargo run --locked` starts the app from the root. Use `--workspace` to run
+checks and tests for every member. Use `-p axssh-app` to select the Slint
+application crate or `-p axssh-terminal` to select the terminal crate.
+See the [crate dependency graph](architecture.md#boundary).
+The reference checkout at `third_package/axshell` stays outside the workspace
+and its build inputs.
 
 ## Dependency baseline
 
@@ -57,9 +62,9 @@ clipboard behavior still require native platform verification.
 ```bash
 cargo run --locked
 cargo fmt --all -- --check
-cargo check --locked --offline
-cargo clippy --all-targets --locked --offline -- -D warnings
-cargo test --locked --offline
+cargo check --workspace --locked --offline
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+cargo test --workspace --locked --offline
 git diff --check
 ```
 
@@ -212,14 +217,14 @@ development output with `cargo clean --profile dev --package ax_ssh`.
 The terminal builds with locally patched VTE 0.15.0 and alacritty_terminal
 0.26.0. Each crate directory under `vendor/` records its original checksum,
 license, and patch. When updating VTE or Alacritty, run the protocol baseline
-with `cargo test --locked --offline --lib terminal::tests::protocol_base`
-and review the callbacks forwarded by `src/terminal/protocol.rs`.
+with `cargo test -p axssh-terminal --locked --offline terminal::tests::protocol_base`
+and review the callbacks forwarded by `crates/axssh-terminal/src/terminal/protocol.rs`.
 
 ## Change rules
 
-- Keep Slint generated types in `src/app.rs`; domain and transport modules must
+- Keep Slint generated types in `crates/axssh-app/src/app.rs`; domain and transport modules must
   stay UI-free.
-- Do not store passwords in JSON. `src/credentials.rs` may load or save one
+- Do not store passwords in JSON. `crates/axssh-config/src/credentials.rs` may load or save one
   profile-scoped password through the platform credential store, and must pass
   only an ephemeral secret to the SSH worker.
 - Private-key profiles may persist a filesystem path only. Load key contents
@@ -257,7 +262,7 @@ and review the callbacks forwarded by `src/terminal/protocol.rs`.
   in bounded 16 KiB chunks.
 - Keep SFTP on a child subsystem channel of the authenticated SSH worker. Do
   not expose the russh handle or `RawSftpSession` to application state or Slint.
-  Share background channel admission in `src/ssh/sftp_stream.rs`, reserve browser
+  Share background channel admission in `crates/axssh-transport/src/ssh/sftp_stream.rs`, reserve browser
   and file-consumer capacity, and keep channel/file retries bounded and cancellable.
   Loopback tests cover server session limits, full discovery queues, per-file
   channel loss, retry cancellation, and preservation of the live attempt.
@@ -318,7 +323,7 @@ and review the callbacks forwarded by `src/terminal/protocol.rs`.
   application snapshot. Empty legacy values must retain the `~`/platform-home
   defaults.
 - Keep file-icon platform APIs, theme detection, file reads, and image decoding
-  in `src/app/file_icons.rs` blocking work. Slint may consume only bounded owned
+  in `crates/axssh-app/src/app/file_icons.rs` blocking work. Slint may consume only bounded owned
   RGBA images from the process-local cache. Remote names are extension/type
   hints, never local paths, and every platform resolver must retain a built-in
   fallback and release native handles deterministically.
@@ -335,7 +340,7 @@ and review the callbacks forwarded by `src/terminal/protocol.rs`.
   retained Tab's scroll position.
 - Terminal model changes belong in `alacritty_terminal` integration and
   AxSSH-owned DTO/rendering tests. The unused historical vt100 copy has been removed.
-- Keep Slint key values out of `src/terminal/input.rs`; map them in `src/app.rs`
+- Keep Slint key values out of `crates/axssh-terminal/src/terminal/input.rs`; map them in `crates/axssh-app/src/app.rs`
   and test normal/application-cursor byte sequences without constructing a
   window. Platform-specific printable-key fallbacks belong in the Slint bridge.
 - Keep unassigned Ctrl combinations available to the focused PTY on every
@@ -344,11 +349,11 @@ and review the callbacks forwarded by `src/terminal/protocol.rs`.
   menu accelerators, which Slint handles before terminal input; do not assign a
   UI command to a terminal-control chord required by the user's workflow. The
   locked Slint 1.18.1 swaps Command/Control modifier fields on Apple platforms. While handling a
-  macOS keyboard event, `src/app.rs` must use AppKit's current physical
+  macOS keyboard event, `crates/axssh-app/src/app.rs` must use AppKit's current physical
   modifier state before shortcut matching or terminal encoding, so either
   Control key has the same meaning even when Slint misses a side-specific
   `flagsChanged` event.
-- Convert persisted menu shortcuts to `slint::Keys` only in `src/app/input.rs`.
+- Convert persisted menu shortcuts to `slint::Keys` only in `crates/axssh-app/src/app/input.rs`.
   Map Apple `Cmd` to Slint `Control` and physical `Ctrl` to Slint `Meta`. Keep
   menu action diagnostics to fixed IDs; `MenuItem.activated` cannot distinguish
   a pointer click from an accelerator.
@@ -356,7 +361,7 @@ and review the callbacks forwarded by `src/terminal/protocol.rs`.
   is an IME proxy only: position it at the terminal cursor, leave unmodified
   preedit keys to the input method, and send committed text exactly once.
 - Keep local PTY child, reader, writer, cancellation, and join ownership inside
-  `src/local_shell.rs`; do not move blocking PTY operations onto the UI thread.
+  `crates/axssh-transport/src/local_shell.rs`; do not move blocking PTY operations onto the UI thread.
 - Keep macOS movable-window-background disabled. Only a left-button down in
   the empty zero-tab strip or dedicated trailing space may invoke the
   UI-thread native drag callback; tabs, the activity bar, sidebar, and
@@ -367,7 +372,7 @@ and review the callbacks forwarded by `src/terminal/protocol.rs`.
   the single Han fallback and remains a required runtime resource; Iosevka Term
   and Monaspace Neon are optional primary families. Release packages must retain
   the font directory beside the executable or in the platform resource path
-  resolved by `src/app/font_bridge.rs`. Read external files on a Tokio blocking
+  resolved by `crates/axssh-app/src/app/font_bridge.rs`. Read external files on a Tokio blocking
   task and register all font bytes through `FontRegistry` only on the Slint UI
   thread; do not add a renderer-side fallback path, and never load static
   resources from `third_package/axshell` at build time or runtime.
@@ -527,9 +532,9 @@ architectures, coverage, MSRV, and release preflight/build. The runners remain
 Ubuntu 22.04, retaining its glibc baseline and system libstdc++ rather than
 raising the runtime baseline to fix a build-tool incompatibility.
 CI independently checks, lints, and links Windows x86_64/ARM64, Linux x86_64/aarch64,
-and macOS arm64/x86_64. Every matrix job runs `cargo check --target`, strict
-`cargo clippy --all-targets --target`, and `cargo build --target`; tests use
-`cargo test --target` only when that target is native to its GitHub runner. The
+and macOS arm64/x86_64. Every matrix job runs `cargo check --workspace --target`, strict
+`cargo clippy --workspace --all-targets --target`, and `cargo build --workspace --target`; tests use
+`cargo test --workspace --target` only when that target is native to its GitHub runner. The
 Intel macOS job therefore compiles but does not execute x86_64 tests on the
 Apple Silicon runner.
 CI and Release pin these macOS jobs, including universal bundle assembly, to
@@ -566,7 +571,7 @@ range behavior are covered by `scripts/test_generate_release_highlights.py` in C
 `src/logging.rs`. The file writer rotates daily in UTC, keeps at most 15 files,
 and flushes when the process-owned guard is dropped. Logs live in the `logs`
 subdirectory of the platform-local AxSSH application data directory. The
-default filter is `ax_ssh=info,russh=warn`; `RUST_LOG` overrides it.
+default filter is `ax_ssh=info,axssh_app=info,axssh_config=info,axssh_media=info,axssh_terminal=info,axssh_transport=info,russh=warn`; `RUST_LOG` overrides it.
 Startup records the executable, process ID, revision and debug/release mode.
 SSH worker spans correlate the Tab/worker ID and unique task ID with the profile and process;
 transport diagnostics distinguish a server disconnect (reason code and bounded
@@ -659,7 +664,7 @@ test. The production SSH lifecycle is unchanged.
 Run these receive-side checks on each native runner with:
 
 ```bash
-cargo test --locked --offline wheel_bytes_reach_the_ssh_terminal
+cargo test -p axssh-app --locked --offline wheel_bytes_reach_the_ssh_terminal
 ```
 
 They run in the existing CI matrix without real credentials or a remote service.

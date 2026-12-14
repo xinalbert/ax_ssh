@@ -24,36 +24,27 @@ failures associated with its current request, while the initial browser page is
 explicitly unassociated with a navigation request. Late responses from an older
 navigation therefore cannot overwrite the current directory view.
 
-The implementation keeps UI, application, persistence, transport, and process
-services in separate ownership boundaries:
+The root `ax_ssh` package provides the desktop executable and logging. Six
+internal workspace crates share this production dependency graph.
 
 ```text
-Slint UI (.slint)
-       │ generated callbacks / properties
-       ▼
-Application controller (src/app.rs)
-       │ tab IDs + domain values + UI event-loop dispatch
-       ├──────────────► Config store (src/config.rs + src/config/)
-       │                 versioned settings/profile JSON + atomic replace
-       ├──────────────► Credential store (src/credentials.rs)
-       │                 blocking system-keyring and encrypted-vault APIs
-       ├──────────────► Terminal model (src/terminal.rs)
-       │                 bounded alacritty_terminal grid + scrollback
-       ├──────────────► Local PTY (src/local_shell.rs)
-       │                 bounded thread + portable-pty process
-       ├──────────────► SSH boundary (src/ssh.rs)
-       │                 Tokio tasks + russh handles/channels + X11 relay + key/agent signing
-       ├──────────────► SFTP domain (src/sftp.rs + src/sftp/)
-    │                 bounded browser + worker-owned download/upload and edit operations
-       ├──────────────► Telnet boundary (src/telnet.rs)
-       │                 bounded TCP worker + RFC 854 parser + NAWS
-       └──────────────► Serial boundary (src/serial.rs)
-                         metadata discovery + bounded device worker
-
-Process startup (src/main.rs)
-       └──────────────► Logging lifecycle (src/logging.rs)
-                         rolling writer + flush guard
+ax_ssh           -> axssh-app, axssh-core, axssh-config, axssh-media, axssh-terminal, axssh-transport
+axssh-app        -> axssh-core, axssh-config, axssh-media, axssh-terminal, axssh-transport
+axssh-config     -> axssh-core
+axssh-media      -> axssh-core
+axssh-terminal   -> axssh-core
+axssh-transport  -> axssh-core, axssh-config, axssh-media, axssh-terminal
 ```
+
+`axssh-app` owns the Slint sources, application state, and callback wiring. Its
+build script compiles `crates/axssh-app/ui/app.slint`, and
+`crates/axssh-app/src/app.rs` includes the generated types. The repository root
+provides shared assets, translations, and packaging inputs. The root package
+initializes the process and logging and passes the executable's version and
+build revision to `axssh-app`.
+`src/lib.rs` re-exports the existing library modules. The transport crate owns
+the authenticated connection, channel pool, and worker shutdown shared by SSH
+and SFTP.
 
 ## Shared application flows
 
@@ -63,7 +54,7 @@ Process startup (src/main.rs)
   lock, then publishes only profiles/groups after success. An owned persistence
   gate remains with the blocking operation even if its async caller is cancelled;
   Settings previews remain independent of both the disk candidate and completion.
-- `src/app/worker_shutdown.rs` owns cleanup tasks independently of visible tabs.
+- `crates/axssh-app/src/app/worker_shutdown.rs` owns cleanup tasks independently of visible tabs.
   Tab close cancels reconnect/media/clipboard intents and probes and requests
   disconnect before removing the tab route. The registry reaps completed tasks
   and process exit drains both earlier tab closes and remaining live workers under
@@ -108,42 +99,45 @@ Process startup (src/main.rs)
 
 | Area | Owns | Must not own |
 | --- | --- | --- |
-| `ui/` | Main composition, feature components, Settings category pages, visual states, user gestures, generated callback contracts | Filesystem access, Tokio tasks, russh handles |
-| `src/app.rs` | Generated Slint type declaration, process-level UI startup, and callback composition | Renderer/runtime configuration, window lifecycle, platform helpers, feature implementations, SSH protocol details, or JSON schema details |
-| `src/app/runtime.rs` | Renderer selection, bounded Tokio runtime/thread configuration, and startup bundled-font loading | Generated Slint types, feature callbacks, transport, or persistence |
-| `src/app/window_bridge.rs` | Detached workspace creation/restore/return/close, window activation hook, native titlebar actions, and explicit Slint window-resource release | Transport ownership, persistence schema, or worker internals |
-| `src/app/platform_support.rs` | Clipboard access, build-only diagnostics, external opener calls, and macOS application-menu wiring | Secrets, session state persistence, or SSH/worker state |
-| `src/app/window_state.rs` | UI-thread normal window geometry capture, monitor/DPI fitting and maximized restoration | Filesystem, workers, credentials or generated component declarations |
-| `src/app/workspace_autosave.rs` | Debounced checkpoints, one latest pending snapshot and serialized background writes with shutdown drain | Native window ownership, credentials or SSH state |
-| `src/app/worker_shutdown.rs` | Worker cleanup task ownership, completion receipts and deadline-based exit drain | Slint types, visible Tab state, transport implementation or persistence |
-| `src/app/window_router.rs` | Private multi-window route, detached-transfer and pane-tree ownership | Generated type declaration, feature implementations, SSH protocol details, or JSON schema details |
-| `src/app/macos_window.rs` | Main-thread AppKit title-bar setup, running-application icon, and standard application-menu action binding | Generated Slint types, persisted settings, SSH or worker state |
-| `src/app/native_file_drop.rs` | Windows and Linux native cursor lookup for external file-manager drops, with logical-coordinate conversion and safe fallback boundaries | Filesystem access, SFTP state, transfer queue, or target selection |
-| `src/app/workspace.rs` and `src/app/workspace/` | Private workspace facade plus focused Tab lifecycle, Session Editor transaction, and profile/group management wiring | Generated type declaration, transport implementation, persistence schema, or broader public API |
-| `src/app/{connection,connection_monitor,terminal_bridge,settings_bridge,view,serial_bridge,sftp_bridge}.rs`, `src/app/{connection,view,sftp_bridge,terminal_bridge}/` | Private application-bridge feature wiring and cohesive snapshot/Slint mapping modules, including protocol dispatch, SSH trust/authentication, direct workers, serial discovery, SFTP intents, detached opener dispatch, pane models and settings/options mapping | Generated type declaration, transport implementation, or persistence schema |
-| `src/app/file_icons.rs` and `src/app/file_icons/platform/` | Bounded process-local file-icon keys/cache and owned RGBA fallbacks; cfg-scoped platform resolvers | Slint models, SFTP sessions, arbitrary path inspection, or persistent cache state |
-| `src/app/local_files.rs` | Bounded local directory metadata, upload-tree discovery and regular-file revalidation without UI state | Slint types, file mutation, persistence, or SSH handles |
-| `src/app/state.rs` and `src/app/state/` | UI-independent workspace tabs, per-tab terminal/worker state, attempt transitions, and their tests | Slint component/model types or russh protocol details |
-| `src/app/{input,session_groups,terminal_render,credential_tasks}.rs` | Testable input/group/render mapping, theme-aware terminal defaults, and blocking credential task boundary | Window ownership, transport handles, or mutable UI state |
-| `src/app/diagnostics.rs` | Redacted keyboard classification, fixed diagnostic route/action fields, and the dedicated tracing target | Raw terminal/clipboard text, paths, profile labels, hosts, credentials, or transport state |
-| `src/config.rs` and `src/config/` | Stable config entry and explicit exports; session/profile domain, settings, theme normalization, legacy migration, private JSON persistence and atomic replacement | Slint types, network connections, plaintext password storage |
-| `src/credentials.rs` | Profile-scoped system-keyring and encrypted-vault records | UI state, plaintext configuration, SSH transport handles |
-| `src/terminal.rs`, `src/terminal/model.rs`, `src/terminal/render.rs`, `src/terminal/selection.rs`, `src/terminal/input.rs`, and `src/terminal_dimensions.rs` | Bounded terminal DTOs and model, shared dimension contract, cell styles/snapshots, viewport and selection behavior, and terminal key encoding | Slint types, network handles, credentials |
-| `src/local_shell.rs` | Cross-platform shell discovery and one bounded worker-owned local PTY process per tab | Slint state, SSH trust, persisted terminal contents |
-| `src/x_server.rs` | Platform X-server provider options, system application discovery with standard-path fallback, local display candidates, and bounded process startup | SSH channels, UI state, cookies, profile mutation, or remote server configuration |
-| `src/ssh.rs` | russh handler, host-key decision, password/private-key/runtime-agent authentication, shell and server-opened X11 channel boundary | Window updates, persistent session mutation, UI formatting, agent identity management |
-| `src/ssh/private_keys.rs` | Local `.ssh` private-key discovery and blocking key loading | Passphrase persistence, UI state, host trust decisions |
-| `src/ssh/x11.rs` | X11 authentication gating, local DISPLAY/xauth resolution, bounded preparation delegated to `XServerPlan`, setup rewrite, endpoint connection, and relay | UI state, profile mutation, cookie persistence, provider-specific process launching, or remote access-control changes |
-| `src/ssh/worker.rs` and `src/ssh/worker/` | Bounded session startup/commands, plus private shell/X11 and SFTP-only lifecycle modules; coalesced resize, batched events, cancellation and shutdown | UI state or profile persistence |
-| `src/sftp.rs`, `src/sftp/edit.rs`, `src/sftp/transfer.rs`, and `src/sftp/transfer/cache.rs` | Bounded SFTP v3 packet adapter, directory browser, worker-owned chunked download/upload, guarded byte edits, rename/delete and private temporary publication/cleanup | Slint types, credentials, profile persistence, detached opener calls, or russh trust decisions |
-| `src/telnet.rs` | Plaintext TCP lifetime, RFC 854 option filtering, NAWS, bounded input/output, cancellation and shutdown | Credentials, SSH trust, UI state or terminal rendering |
-| `src/serial.rs` | Non-opening port discovery, stable USB identity matching, serial parameter mapping, and one bounded device worker | Automatic device opening/probing, UI state or persisted profile mutation |
+| `crates/axssh-app/ui/` | Main composition, feature components, Settings category pages, visual states, user gestures, generated callback contracts | Filesystem access, Tokio tasks, russh handles |
+| `crates/axssh-app/build.rs` | Single Slint entry and bundled translations | Executable resources, executable revision metadata, or language registry generation |
+| `crates/axssh-app/src/app.rs` | Generated Slint type declaration, process-level UI startup, and callback composition | Renderer/runtime configuration, window lifecycle, platform helpers, feature implementations, SSH protocol details, or JSON schema details |
+| `crates/axssh-app/src/app/runtime.rs` | Renderer selection, bounded Tokio runtime/thread configuration, and startup bundled-font loading | Generated Slint types, feature callbacks, transport, or persistence |
+| `crates/axssh-app/src/app/window_bridge.rs` | Detached workspace creation/restore/return/close, window activation hook, native titlebar actions, and explicit Slint window-resource release | Transport ownership, persistence schema, or worker internals |
+| `crates/axssh-app/src/app/platform_support.rs` | Clipboard access, build-only diagnostics, external opener calls, and macOS application-menu wiring | Secrets, session state persistence, or SSH/worker state |
+| `crates/axssh-app/src/app/window_state.rs` | UI-thread normal window geometry capture, monitor/DPI fitting and maximized restoration | Filesystem, workers, credentials or generated component declarations |
+| `crates/axssh-app/src/app/workspace_autosave.rs` | Debounced checkpoints, one latest pending snapshot and serialized background writes with shutdown drain | Native window ownership, credentials or SSH state |
+| `crates/axssh-app/src/app/worker_shutdown.rs` | Worker cleanup task ownership, completion receipts and deadline-based exit drain | Slint types, visible Tab state, transport implementation or persistence |
+| `crates/axssh-app/src/app/window_router.rs` | Private multi-window route, detached-transfer and pane-tree ownership | Generated type declaration, feature implementations, SSH protocol details, or JSON schema details |
+| `crates/axssh-app/src/app/macos_window.rs` | Main-thread AppKit title-bar setup, running-application icon, and standard application-menu action binding | Generated Slint types, persisted settings, SSH or worker state |
+| `crates/axssh-app/src/app/native_file_drop.rs` | Windows and Linux native cursor lookup for external file-manager drops, with logical-coordinate conversion and safe fallback boundaries | Filesystem access, SFTP state, transfer queue, or target selection |
+| `crates/axssh-app/src/app/workspace.rs` and `crates/axssh-app/src/app/workspace/` | Private workspace facade plus focused Tab lifecycle, Session Editor transaction, and profile/group management wiring | Generated type declaration, transport implementation, persistence schema, or broader public API |
+| `crates/axssh-app/src/app/{connection,connection_monitor,terminal_bridge,settings_bridge,view,serial_bridge,sftp_bridge}.rs`, `crates/axssh-app/src/app/{connection,view,sftp_bridge,terminal_bridge}/` | Private application-bridge feature wiring and cohesive snapshot/Slint mapping modules, including protocol dispatch, SSH trust/authentication, direct workers, serial discovery, SFTP intents, detached opener dispatch, pane models and settings/options mapping | Generated type declaration, transport implementation, or persistence schema |
+| `crates/axssh-app/src/app/file_icons.rs` and `crates/axssh-app/src/app/file_icons/platform/` | Bounded process-local file-icon keys/cache and owned RGBA fallbacks; cfg-scoped platform resolvers | Slint models, SFTP sessions, arbitrary path inspection, or persistent cache state |
+| `crates/axssh-app/src/app/local_files.rs` | Bounded local directory metadata, upload-tree discovery and regular-file revalidation without UI state | Slint types, file mutation, persistence, or SSH handles |
+| `crates/axssh-app/src/app/state.rs` and `crates/axssh-app/src/app/state/` | UI-independent workspace tabs, per-tab terminal/worker state, attempt transitions, and their tests | Slint component/model types or russh protocol details |
+| `crates/axssh-app/src/app/{input,session_groups,terminal_render,credential_tasks}.rs` | Testable input/group/render mapping, theme-aware terminal defaults, and blocking credential task boundary | Window ownership, transport handles, or mutable UI state |
+| `crates/axssh-app/src/app/diagnostics.rs` | Redacted keyboard classification, fixed diagnostic route/action fields, and the dedicated tracing target | Raw terminal/clipboard text, paths, profile labels, hosts, credentials, or transport state |
+| `crates/axssh-core/` | Bounded terminal I/O values, grid dimensions, input limits, and audio format | UI types, runtime tasks, transport handles |
+| `crates/axssh-media/` | Audio capture, conversion, transcription payloads, and image/clipboard preparation | Slint state, transport handles |
+| `crates/axssh-config/src/config.rs` and `crates/axssh-config/src/config/` | Stable config entry and explicit exports; session/profile domain, settings, theme normalization, legacy migration, private JSON persistence and atomic replacement | Slint types, network connections, plaintext password storage |
+| `crates/axssh-config/src/credentials.rs` | Profile-scoped system-keyring and encrypted-vault records | UI state, plaintext configuration, SSH transport handles |
+| `crates/axssh-terminal/src/terminal.rs`, `crates/axssh-terminal/src/terminal/model.rs`, `crates/axssh-terminal/src/terminal/render.rs`, `crates/axssh-terminal/src/terminal/selection.rs`, `crates/axssh-terminal/src/terminal/input.rs`, and `crates/axssh-core/src/terminal_dimensions.rs` | Bounded terminal DTOs and model, shared dimension contract, cell styles/snapshots, viewport and selection behavior, and terminal key encoding | Slint types, network handles, credentials |
+| `crates/axssh-transport/src/local_shell.rs` | Cross-platform shell discovery and one bounded worker-owned local PTY process per tab | Slint state, SSH trust, persisted terminal contents |
+| `crates/axssh-transport/src/x_server.rs` | Platform X-server provider options, system application discovery with standard-path fallback, local display candidates, and bounded process startup | SSH channels, UI state, cookies, profile mutation, or remote server configuration |
+| `crates/axssh-transport/src/ssh.rs` | russh handler, host-key decision, password/private-key/runtime-agent authentication, shell and server-opened X11 channel boundary | Window updates, persistent session mutation, UI formatting, agent identity management |
+| `crates/axssh-transport/src/ssh/private_keys.rs` | Local `.ssh` private-key discovery and blocking key loading | Passphrase persistence, UI state, host trust decisions |
+| `crates/axssh-transport/src/ssh/x11.rs` | X11 authentication gating, local DISPLAY/xauth resolution, bounded preparation delegated to `XServerPlan`, setup rewrite, endpoint connection, and relay | UI state, profile mutation, cookie persistence, provider-specific process launching, or remote access-control changes |
+| `crates/axssh-transport/src/ssh/worker.rs` and `crates/axssh-transport/src/ssh/worker/` | Bounded session startup/commands, plus private shell/X11 and SFTP-only lifecycle modules; coalesced resize, batched events, cancellation and shutdown | UI state or profile persistence |
+| `crates/axssh-transport/src/sftp.rs`, `crates/axssh-transport/src/sftp/edit.rs`, `crates/axssh-transport/src/sftp/transfer.rs`, and `crates/axssh-transport/src/sftp/transfer/cache.rs` | Bounded SFTP v3 packet adapter, directory browser, worker-owned chunked download/upload, guarded byte edits, rename/delete and private temporary publication/cleanup | Slint types, credentials, profile persistence, detached opener calls, or russh trust decisions |
+| `crates/axssh-transport/src/telnet.rs` | Plaintext TCP lifetime, RFC 854 option filtering, NAWS, bounded input/output, cancellation and shutdown | Credentials, SSH trust, UI state or terminal rendering |
+| `crates/axssh-transport/src/serial.rs` | Non-opening port discovery, stable USB identity matching, serial parameter mapping, and one bounded device worker | Automatic device opening/probing, UI state or persisted profile mutation |
 | `src/logging.rs` | Global tracing subscriber, log directory, daily rolling writer, retention and flush guard | Credentials, feature state, UI or SSH handles |
 | `src/main.rs` | Process startup and logging-guard lifetime | Feature logic |
 
-The SFTP application facade composes private `sftp_bridge/{navigation,files,drag,transfers}.rs` modules; local upload discovery belongs to `local_files/upload.rs`. The terminal facade composes input, native events, geometry, output, clipboard, targets, pane actions and local-shell monitoring. `workspace/startup.rs` owns checkpoint recovery and recent-file reconciliation. Generated Slint types remain declared only in `src/app.rs`.
+The SFTP application facade composes private `sftp_bridge/{navigation,files,drag,transfers}.rs` modules; local upload discovery belongs to `local_files/upload.rs`. The terminal facade composes input, native events, geometry, output, clipboard, targets, pane actions and local-shell monitoring. `workspace/startup.rs` owns checkpoint recovery and recent-file reconciliation. Generated Slint types remain declared only in `crates/axssh-app/src/app.rs`.
 
-`config/settings.rs` aggregates category modules with explicit exports; `state/tabs.rs` keeps Tab lifecycle while its children own refresh batching, snapshots and terminal state. SFTP transfer children own control, upload, download and discovery; worker handles and public DTOs retain their existing facade. `ui/sftp/{types,directory,transfers}.slint` are imported explicitly by the pane. These moves preserve schema, callback payloads, layout and transport ownership.
+`config/settings.rs` aggregates category modules with explicit exports; `state/tabs.rs` keeps Tab lifecycle while its children own refresh batching, snapshots and terminal state. SFTP transfer children own control, upload, download and discovery; worker handles and public DTOs retain their existing facade. `crates/axssh-app/ui/sftp/{types,directory,transfers}.slint` are imported explicitly by the pane. These moves preserve schema, callback payloads, layout and transport ownership.
 
 Larger regression suites live in private child modules alongside their owner:
 `local_shell/tests.rs`, `sftp/tests.rs`, `ssh/x11/tests.rs`,
@@ -162,7 +156,7 @@ readable value also seeds editing, accessibility and both copy actions. Device o
 volume namespaces and components with verbatim-only semantics retain their prefix.
 The remote bar uses `PathPresentation.remote-path` to present Windows SFTP drive
 addresses such as `/G:/work` as `G:\work`, including editing, accessibility and both
-copy actions. `src/app/sftp_paths.rs` owns this pure presentation and input mapping.
+copy actions. `crates/axssh-app/src/app/sftp_paths.rs` owns this pure presentation and input mapping.
 When the server's current or home directory establishes the `/X:/` convention,
 direct navigation accepts absolute Windows drive paths with either separator,
 including Explorer's quoted Copy as path values, and submits `/X:/...` through the
@@ -183,7 +177,7 @@ persistence, transport and credentials remain with their existing owners.
 
 `assets/ion/terminal_icon.svg` is the only canonical icon source. The generated
 PNG, ICO, and ICNS files are build/package inputs, not UI or transport state.
-`ui/app.slint` selects the 256px PNG for the Slint/winit window. Windows
+`crates/axssh-app/ui/app.slint` selects the 256px PNG for the Slint/winit window. Windows
 compiles the multi-size ICO into the executable from
 `packaging/windows/axssh.rc`. On macOS, the application bridge sets the running
 Dock icon on the UI thread, while the `.app` bundle uses the ICNS named by its
@@ -193,7 +187,7 @@ checkout or bypasses the font resource-loading contract.
 
 ## Slint component state ownership
 
-`ui/app.slint` exports `AppWindow` as the sole Rust-facing Slint contract. It
+`crates/axssh-app/ui/app.slint` exports `AppWindow` as the sole Rust-facing Slint contract. It
 owns top-level composition, the cross-platform menu tree, and generated
 callbacks/properties only. The root maps the existing Rust-facing flat snapshot
 properties declaratively into small UI DTOs, rather than letting Rust reach into
@@ -418,7 +412,7 @@ received before snapshot construction join the current batch, and only requests
 received after that snapshot schedule one follow-up. Hidden terminal output
 therefore remains in Rust state until a later full route refresh instead of
 entering the Slint event queue.
-`src/app/terminal_presentation.rs` owns a separate dirty-driven presentation
+`crates/axssh-app/src/app/terminal_presentation.rs` owns a separate dirty-driven presentation
 decision for each Local, Serial, SSH, or Telnet monitor. The current
 `WindowRouter` route classifies a terminal in an active `PaneTree` as focused or
 visible-unfocused; a terminal outside every active tree is hidden. Every focused
@@ -618,7 +612,7 @@ normal, independent SSH authentication starts. Neither target text nor that
 initial path is persisted, logged, or sent through Slint as a terminal buffer.
 The private terminal render mapper can add bounded semantic color to plain
 visible cells only when that option is enabled. Its private
-`src/app/terminal_render/highlighting.rs` uses one `regex` matcher with named
+`crates/axssh-app/src/app/terminal_render/highlighting.rs` uses one `regex` matcher with named
 captures, compiled once before the first window is created; captures supply
 ordered, disjoint byte spans instead of a per-byte classification array.
 Log names follow [OpenTelemetry](https://opentelemetry.io/docs/specs/otel/logs/data-model/#severity-fields)
@@ -848,7 +842,7 @@ tab-local terminal connection notice deliberately remains non-blocking.
    physical `KeyCode`, `KeyLocation`, modifier snapshot, composing, repeat, and
    synthetic state. Slint `key-pressed`, committed `edited`, and paste events
    construct the same boundary object as Winit `KeyEvent`; committed text and
-   paste intentionally have no physical identity. `src/terminal/input.rs`
+   paste intentionally have no physical identity. `crates/axssh-terminal/src/terminal/input.rs`
    emits control bytes, normal CSI, application-cursor SS3 arrow/Home/End
    sequences, and modified xterm navigation/function-key sequences. Physical
    numeric-keypad events are not intercepted for a terminal-private keypad
@@ -870,7 +864,7 @@ tab-local terminal connection notice deliberately remains non-blocking.
    and pasted text explicitly use empty modifiers, so they cannot inherit a
    still-held shortcut key.
    All keyboard callbacks crossing the Slint boundary use typed DTOs from
-   `ui/components/keyboard-input.slint`: `KeyboardEvent` is the shared
+   `crates/axssh-app/ui/components/keyboard-input.slint`: `KeyboardEvent` is the shared
    logical/physical event, while terminal routing and diagnostics add only
    their owned context. Rust converts each DTO once into
    `NormalizedKeyboardInput`; shortcut formatting, direct-terminal routing,
@@ -1366,7 +1360,7 @@ tab-local terminal connection notice deliberately remains non-blocking.
     close-requested route and merges the workspace. The AppWindow boundary adds
     the header height to terminal presentation coordinates and exported SFTP
     drop regions, and removes it from native drop hit testing. On macOS,
-    `src/app/macos_window.rs` reuses the backend-created standard application
+    `crates/axssh-app/src/app/macos_window.rs` reuses the backend-created standard application
     menu, binds its existing About item to the internal page when that item is
     present, and installs `Settings...` independently of About. Its key
     equivalent follows the live configurable Settings shortcut rather than a
@@ -1569,7 +1563,7 @@ tab-local terminal connection notice deliberately remains non-blocking.
     with the active or inactive Tab foreground. Its shape is independent of system
     fonts and emoji presentation. The application
     formatter masks usernames and IPv4 middle octets before data enters the
-    Slint model. Static geometry is in `ui/theme.slint`; the persisted
+    Slint model. Static geometry is in `crates/axssh-app/ui/theme.slint`; the persisted
     single-character mask setting is owned by `WorkspaceSettings`.
 
 ## Multi-window workspace transfer
@@ -1675,7 +1669,7 @@ the same `pane-command` callback as the keyboard route; Slint does not create a
 worker, mutate the layout, or add another top-level Tab. On macOS, a detached
 Terminal places the same image-only pair in its native title bar immediately
 before the Return icon, while its client area remains a full-height pane
-surface. Both paths use Theme's images from `ui/icons/`; theme preview/save
+surface. Both paths use Theme's images from `crates/axssh-app/ui/icons/`; theme preview/save
 updates native tint without re-encoding the icons. AppKit retains native button
 keyboard, focus, and accessibility behavior. Each native action captures only a weak `AppWindow` and invokes the
 same callback, so `WindowRouter` continues to validate the focused pane. Terminal panes also use `Alt+H/J/K/L` to focus the left/down/up/right
@@ -1772,7 +1766,7 @@ an in-flight scan cannot repopulate released UI state.
 An SSH-agent profile persists only `AuthMethod::SshAgent`; it cannot contain a
 password credential reference and never stores an agent socket path, identity
 comment, public key, private key, or passphrase. After the real SSH handshake
-has passed the same exact host-key check described above, `src/ssh.rs` connects
+has passed the same exact host-key check described above, `crates/axssh-transport/src/ssh.rs` connects
 to the runtime agent for that connection only. Unix and macOS use the current
 `SSH_AUTH_SOCK`; Windows uses that variable or the default OpenSSH agent named
 pipe. The agent lists identities and signs authentication requests while the
@@ -1792,7 +1786,7 @@ only to terminal mode: SFTP-only, Telnet, and Serial workers never request X11.
 Global `X11Settings` stores only the non-secret provider,
 Custom-only application path, explicit Windows-provider executable override,
 optional XLaunch configuration path, launch preference, and explicit no-auth
-compatibility choice. `src/x_server.rs` resolves Auto to platform providers,
+compatibility choice. `crates/axssh-transport/src/x_server.rs` resolves Auto to platform providers,
 discovers macOS applications by bundle identifier through `NSWorkspace`,
 searches the Windows process `PATH` before Program Files, and returns a bounded
 read-only snapshot of known installed locations for Settings. Standard
@@ -1814,7 +1808,7 @@ is used automatically; multiple candidates require an explicit Settings choice.
 Settings discovery enumerates filenames only, with a 150ms debounce, three-second
 timeout, and X11-settings/Settings-lifetime checks before lookup and UI publication.
 It does not parse XML or probe endpoints. Closing Settings/windows clears the model.
-`src/x_server/windows.rs` imports the optional UTF-8 `.xlaunch` file during
+`crates/axssh-transport/src/x_server/windows.rs` imports the optional UTF-8 `.xlaunch` file during
 blocking local-server preparation (64 KiB maximum, bounded XML and arguments).
 It constructs server arguments directly for window mode, clipboard, Wgl,
 DisableAC and ExtraParams; XLaunch.exe is not required. Fixed display numbers
@@ -1875,7 +1869,7 @@ Server-side `X11UseLocalhost yes` restricts the proxy listener to loopback; it
 does not by itself isolate users on the same server. Remote per-user isolation
 remains an administrator-owned policy outside the client.
 
-Authentication secrets use `ui/components/secret-text-input.slint`, not the
+Authentication secrets use `crates/axssh-app/ui/components/secret-text-input.slint`, not the
 general-purpose text input. It retains native password masking, IME, focus, and
 password-input accessibility semantics, but does not publish an
 `accessible-value`, offer a copy/edit context menu, allow copy/cut shortcuts,
@@ -2048,7 +2042,7 @@ the existing clipboard callback; the copy button does not read a directory or
 access an SFTP worker.
 
 The remote side remains the bounded SFTP browser, while
-`src/app/local_files.rs` reads local directory metadata only on a Tokio blocking
+`crates/axssh-app/src/app/local_files.rs` reads local directory metadata only on a Tokio blocking
 boundary. Local results carry a Tab-local request identity so late reads cannot
 replace a newer path. The blocking read builds a complete snapshot of readable entries without
 client-imposed name, path, or aggregate-text limits; unavailable entries are
@@ -2073,7 +2067,7 @@ snapshot in one update and does not expose a More control.
 `russh-sftp` still has an internal unbounded packet sender, so AxSSH limits the
 browser exposure to one session with one request in flight.
 
-Each row receives a 24x24 owned RGBA icon from `src/app/file_icons.rs`. The UI
+Each row receives a 24x24 owned RGBA icon from `crates/axssh-app/src/app/file_icons.rs`. The UI
 only reads an in-memory result or a built-in folder, symlink, or generic-file
 fallback. Platform lookups and image decoding run on a blocking worker, prewarm
 at most 64 unique keys per batch, and retain at most 128 process-local entries.
@@ -2093,7 +2087,7 @@ formatting and image conversion entirely. Navigation or reordering replaces a
 model. A prewarm batch that
 resolves no new icon does not request another workspace refresh.
 
-`src/ssh/worker/sftp/operations.rs` owns one ordered background write worker
+`crates/axssh-transport/src/ssh/worker/sftp/operations.rs` owns one ordered background write worker
 and a 16-operation queue per connection. Remote editing, directory creation, rename, delete, and
 metadata polling therefore do not suspend the SFTP main command/event loop.
 Shutdown cancels and joins this worker before reclaiming the connection.
@@ -2463,10 +2457,10 @@ the normal download conflict prompt.
 
 ### External file editing
 
-`src/app/remote_edit.rs` owns up to eight edit contexts per SFTP tab, private local
+`crates/axssh-app/src/app/remote_edit.rs` owns up to eight edit contexts per SFTP tab, private local
 copies, system-associated opening and parent-directory watches. Download and
 upload use the bounded ordered SFTP write worker; `ReadEditFile`/`WriteEditFile`
-and `src/sftp/edit.rs` preserve arbitrary bytes within
+and `crates/axssh-transport/src/sftp/edit.rs` preserve arbitrary bytes within
 `settings.sftp_transfers.remote_edit_max_file_mib` (schema v36, default 4 MiB,
 normalized to 1–64 MiB; older configurations default to 4). Settings preview/save
 maps the value in main and detached windows. Each edit operation carries its
@@ -2544,7 +2538,7 @@ late discovery results.
 
 ## Runtime and resource lifecycle
 
-`src/app/runtime.rs` builds one Tokio runtime for the application lifetime, but its
+`crates/axssh-app/src/app/runtime.rs` builds one Tokio runtime for the application lifetime, but its
 worker pools are explicit and bounded: two to four asynchronous workers based
 on host parallelism, at most eight blocking workers, and a two-second idle
 keep-alive for blocking threads. This avoids the default runtime creating one
@@ -2653,7 +2647,7 @@ to oldest and removes unavailable entries. Workspace contents, credentials,
 live handles, and terminal output are never stored in the history metadata.
 
 The File menu exposes the same contract through user-selected workspace paths.
-Slint owns only the modal path input and emits intent; `src/app/workspace/files.rs`
+Slint owns only the modal path input and emits intent; `crates/axssh-app/src/app/workspace/files.rs`
 validates the path, performs bounded file I/O on Tokio's blocking pool, and
 applies a loaded snapshot on the UI thread. A load is validated before current
 workers and pending host-key probes are stopped. Detached window objects and
@@ -2723,7 +2717,7 @@ long probe bounds that rounding error below 0.001 logical pixel per cell;
 short probes can visibly diverge from a long box-drawing glyph run. The terminal
 grid uses that Latin monospace advance as its logical cell width; registered
 Han fallback draws from the left edge of its allocated two-cell span instead
-of enlarging every column. `src/app/terminal_render/typography.rs` keeps source
+of enlarging every column. `crates/axssh-app/src/app/terminal_render/typography.rs` keeps source
 Unicode and protocol columns intact while drawing selected single-cell symbols
 as cell geometry. This includes directional and return arrows, tree connectors
 such as `↳` and `⎿`, all Braille patterns U+2800–U+28FF, and the text forms of
@@ -2807,7 +2801,7 @@ native Monospace and original Common/Han candidates, bounded background
 discovery, and registered bundled fallbacks. The bridge caches eight family
 names by selected family and font generation. Geometry and font rendering both
 preserve protocol columns, input, and copied Unicode.
-`src/app/terminal_render/geometry.rs` independently generates bounded paths in
+`crates/axssh-app/src/app/terminal_render/geometry.rs` independently generates bounded paths in
 128-unit cell coordinates for basic light/heavy orthogonal box drawing,
 block elements, Powerline U+E0B0–U+E0B7, and the single-cell text forms of
 `• ◦ ● ○ ⏺`. The symbol paths also cover single-cell directional/return arrows,
@@ -2856,7 +2850,7 @@ its references, so process RSS is not expected to fall immediately.
 `UiLanguage` is a config-owned policy storing `system` or a canonical bundled
 locale (such as `en`, `fr`, `zh-CN`, or `zh-TW`). Schema v36 is unchanged; legacy `english`,
 `simplified-chinese`, and `japanese` aliases still load, while unknown values
-normalize to System. `build/languages.rs`, called by `build.rs`, discovers PO
+normalize to System. `crates/axssh-config/build/languages.rs`, called by `build.rs`, discovers PO
 directories and validates their `language.json` metadata, then generates a
 static registry into `OUT_DIR`. English source has metadata without a PO.
 The config layer owns locale matching, and the application bridge maps registry
@@ -2876,7 +2870,7 @@ Adding a catalog and metadata needs no language-specific Rust or
 Slint branches. Language names stay in their native form; Follow system remains
 a reactive Slint translation.
 
-`build.rs` embeds the PO catalogs through Slint's bundled-translations compiler;
+`crates/axssh-app/build.rs` embeds the PO catalogs through Slint's bundled-translations compiler;
 no runtime PO parser, directory scan, external language pack, or translation
 worker is added. The catalogs also own `settings-search` context entries for
 `translations/settings-search.json`. `scripts/build_translations.py` generates
@@ -3050,8 +3044,8 @@ Manual collapse switches it to the narrow rail, which keeps Local Shell and the
 same row/list context menus available. Settings and About remain in the platform
 menu and shortcuts instead of the rail.
 
-`src/app/view.rs` sends both validated Light and Dark sides of the selected
-palette to `ui/theme.slint`. System leaves the standard-widget
+`crates/axssh-app/src/app/view.rs` sends both validated Light and Dark sides of the selected
+palette to `crates/axssh-app/ui/theme.slint`. System leaves the standard-widget
 `Palette.color-scheme` as `ColorScheme.unknown` so Slint follows the runtime
 platform palette; manual Light and Dark modes set it explicitly. One
 `resolved-dark` selects the matching palette side, standard-widget direction,
@@ -3062,14 +3056,14 @@ use `FlatActionMenu` and consume these exact Theme colors on Windows, Linux,
 and macOS. The macOS screen menu remains an AppKit system surface. The theme
 also owns type scale, spacing, radii, standard workspace geometry, Settings
 control dimensions, editor widths, and overlay sizes.
-`ui/components/themed-combo-box.slint` owns every in-app selection control that
+`crates/axssh-app/ui/components/themed-combo-box.slint` owns every in-app selection control that
 requires exact AxSSH colors. Its control surface, popup, hover and selected
 rows, focus border, chevron, and scroll indicator consume semantic `Theme`
 tokens rather than the Slint widget palette. It preserves the bounded string
 model, current-index, selected callback, keyboard navigation, outside-click
 close behavior, and combobox accessibility contract. Other standard widgets
 continue to use the synchronized Slint `Palette`.
-`ui/components/flat-action-menu.slint` owns application menu surfaces, labels,
+`crates/axssh-app/ui/components/flat-action-menu.slint` owns application menu surfaces, labels,
 separators, disabled states, hover, and scrolling, including desktop titlebar,
 terminal, session, SFTP, and text-edit menus. At most ten rows are visible at
 once. Up/Down and Home/End skip separators and disabled actions, Enter/Space
@@ -3085,12 +3079,12 @@ offer Paste only.
 Terminal and transfer menu models depend on stable scalar action state, so
 output or progress snapshots do not replace the rows of an open menu.
 
-`ui/components/flat-text-edit.slint` owns non-secret multiline editing in the
+`crates/axssh-app/ui/components/flat-text-edit.slint` owns non-secret multiline editing in the
 filename-filter settings. It keeps TextInput selection,
 IME, keyboard editing, and cursor-visible scrolling, and routes editing actions
 through the same themed menu instead of the standard TextEdit's native menu.
 
-`ui/components/elided-controls.slint` owns the shared single-line text-button
+`crates/axssh-app/ui/components/elided-controls.slint` owns the shared single-line text-button
 presentation contract. `ElidedLabel` measures the configured font separately
 from its visible elided label and exposes `natural-width`, `line-height`, and
 `overflowed`; it creates a bounded, wrapping full-text tooltip only when the
@@ -3126,14 +3120,14 @@ introduce a platform-colored strip. Its outer size follows the same content
 limits for long paths, multiline summaries, and short labels.
 These UI-local values do not
 cross into Rust, persistence, diagnostics, workers, or transports.
-`ui/components/flat-text-input.slint` owns the matching theme-native single-line
+`crates/axssh-app/ui/components/flat-text-input.slint` owns the matching theme-native single-line
 control for non-secret Settings, session-editor, and management-dialog fields.
 It keeps native cursor placement, selection, IME, keyboard focus, accessibility,
 and the standard Copy, Cut, Paste, Select All shortcuts and edit context menu.
-All three text wrappers use `ui/components/editing-text-input.slint` as their
+All three text wrappers use `crates/axssh-app/ui/components/editing-text-input.slint` as their
 shared TextInput primitive. Its stateless `TextEditing.handle-key` callback
-passes only a KeyEvent; `src/app.rs` registers it once for each main/detached
-window using a weak handle. `src/app/text_editing.rs` derives a single edit
+passes only a KeyEvent; `crates/axssh-app/src/app.rs` registers it once for each main/detached
+window using a weak handle. `crates/axssh-app/src/app/text_editing.rs` derives a single edit
 policy from the focused input's platform, input type, read-only/single-line
 properties, and IME preedit state. macOS physical Control (`meta` in Slint)
 maps A/E, B/F, H/D, and multiline P/N to standard paragraph, grapheme, deletion,
@@ -3147,30 +3141,30 @@ i-slint-core 1.18.1 focus/item event boundary to call only the focused TextInput
 avoiding global redispatch, terminal routing, or a second text/cursor/undo store.
 Slint upgrades must verify that boundary and rerun Unicode, reverse-selection,
 undo, IME, and protected-clipboard regressions.
-`ui/components/secret-text-input.slint` is the separate password-only control
+`crates/axssh-app/ui/components/secret-text-input.slint` is the separate password-only control
 for SSH passwords, vault passwords, and private-key passphrases; it deliberately
 allows paste from its context action but does not inherit ordinary selection or
 copy/cut behavior. Numeric inputs remain
 standard `SpinBox` controls so their range and increment semantics are not
 reimplemented.
-`ui/components/settings-controls.slint` consumes those tokens to provide the
+`crates/axssh-app/ui/components/settings-controls.slint` consumes those tokens to provide the
 shared Settings glyph, navigation, page, compact right-aligned field, row,
 toggle, shortcut, action header, fixed search field, and result row primitives.
 Setting rows keep a stable title and metadata column while standard controls use
 one theme-configured height. `SettingsPage` provides the common detail scroll
 container, while the longer Appearance, Terminal, and About pages retain their
 equivalent page-local scroll containers.
-`ui/settings.slint` owns the shared draft behind its read-only
+`crates/axssh-app/ui/settings.slint` owns the shared draft behind its read-only
 `SettingsViewState` boundary, the non-persistent selected category/search
 query, and a bounded result list generated by the application bridge. It
 coalesces edits into an immediate in-memory preview. Closing its tab starts the
 separate close-to-save transaction; the category layouts live in
-`ui/settings/*.slint` with only their relevant local draft properties and
+`crates/axssh-app/ui/settings/*.slint` with only their relevant local draft properties and
 callbacks.
-`ui/settings/appearance.slint` separates Display mode from Color palette and
+`crates/axssh-app/ui/settings/appearance.slint` separates Display mode from Color palette and
 uses one shared `ThemePaletteEditor` component for the Custom Light and Dark
 fields, preventing the two editors from drifting structurally.
-`src/app/view.rs` maps the current settings theme into the Slint global and
+`crates/axssh-app/src/app/view.rs` maps the current settings theme into the Slint global and
 re-renders only the active terminal snapshot when its resolved colors change. Terminal rendering
 uses the resolved default foreground, background, and selection colors while
 retaining ANSI 16/256/true-color semantics. When explicitly enabled, its bounded
@@ -3342,17 +3336,17 @@ separate steps:
 
 ## Terminal media ownership
 
-`src/app/platform_support.rs` serializes a persistent arboard clipboard on the UI thread and reports failures. Linux clipboard ownership remains alive until event-loop exit. OSC 52 revocation clears both model/application pending requests; read payloads are checked before Base64 formatting, and the complete response is sent atomically through the transport's bounded raw-data paste queue without adding paste markers. Queued writes revalidate the original connection generation and current permission epoch, including a disable/re-enable cycle.
+`crates/axssh-app/src/app/platform_support.rs` serializes a persistent arboard clipboard on the UI thread and reports failures. Linux clipboard ownership remains alive until event-loop exit. OSC 52 revocation clears both model/application pending requests; read payloads are checked before Base64 formatting, and the complete response is sent atomically through the transport's bounded raw-data paste queue without adding paste markers. Queued writes revalidate the original connection generation and current permission epoch, including a disable/re-enable cycle.
 
-`src/media.rs` owns bounded PNG encoding and private temporary files. `src/app/terminal_media.rs` owns clipboard attachment intent, session/generation tokens, audio settings persistence and small `MediaSnapshot` values. Legacy transcription/configuration remains compatible internally, but the terminal and settings pages expose no manual recording/transcription entry. The CLI owns speech recognition. PNG encoding, file I/O/destruction and persistence run on workers; Slint never receives stream/device handles. Audio settings remain serde-defaulted and preserve older stored transcription fields.
+`crates/axssh-media/src/media.rs` owns bounded PNG encoding and private temporary files. `crates/axssh-app/src/app/terminal_media.rs` owns clipboard attachment intent, session/generation tokens, audio settings persistence and small `MediaSnapshot` values. Legacy transcription/configuration remains compatible internally, but the terminal and settings pages expose no manual recording/transcription entry. The CLI owns speech recognition. PNG encoding, file I/O/destruction and persistence run on workers; Slint never receives stream/device handles. Audio settings remain serde-defaulted and preserve older stored transcription fields.
 
-`src/audio.rs` owns CPAL input lifecycle. An owned recording request precedes permission/device access; a shared semaphore lease stays with the physical worker until its stream closes, including async cancellation. A fixed native block and bounded callback queue avoid callback allocation, waits, logs and file I/O. A worker uses rubato FFT anti-alias resampling/channel adaptation and emits roughly 20 ms signed s16le packets into an eight-packet queue. Overflow terminates capture; no unbounded audio backlog is retained. Graceful stop drains the final input/resampler frames, removes filter delay and pads only the final packet. Matching hardware formats are preferred. macOS AVFoundation permission completion returns through a oneshot; unsafe code is confined to the Apple constant/block lifetime contract. CPAL remains pinned at 0.17.3 to preserve the existing macOS deployment floor.
+`crates/axssh-media/src/audio.rs` owns CPAL input lifecycle. An owned recording request precedes permission/device access; a shared semaphore lease stays with the physical worker until its stream closes, including async cancellation. A fixed native block and bounded callback queue avoid callback allocation, waits, logs and file I/O. A worker uses rubato FFT anti-alias resampling/channel adaptation and emits roughly 20 ms signed s16le packets into an eight-packet queue. Overflow terminates capture; no unbounded audio backlog is retained. Graceful stop drains the final input/resampler frames, removes filter delay and pads only the final packet. Matching hardware formats are preferred. macOS AVFoundation permission completion returns through a oneshot; unsafe code is confined to the Apple constant/block lifetime contract. CPAL remains pinned at 0.17.3 to preserve the existing macOS deployment floor.
 
-`src/audio/transcription.rs` retains the legacy bounded local transcription API and its cancellation tests. It is independent of automatic recording and has no terminal entry. The automatic bridge neither invokes a recognizer nor matches a CLI name, command, version or terminal output. Local Shell programs use native operating-system recording directly.
+`crates/axssh-media/src/audio/transcription.rs` retains the legacy bounded local transcription API and its cancellation tests. It is independent of automatic recording and has no terminal entry. The automatic bridge neither invokes a recognizer nor matches a CLI name, command, version or terminal output. Local Shell programs use native operating-system recording directly.
 
-`src/ssh/worker/media.rs` opens separate authenticated SFTP/exec channels; it never sends PNG or PCM through the PTY. Uploads create exclusive UUID attachment directories/files, enforce private modes and acknowledge all chunks before returning a path. Worker-owned directories are cleaned before transport shutdown.
+`crates/axssh-transport/src/ssh/worker/media.rs` opens separate authenticated SFTP/exec channels; it never sends PNG or PCM through the PTY. Uploads create exclusive UUID attachment directories/files, enforce private modes and acknowledge all chunks before returning a path. Worker-owned directories are cleaned before transport shutdown.
 
-`src/ssh/worker/media/automatic.rs` owns the standard recording bridge. After host-key verification and authentication, the terminal worker prepares a unique Linux PulseAudio/pipewire-pulse source with a private FIFO before opening the shell. Preparation has a five-second deadline and handles disconnect; an unavailable audio service does not prevent normal SSH use. `SshTerminalSettings` carries owned X11/audio configuration, and the shell requests `PULSE_SOURCE`. The helper also selects the user's default input to handle rejected environment requests, affecting other default-input clients. It subscribes to standard source-output events and snapshots source identity plus `Corked: no`; a running source device alone does not trigger capture. Only non-paused streams on the owned source start CPAL. Idle/paused/closed streams stop it and discard queued PCM. Preparation failures stay quiet; failures after recording demand emit a bounded MicrophoneUnavailable event, validated against the original connection attempt before updating status, while SSH stays usable. [PulseAudio recording semantics](https://github.com/pulseaudio/pulseaudio/blob/master/src/pulse/def.h), [pactl interface](https://github.com/pulseaudio/pulseaudio/blob/master/src/utils/pactl.c)
+`crates/axssh-transport/src/ssh/worker/media/automatic.rs` owns the standard recording bridge. After host-key verification and authentication, the terminal worker prepares a unique Linux PulseAudio/pipewire-pulse source with a private FIFO before opening the shell. Preparation has a five-second deadline and handles disconnect; an unavailable audio service does not prevent normal SSH use. `SshTerminalSettings` carries owned X11/audio configuration, and the shell requests `PULSE_SOURCE`. The helper also selects the user's default input to handle rejected environment requests, affecting other default-input clients. It subscribes to standard source-output events and snapshots source identity plus `Corked: no`; a running source device alone does not trigger capture. Only non-paused streams on the owned source start CPAL. Idle/paused/closed streams stop it and discard queued PCM. Preparation failures stay quiet; failures after recording demand emit a bounded MicrophoneUnavailable event, validated against the original connection attempt before updating status, while SSH stays usable. [PulseAudio recording semantics](https://github.com/pulseaudio/pulseaudio/blob/master/src/pulse/def.h), [pactl interface](https://github.com/pulseaudio/pulseaudio/blob/master/src/utils/pactl.c)
 
 Only validated numeric PCM settings and a generated source name enter the fixed POSIX helper. Control parsing is bounded, attachment jobs remain separately bounded, and only one bridge may own the host microphone. EOF/TERM reclaims owned helper children, module and FIFOs; the old default is restored only if still owned. Auxiliary tasks receive explicit shutdown and deadline joins before transport reclamation; total worker shutdown has a 20-second bound within the application’s 25-second exit budget. Remote cleanup after lost transport cannot be guaranteed. No second SSH implementation, listening audio server, remote installer, credential persistence or reference-project coupling is introduced.
 

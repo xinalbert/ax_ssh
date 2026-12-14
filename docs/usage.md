@@ -1223,8 +1223,10 @@ sequences and default emoji keep emoji presentation. Restored and retried termin
 the same font fallbacks automatically.
 
 AxSSH draws single-cell text forms of `•`, `◦`, `●`, `○`, and `⏺` as centered
-terminal geometry. It also draws arrows such as `↴`, tree-output marks such as
-`↳` and `⎿`, Braille spinner frames, and the `⌘` and `⌃` shortcut symbols.
+terminal geometry. The solid `•` and hollow `◦` have the same outer diameter,
+about 60% of the cell's drawing width. AxSSH also draws arrows such as `↴`,
+tree-output marks such as `↳` and `⎿`, Braille spinner frames, and the `⌘` and `⌃`
+shortcut symbols.
 The glyph and its color still follow the program's output, so these symbols
 look consistent across selected terminal fonts while retaining ANSI colors.
 

@@ -30,8 +30,12 @@ Cargo 回退到 Skia 源码编译时，Ubuntu 22.04 的默认 Clang 可能在 C+
 macOS 麦克风测试应运行含麦克风用途声明的打包 `.app`；
 设备权限和真实音频行为需在目标平台验收。
 
-根 Cargo 隐式 workspace 只包含 `ax_ssh` package。`third_package/axshell` 是
-参考子模块，不是 workspace member 或构建依赖。
+Cargo workspace 包含桌面 package `ax_ssh` 和 `crates/` 下的六个内部 package。
+Cargo 默认选择桌面 package，从根目录执行 `cargo run --locked` 即可启动应用。
+用 `--workspace` 检查和测试全部成员，也可以用 `-p axssh-app` 选择 Slint 应用层，
+或用 `-p axssh-terminal` 选择终端 crate。
+各 crate 之间的依赖见[架构说明](architecture.zh.md#边界)。
+`third_package/axshell` 仅供参考，排除在工作区和构建输入之外。
 
 ## 依赖基线
 
@@ -50,9 +54,9 @@ notify 8.2.2、russh 0.65.4、rubato 5.1.0、rand 0.10.4 和 base64 0.23.1。CPA
 ```bash
 cargo run --locked
 cargo fmt --all -- --check
-cargo check --locked --offline
-cargo clippy --all-targets --locked --offline -- -D warnings
-cargo test --locked --offline
+cargo check --workspace --locked --offline
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+cargo test --workspace --locked --offline
 git diff --check
 ```
 
@@ -167,13 +171,13 @@ Software presentation 选择器和 pane layout hint 仍只属于 macOS。
 
 终端从 `vendor/` 构建本地修补的 VTE 0.15.0 和 alacritty_terminal 0.26.0。
 源码附带各自的原始 crate 校验值、许可证和补丁记录。
-升级 VTE 或 Alacritty 时，运行 `cargo test --locked --offline --lib terminal::tests::protocol_base`，
-并核对 `src/terminal/protocol.rs` 转发的回调。
+升级 VTE 或 Alacritty 时，运行 `cargo test -p axssh-terminal --locked --offline terminal::tests::protocol_base`，
+并核对 `crates/axssh-terminal/src/terminal/protocol.rs` 转发的回调。
 
 ## 修改规则
 
-- Slint 生成类型集中在 `src/app.rs`；领域模块和传输模块不得依赖 UI。
-- 不把密码写入 JSON；`src/credentials.rs` 只能按 profile 通过平台系统凭据库读写一份
+- Slint 生成类型集中在 `crates/axssh-app/src/app.rs`；领域模块和传输模块不得依赖 UI。
+- 不把密码写入 JSON；`crates/axssh-config/src/credentials.rs` 只能按 profile 通过平台系统凭据库读写一份
   密码，并且只向 SSH worker 返回临时 secret。
 - 私钥 profile 只能持久化文件路径；私钥内容和 passphrase 必须在 UI 线程外加载，
   且不得记录或持久化。
@@ -200,7 +204,7 @@ Software presentation 选择器和 pane layout hint 仍只属于 macOS。
 - SFTP 必须使用已认证 SSH worker 的子 subsystem channel；不得把 russh handle 或
   `RawSftpSession` 暴露给应用状态或 Slint。SFTP-only Tab 不得申请 PTY 或交互 shell，但
   必须保留与终端 Tab 相同的主机密钥和凭据门禁。增加文件操作时必须保留入站 packet、路径/名称、
-  分页、请求和 shutdown 上限。后台通道预算由 `src/ssh/sftp_stream.rs` 共享，保留 browser 和文件消费者容量，
+  分页、请求和 shutdown 上限。后台通道预算由 `crates/axssh-transport/src/ssh/sftp_stream.rs` 共享，保留 browser 和文件消费者容量，
   通道/文件重试必须有界且可取消。loopback 回归覆盖服务端会话限制、发现队列满、单文件通道丢失、退避取消和存活 attempt 隔离。
   channel 转为 stream 前必须等待 subsystem 确认；`request_subsystem` 入队成功不代表服务端接受。
   启动超时/取消必须关闭待确认通道。发现任务的临时初始化故障最多重试两次（退避 1/2 秒），
@@ -231,7 +235,7 @@ Software presentation 选择器和 pane layout hint 仍只属于 macOS。
 - SSH profile 的 `sftp_remote_path` 与 `sftp_local_path` 只是非敏感初始化输入，不得进入凭据、日志或运行中
   Tab 的 mutation；持久化前校验有界文本，远端值交给 worker-owned browser，本地值只用于初始化
   application snapshot。旧 profile 的空值必须继续使用 `~`/平台 home 默认值。
-- 文件图标平台 API、主题检测、文件读取和图片解码都必须留在 `src/app/file_icons.rs` 的 blocking
+- 文件图标平台 API、主题检测、文件读取和图片解码都必须留在 `crates/axssh-app/src/app/file_icons.rs` 的 blocking
   工作中；Slint 只能接收进程内缓存里的有界自有 RGBA 图片。远端名称只作为扩展名/类型提示，绝不
   当成本机路径；每个平台 resolver 都必须保留内建 fallback 并确定性释放 native handle。
 - Telnet 必须明确标记为明文；IAC 协商必须在进入终端前解析和过滤，拒绝不支持的选项，
@@ -241,7 +245,7 @@ Software presentation 选择器和 pane layout hint 仍只属于 macOS。
 - 主屏 Detached 终端在模型 resize 后必须保留有界 display offset。新建 `TerminalPane` 必须先等待布局稳定再发
   首个 resize callback，避免瞬时最小网格重置已保留 Tab 的滚动位置。
 - 当前终端模型改动进入 `alacritty_terminal` 集成和 AxSSH 自有 DTO/渲染测试；未使用的历史 vt100 副本已移除。
-- `src/terminal/input.rs` 不得依赖 Slint 键值；在 `src/app.rs` 完成映射，并在不构造
+- `crates/axssh-terminal/src/terminal/input.rs` 不得依赖 Slint 键值；在 `crates/axssh-app/src/app.rs` 完成映射，并在不构造
   窗口的条件下测试普通/application-cursor 终端字节序列；平台可打印键后备转换归
   Slint bridge 所有。
 - 所有平台都要把未分配的 Ctrl 组合留给获得焦点的 PTY，包括 `Ctrl+C` 和 tmux 前缀；
@@ -249,21 +253,21 @@ Software presentation 选择器和 pane layout hint 仍只属于 macOS。
   Slint 在终端输入前处理的原生菜单 accelerator；不要把工作流需要的终端控制组合分配给
   UI 命令。锁定的 Slint 1.18.1 会在
   Apple 平台交换 Command/Control 修饰键字段。处理 macOS 键盘事件时，快捷键匹配或
-  终端编码前必须在 `src/app.rs` 读取 AppKit 当前物理修饰键状态，避免 Slint 漏掉某一侧
+  终端编码前必须在 `crates/axssh-app/src/app.rs` 读取 AppKit 当前物理修饰键状态，避免 Slint 漏掉某一侧
   `flagsChanged` 时左右 Control 语义不一致。
-- 持久化菜单快捷键只在 `src/app/input.rs` 转换为 `slint::Keys`；Apple 上 `Cmd` 映射为
+- 持久化菜单快捷键只在 `crates/axssh-app/src/app/input.rs` 转换为 `slint::Keys`；Apple 上 `Cmd` 映射为
   Slint `Control`，物理 `Ctrl` 映射为 Slint `Meta`。菜单 diagnostics 只记录固定 action
   ID；`MenuItem.activated` 无法区分鼠标点击与 accelerator。
 - 可见终端保持为渲染网格。隐藏的 Slint `TextInput` 只充当 IME 代理：跟随终端光标
   定位，把未修饰的预编辑按键留给输入法，并确保提交文本只发送一次。
-- 本地 PTY 的 child、reader、writer、取消和 join 所有权保留在 `src/local_shell.rs`，
+- 本地 PTY 的 child、reader、writer、取消和 join 所有权保留在 `crates/axssh-transport/src/local_shell.rs`，
   不得把阻塞式 PTY 操作移到 UI 线程。
 - macOS 必须关闭整窗背景拖动；只有零 Tab 空白条或最右侧专用留白的鼠标左键 down
   可以调用 UI 线程原生拖动 callback，Tab、Activity Bar、侧栏和终端不得成为拖动区域。
 - 自带字体必须放在 `assets/fonts/`，并保留独立许可证和声明。JetBrains Mono 四个字重会编译进
   可执行文件，保证应用和 Terminal 默认字体始终可用；Maple Mono NF CN 是唯一汉字回退，必须作为
   运行时资源随包发布，Iosevka Term 和 Monaspace Neon 是可选主字体。发行包必须把字体目录保留在
-  可执行文件旁或 `src/app/font_bridge.rs` 解析的平台资源路径中。外部文件读取必须在 Tokio blocking task，
+  可执行文件旁或 `crates/axssh-app/src/app/font_bridge.rs` 解析的平台资源路径中。外部文件读取必须在 Tokio blocking task，
   所有字体字节只能通过 `FontRegistry` 在 Slint UI 线程注册；不得新增渲染器侧回退路径，构建或运行时不得从
   `third_package/axshell` 加载静态资源。
 - `assets/ion/terminal_icon.svg` 是应用图标的唯一源文件。PNG、ICO 和 ICNS 必须作为一组从该
@@ -394,9 +398,9 @@ Linux job 在恢复缓存前选择 Clang 21，将编译器与 libclang 选择纳
 架构、coverage、MSRV 以及 Release preflight/正式构建共用该配置。runner 保持
 Ubuntu 22.04，沿用其 glibc 基线和系统 libstdc++，避免为构建工具兼容问题提高运行环境基线。
 CI 会分别检查、lint 并链接 Windows x86_64/ARM64、Linux x86_64/aarch64 和 macOS arm64/x86_64。
-每个 matrix job 都执行 `cargo check --target`、严格的
-`cargo clippy --all-targets --target` 和 `cargo build --target`；只有 target 与 GitHub runner
-原生匹配时才执行 `cargo test --target`。因此 Intel macOS job 会编译，但不会在 Apple Silicon
+每个 matrix job 都执行 `cargo check --workspace --target`、严格的
+`cargo clippy --workspace --all-targets --target` 和 `cargo build --workspace --target`；只有 target 与 GitHub runner
+原生匹配时才执行 `cargo test --workspace --target`。因此 Intel macOS job 会编译，但不会在 Apple Silicon
 runner 上执行 x86_64 测试。
 CI 和 Release 的这些 macOS job（包括通用 bundle 组装）固定使用 ARM64 `macos-15` runner。
 GitHub 已于 2026 年 11 月 2 日退役 `macos-14`；继续使用该标签的 job 可能在构建或缓存步骤
@@ -421,7 +425,7 @@ GitHub 已于 2026 年 11 月 2 日退役 `macos-14`；继续使用该标签的 
 `src/main.rs` 通过 `src/logging.rs` 初始化唯一的全局 tracing subscriber。文件
 writer 按 UTC 日期滚动，最多保留 15 个文件，并在进程持有的 guard 释放时刷新。
 日志位于平台本地 AxSSH 应用数据目录的 `logs` 子目录。默认过滤规则为
-`ax_ssh=info,russh=warn`，可由 `RUST_LOG` 覆盖。
+`ax_ssh=info,axssh_app=info,axssh_config=info,axssh_media=info,axssh_terminal=info,axssh_transport=info,russh=warn`，可由 `RUST_LOG` 覆盖。
 启动日志记录可执行文件、进程 ID、revision 和 debug/release 模式。
 SSH worker span 将 Tab/worker ID、唯一 task ID 与 profile、进程关联；transport 日志区分服务器断开
 （reason code 和有界消息）与 transport 错误，并记录 channel 请求/打开被拒绝、远端进程
@@ -491,7 +495,7 @@ Windows CI 原生运行 check、Clippy、build 和 tests；终端滚轮回归从
 各原生 runner 可单独运行接收端回归：
 
 ```bash
-cargo test --locked --offline wheel_bytes_reach_the_ssh_terminal
+cargo test -p axssh-app --locked --offline wheel_bytes_reach_the_ssh_terminal
 ```
 
 新测试进入既有 CI 矩阵，不需要真实凭据或远端服务。它仍不复现操作系统原生鼠标消息、ConPTY

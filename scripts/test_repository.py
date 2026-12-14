@@ -80,19 +80,35 @@ class RepositoryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "src").mkdir()
-            app = root / "src/app.rs"
+            app = root / "crates/axssh-app/src/app.rs"
+            app.parent.mkdir(parents=True)
             app.write_text("slint::include_modules!();\n", encoding="utf-8")
-            build = root / "build.rs"
+            root_build = root / "build.rs"
+            root_build.write_text("fn main() {}\n", encoding="utf-8")
+            build = root / "crates/axssh-app/build.rs"
             build.write_text(
-                'slint_build::compile_with_config("ui/app.slint", config);\n',
+                'const UI_ENTRY: &str = "ui/app.slint";\n'
+                "slint_build::compile_with_config(UI_ENTRY, config);\n",
                 encoding="utf-8",
             )
+            self.assertEqual(repository.validate_source_layout(root), [])
+            crates = root / "crates/axssh-core/src"
+            crates.mkdir(parents=True)
+            (crates / "lib.rs").write_text("pub fn core_api() {}\n", encoding="utf-8")
             self.assertEqual(repository.validate_source_layout(root), [])
             (root / "src/mod.rs").write_text(
                 "slint::include_modules!();\n", encoding="utf-8"
             )
-            build.write_text('slint_build::compile("ui/other.slint");\n', encoding="utf-8")
-            self.assertEqual(len(repository.validate_source_layout(root)), 3)
+            build.write_text(
+                'const UI_ENTRY: &str = "ui/other.slint";\n'
+                "slint_build::compile(ui_entry);\n"
+                "slint_build::compile(extra_entry);\n",
+                encoding="utf-8",
+            )
+            root_build.write_text(
+                'slint_build::compile("ui/other.slint");\n', encoding="utf-8"
+            )
+            self.assertEqual(len(repository.validate_source_layout(root)), 4)
 
 
 if __name__ == "__main__":

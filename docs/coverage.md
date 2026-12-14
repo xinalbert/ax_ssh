@@ -27,17 +27,17 @@ into the final run.
 
 | Tests | Actual implementation exercised | Isolated boundary / assertions |
 | --- | --- | --- |
-| `src/app/behavior_tests.rs` | Generated Slint callbacks, application controller, models, and a live Telnet worker | Headless event-loop proxy in child processes; loopback TCP; exact terminal key/paste/focus bytes, resize, modal/identity guards, disconnect and retained tab |
-| `src/app/connection_monitor/behavior_tests.rs` | SSH event monitor and AppState transitions | Bounded event streams; output parsing, latency, security retry, SFTP transitions and stale-attempt rejection |
-| `src/app/connection/direct/behavior_tests.rs` | Shared Telnet/Serial event monitor | Transport event adapters; output, errors, reconnect scheduling, EOF and replacement attempts |
-| `src/app/local_directory_watch/tests.rs` | Production notification loop, debounce, retry and local navigation gates | Private backend with paused Tokio time; bursts, directory switches, in-flight refresh, registration failure, cancellation and tab closure |
-| `src/app/connection/worker_start/tests.rs` | Authentication phase transitions and actual SSH/SFTP worker creation | Profile/target/phase validation, duplicate rejection and bounded shutdown against a loopback listener; no trust bypass |
-| `src/app/terminal_bridge/clipboard/tests.rs` and clipboard case in `src/app/behavior_tests.rs` | Consent expiration, denial and OSC 52 response dispatch | Injected clipboard reader and real Telnet bytes; foreign window, size limit, permission revocation, stale token and one-use consent |
-| `src/app/terminal_media/tests.rs` | Transcript/clipboard paste, image preparation and job/file ownership | Loopback transport, injected clipboard contents, PNG validation, private local files, cancellation and stale completion rejection; no recording device |
-| `src/ssh/worker/behavior_tests.rs` | Actual SSH handler and SFTP worker over russh channels | Seeded public keys and explicit trust snapshots; in-memory protocol peer; download/upload bytes, conflict decisions, guarded edits, cancellation cleanup and subsystem failure |
-| `src/serial/worker_tests.rs` | Actual bounded serial worker | Injected port acquisition and duplex/error streams; paste integrity, timestamps, EOF, pressure and stalled-write shutdown |
-| `src/audio/worker_tests.rs` | Actual capture controller, blocking worker and PCM converter | Injected permission/device source; readiness, errors, overflow, cancellation and device lease held until close |
-| `src/credentials/behavior_tests.rs` | CredentialStore operations and encrypted vault | Per-instance memory keyring and temporary directories; namespaces, error context, backup/restore, ciphertext binding and malformed records; no real system credentials |
+| `crates/axssh-app/src/app/behavior_tests.rs` | Generated Slint callbacks, application controller, models, and a live Telnet worker | Headless event-loop proxy in child processes; loopback TCP; exact terminal key/paste/focus bytes, resize, modal/identity guards, disconnect and retained tab |
+| `crates/axssh-app/src/app/connection_monitor/behavior_tests.rs` | SSH event monitor and AppState transitions | Bounded event streams; output parsing, latency, security retry, SFTP transitions and stale-attempt rejection |
+| `crates/axssh-app/src/app/connection/direct/behavior_tests.rs` | Shared Telnet/Serial event monitor | Transport event adapters; output, errors, reconnect scheduling, EOF and replacement attempts |
+| `crates/axssh-app/src/app/local_directory_watch/tests.rs` | Production notification loop, debounce, retry and local navigation gates | Private backend with paused Tokio time; bursts, directory switches, in-flight refresh, registration failure, cancellation and tab closure |
+| `crates/axssh-app/src/app/connection/worker_start/tests.rs` | Authentication phase transitions and actual SSH/SFTP worker creation | Profile/target/phase validation, duplicate rejection and bounded shutdown against a loopback listener; no trust bypass |
+| `crates/axssh-app/src/app/terminal_bridge/clipboard/tests.rs` and clipboard case in `crates/axssh-app/src/app/behavior_tests.rs` | Consent expiration, denial and OSC 52 response dispatch | Injected clipboard reader and real Telnet bytes; foreign window, size limit, permission revocation, stale token and one-use consent |
+| `crates/axssh-app/src/app/terminal_media/tests.rs` | Transcript/clipboard paste, image preparation and job/file ownership | Loopback transport, injected clipboard contents, PNG validation, private local files, cancellation and stale completion rejection; no recording device |
+| `crates/axssh-transport/src/ssh/worker/behavior_tests.rs` | Actual SSH handler and SFTP worker over russh channels | Seeded public keys and explicit trust snapshots; in-memory protocol peer; download/upload bytes, conflict decisions, guarded edits, cancellation cleanup and subsystem failure |
+| `crates/axssh-transport/src/serial/worker_tests.rs` | Actual bounded serial worker | Injected port acquisition and duplex/error streams; paste integrity, timestamps, EOF, pressure and stalled-write shutdown |
+| `crates/axssh-media/src/audio/worker_tests.rs` | Actual capture controller, blocking worker and PCM converter | Injected permission/device source; readiness, errors, overflow, cancellation and device lease held until close |
+| `crates/axssh-config/src/credentials/behavior_tests.rs` | CredentialStore operations and encrypted vault | Per-instance memory keyring and temporary directories; namespaces, error context, backup/restore, ciphertext binding and malformed records; no real system credentials |
 | `src/logging/behavior_tests.rs` | Global logging initialization, flush guard and panic hook | Child process and temporary private log directory; durable report and escaped/bounded payload |
 
 Injected boundaries remain private. Production constructors retain native
@@ -54,8 +54,8 @@ The baseline passed 770 tests; the final normal and instrumented runs passed
 | Scope | Before | After |
 | --- | --- | --- |
 | Canonical `src/` total | 57.96% (26,723/46,107) | 65.78% (30,381/46,185) |
-| `src/app/` | 49.05% | 57.04% |
-| `src/app.rs` | 20.27% | 45.16% |
+| `crates/axssh-app/src/app/` | 49.05% | 57.04% |
+| `crates/axssh-app/src/app.rs` | 20.27% | 45.16% |
 | `src/ssh/` | 49.98% | 64.78% |
 | `src/ssh.rs` | 67.36% | 74.35% |
 | `src/serial.rs` | 32.09% | 73.61% |
@@ -88,7 +88,7 @@ use a different aggregation and should not be mixed with these numbers.
 | Scope | Before | After |
 | --- | --- | --- |
 | Canonical `src/` total | 64.80% (29,012/44,770) | 66.12% (29,615/44,792) |
-| `src/app/` | 56.46% (15,329/27,152) | 58.59% (15,921/27,174) |
+| `crates/axssh-app/src/app/` | 56.46% (15,329/27,152) | 58.59% (15,921/27,174) |
 | `local_directory_watch.rs` | 0.00% (0/107) | 75.19% (100/133) |
 | `terminal_bridge/clipboard.rs` | 0.00% (0/88) | 89.00% (89/100) |
 | `connection/worker_start.rs` | 0.00% (0/146) | 97.95% (143/146) |

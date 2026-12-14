@@ -17,7 +17,7 @@ source code was copied from the reference project.
 
 ## Application integration
 
-- `ui/app.slint` embeds the 256px PNG as the Slint/winit window icon on all
+- `crates/axssh-app/ui/app.slint` embeds the 256px PNG as the Slint/winit window icon on all
   supported platforms.
 - Windows builds compile `packaging/windows/axssh.rc` through
   `embed-resource`, embedding the multi-size ICO in the executable for the

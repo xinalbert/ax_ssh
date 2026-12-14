@@ -1,6 +1,6 @@
 ---
 name: ax-ssh-rust-slint
-description: Implement and review AxSSH changes using the repository's Rust 2024 module layout, Slint UI architecture, Tokio task boundary, and russh security contract. Use for work on Cargo/build files, Rust modules under src/, Slint files under ui/, UI-to-worker data flow, SSH sessions, architecture docs, or reviews of those changes.
+description: Implement and review AxSSH changes using the repository's Rust 2024 module layout, Slint UI architecture, Tokio task boundary, and russh security contract. Use for work on Cargo/build files, Rust modules under src/ and crates/, Slint files under crates/axssh-app/ui/, UI-to-worker data flow, SSH sessions, architecture docs, or reviews of those changes.
 ---
 
 # AxSSH Rust And Slint
@@ -15,7 +15,7 @@ project to its reference checkout.
 2. Read [rust-layout.md](references/rust-layout.md) completely for Cargo, Rust,
    module, API, error, concurrency, or test changes.
 3. Read [slint-guidelines.md](references/slint-guidelines.md) completely for
-   `.slint`, `build.rs`, `src/app.rs`, UI models, callbacks, or event-loop work.
+   `.slint`, the app build script, UI models, callbacks, or event-loop work.
 4. Read both references for changes that cross the UI/application/worker
    boundary. Read `docs/architecture*.md` before changing ownership or flow.
 5. Define the layer that owns the new state, operation, and lifetime. Keep the
@@ -30,11 +30,12 @@ project to its reference checkout.
 
 ## Architecture Decisions
 
-- Keep process setup in `src/main.rs` and reusable domain/transport code behind
-  `src/lib.rs`.
-- Keep generated Slint types and callback wiring in `src/app.rs`.
-- Keep filesystem/schema behavior in `src/config.rs` or modern child modules.
-- Keep russh types and protocol state in `src/ssh.rs` or modern child modules.
+- Keep process setup in `src/main.rs` and reusable domain/transport code in
+  its owning workspace crate. Preserve the root library entry in `src/lib.rs`.
+- Keep application state and Slint integration in `crates/axssh-app/`.
+  Declare generated types and compose callbacks in its `src/app.rs`.
+- Keep session and settings persistence in `crates/axssh-config/`.
+- Keep russh types and protocol state in `crates/axssh-transport/`.
 - Pass owned DTOs and commands between layers. Keep live handles, receivers,
   runtime-specific errors, and secrets inside their owning layer.
 - Prefer extending these boundaries over adding a new abstraction. Add one only
@@ -55,9 +56,9 @@ Run focused checks first. For Rust or Slint changes, finish with:
 
 ```bash
 cargo fmt --all -- --check
-cargo check --locked --offline
-cargo clippy --all-targets --locked --offline -- -D warnings
-cargo test --locked --offline
+cargo check --workspace --locked --offline
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+cargo test --workspace --locked --offline
 git diff --check
 ```
 

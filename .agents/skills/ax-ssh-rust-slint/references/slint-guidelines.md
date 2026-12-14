@@ -9,15 +9,16 @@ and migration notes are updated together.
 
 ## Files And Exports
 
-- Compile only `ui/app.slint` in `build.rs` with `slint_build::compile`.
+- Compile only `crates/axssh-app/ui/app.slint` in `crates/axssh-app/build.rs` with
+  `slint_build::compile_with_config`.
 - Split cohesive reusable views into sibling `.slint` files and import them by
   relative path from the entry graph. Avoid a file per trivial element.
 - Export only the top-level component, DTO structs/enums, globals, and reusable
   components that must cross a file or Rust boundary.
 - Keep visual tokens in a theme global. Do not use globals as a mutable domain
   store, worker registry, or substitute for explicit component properties.
-- Keep `slint::include_modules!()` in `src/app.rs`; domain modules must not name
-  generated Slint component, model, string, or image types.
+- Keep `slint::include_modules!()` in `crates/axssh-app/src/app.rs`. Domain
+  modules must not name generated Slint component, model, string, or image types.
 
 ## Declarative Contracts
 
@@ -27,7 +28,8 @@ and migration notes are updated together.
   when one side is authoritative.
 - Compute derived presentation with bindings rather than mirrored mutable state.
 - Keep callback payloads small and typed. Convert UI DTOs to domain values in
-  `src/app.rs`, validate there or in the domain owner, and return concise state.
+  the app crate's UI bridge, validate there or in the domain owner, and return
+  concise state.
 - Keep filesystem, SSH, Tokio, terminal parsing, and sleeps out of `.slint`.
 
 ## Rust Integration And Threads

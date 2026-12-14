@@ -60,11 +60,11 @@ jobs:
           python scripts/build_translations.py --check
           python -m unittest scripts/test_translations.py -v
       - name: Check
-        run: cargo check --locked
+        run: cargo check --workspace --locked
       - name: Clippy
-        run: cargo clippy --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Test
-        run: cargo test --locked
+        run: cargo test --workspace --locked
       - name: Test release helper scripts
         run: python -m unittest scripts/test_release_version.py scripts/test_generate_release_highlights.py scripts/test_macos_signing.py -v
 

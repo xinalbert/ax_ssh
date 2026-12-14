@@ -41,13 +41,13 @@
 
 | ID | 入口 | 阅读目的 |
 | --- | --- | --- |
-| E1 | [terminal.rs](../../../../src/terminal.rs)、[model.rs](../../../../src/terminal/model.rs)、[protocol.rs](../../../../src/terminal/protocol.rs) | DTO、持续 parser、模式、队列、语义回调与即时查询状态；实施后不按已移除的旁路扫描器理解当前实现 |
-| E2 | [render.rs](../../../../src/terminal/render.rs)、[selection.rs](../../../../src/terminal/selection.rs) | 样式、颜色、宽/零宽字符、URI、格坐标、选区复制 |
-| E3 | [terminal/input.rs](../../../../src/terminal/input.rs)、[app/input.rs](../../../../src/app/input.rs) | 按键、SS3、粘贴、平台映射，不能由 parser 推断输入能力 |
-| E4 | [output.rs](../../../../src/app/terminal_bridge/output.rs)、[clipboard.rs](../../../../src/app/terminal_bridge/clipboard.rs)、[tabs/terminal.rs](../../../../src/app/state/tabs/terminal.rs) | 同连接应答、Tab 标题、OSC 52 授权与撤销 |
-| E5 | [terminal_render.rs](../../../../src/app/terminal_render.rs)、[typography.rs](../../../../src/app/terminal_render/typography.rs)、[terminal-grid.slint](../../../../ui/components/terminal-grid.slint) | 属性是否绘制、字体角色、Emoji 合并、格宽及 UI 文字布局 |
-| E6 | [模型测试](../../../../src/terminal/tests.rs)、[输入测试](../../../../src/terminal/input/tests.rs)、[渲染测试](../../../../src/app/terminal_render/tests.rs)、[排字测试](../../../../src/app/view/tests/terminal_typography.rs) | 已有确定性回归，本轮未重跑 |
-| E7 | [Terminal 设置](../../../../src/config/settings/terminal.rs)、[架构](../../../architecture.md)、[中文架构](../../../architecture.zh.md)、[AGENTS.md](../../../../AGENTS.md) | 默认值、模型/应用/UI/worker 所有权、安全约束 |
+| E1 | [terminal.rs](../../../../crates/axssh-terminal/src/terminal.rs)、[model.rs](../../../../crates/axssh-terminal/src/terminal/model.rs)、[protocol.rs](../../../../crates/axssh-terminal/src/terminal/protocol.rs) | DTO、持续 parser、模式、队列、语义回调与即时查询状态；实施后不按已移除的旁路扫描器理解当前实现 |
+| E2 | [render.rs](../../../../crates/axssh-terminal/src/terminal/render.rs)、[selection.rs](../../../../crates/axssh-terminal/src/terminal/selection.rs) | 样式、颜色、宽/零宽字符、URI、格坐标、选区复制 |
+| E3 | [terminal/input.rs](../../../../crates/axssh-terminal/src/terminal/input.rs)、[app/input.rs](../../../../crates/axssh-app/src/app/input.rs) | 按键、SS3、粘贴、平台映射，不能由 parser 推断输入能力 |
+| E4 | [output.rs](../../../../crates/axssh-app/src/app/terminal_bridge/output.rs)、[clipboard.rs](../../../../crates/axssh-app/src/app/terminal_bridge/clipboard.rs)、[tabs/terminal.rs](../../../../crates/axssh-app/src/app/state/tabs/terminal.rs) | 同连接应答、Tab 标题、OSC 52 授权与撤销 |
+| E5 | [terminal_render.rs](../../../../crates/axssh-app/src/app/terminal_render.rs)、[typography.rs](../../../../crates/axssh-app/src/app/terminal_render/typography.rs)、[terminal-grid.slint](../../../../crates/axssh-app/ui/components/terminal-grid.slint) | 属性是否绘制、字体角色、Emoji 合并、格宽及 UI 文字布局 |
+| E6 | [模型测试](../../../../crates/axssh-terminal/src/terminal/tests.rs)、[输入测试](../../../../crates/axssh-terminal/src/terminal/input/tests.rs)、[渲染测试](../../../../crates/axssh-app/src/app/terminal_render/tests.rs)、[排字测试](../../../../crates/axssh-app/src/app/view/tests/terminal_typography.rs) | 已有确定性回归，本轮未重跑 |
+| E7 | [Terminal 设置](../../../../crates/axssh-config/src/config/settings/terminal.rs)、[架构](../../../architecture.md)、[中文架构](../../../architecture.zh.md)、[AGENTS.md](../../../../AGENTS.md) | 默认值、模型/应用/UI/worker 所有权、安全约束 |
 | E8 | [本地 VTE 分派](../../../../vendor/vte/src/ansi.rs)、[parser](../../../../vendor/vte/src/lib.rs)、[Alacritty Handler](../../../../vendor/alacritty_terminal/src/term.rs)、[resize](../../../../vendor/alacritty_terminal/src/grid/resize.rs) | 当前工作区的本地补丁；S2/S3 原包和旧矩阵不能覆盖这些差异，读取 Cargo patch 与实际文件后再判断 |
 
 ## P0 基础终端核心
@@ -674,7 +674,7 @@ B6 记录了其余扩展的取舍。与 xterm 对照时，SGR 21、1048、单格
 - 块光标按视觉列复用当前行的成形段，在原绘制起点用光标文字色重绘，并裁剪到光标格。DEC 尺寸行的文字和选区以网格左缘为起点。回归用阿拉伯文普通行与古吉拉特文 DEC 双宽行覆盖主/独立窗口、普通/紧凑模式及全量/增量快照，检查字体属性、裁剪、起点和行模型复用。
 - 回归用分段 ANSI 换色的阿拉伯文 `سلام`、孟加拉文 `কর্ম`、天城文 `कर्म`、古吉拉特文 `કર્મ`、古木基文 `ਕ੍ਰਮ` 检查逻辑拼接顺序、视觉格和字体属性隔离。古吉拉特文回归核对三格跨度、光标列和逻辑复制。主/独立窗口及两种文字模式对照 Slint 富文本中的每段 RGB 颜色与文字范围，并测量 Parley advance，macOS 上还检查回退字体 FontData、非零 glyph ID 和颜色 brush。终端标点先按 Markdown 规则转义，并验证解析结果严格保留原文。
 
-Indic virama 交叉测试位于 `src/app/terminal_render/tests.rs::indic_conjuncts_keep_grid_cells_and_shaping_context_across_color_runs`。用 `क् + क`、`ক্ + ক`、`ક્ + ક` 核对 UAX #29 Unicode 17 续接和 Unicode 18 字符串格宽，并对每个 UTF-8 拆分点发布中间快照；ANSI virama 样式边界清除模型续接，但应用层仍按脚本和逻辑列跨色成形。
+Indic virama 交叉测试位于 `crates/axssh-app/src/app/terminal_render/tests.rs::indic_conjuncts_keep_grid_cells_and_shaping_context_across_color_runs`。用 `क् + क`、`ক্ + ক`、`ક્ + ક` 核对 UAX #29 Unicode 17 续接和 Unicode 18 字符串格宽，并对每个 UTF-8 拆分点发布中间快照；ANSI virama 样式边界清除模型续接，但应用层仍按脚本和逻辑列跨色成形。
 
 ### 组合字素、格宽变化与 REP
 

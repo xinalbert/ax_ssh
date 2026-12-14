@@ -23,17 +23,17 @@ LLVM tools 必须与当前工具链匹配。冷缓存下 Skia build script 仍�
 
 | 测试 | 驱动的实际实现 | 隔离边界与断言 |
 | --- | --- | --- |
-| `src/app/behavior_tests.rs` | 生成的 Slint callback、应用控制器、model 和真实 Telnet worker | 子进程中的无窗口 event-loop proxy、loopback TCP；按键/粘贴/焦点字节、resize、模态/身份闸门、断开与 Tab 保留 |
-| `src/app/connection_monitor/behavior_tests.rs` | SSH event monitor 与 AppState 状态转换 | 有界事件流；输出解析、延迟、安全重试、SFTP 状态与旧 attempt 拒绝 |
-| `src/app/connection/direct/behavior_tests.rs` | Telnet/Serial 共用 event monitor | 实际事件适配；输出、失败、重连调度、EOF 和替换 attempt |
-| `src/app/local_directory_watch/tests.rs` | 生产通知循环、去抖、重试和本地目录导航门禁 | 私有后端与暂停 Tokio 时钟；突发通知、切目录、进行中刷新、注册失败、取消和 Tab 关闭 |
-| `src/app/connection/worker_start/tests.rs` | 认证阶段转换与实际 SSH/SFTP worker 创建 | profile/target/phase 校验、重复启动拒绝、loopback listener 和有界关闭；不绕过信任 |
-| `src/app/terminal_bridge/clipboard/tests.rs` 和 `src/app/behavior_tests.rs` 的剪贴板用例 | 授权过期、拒绝与 OSC 52 响应 | 注入读取器和真实 Telnet 字节；外部窗口、长度上限、权限撤销、旧 token 与一次性授权 |
-| `src/app/terminal_media/tests.rs` | 转录/剪贴板粘贴、图像准备和任务/文件所有权 | loopback transport、注入剪贴板内容、PNG 校验、私有本地文件、取消与迟到结果拒绝；不访问录音设备 |
-| `src/ssh/worker/behavior_tests.rs` | 实际 SSH Handler 与 russh channel 上的 SFTP worker | 确定性公钥/显式信任快照、内存协议 peer；下载/上传字节、冲突决策、编辑保护、取消清理与子系统失败 |
-| `src/serial/worker_tests.rs` | 实际有界串口 worker | 注入端口获取与 duplex/错误 stream；粘贴完整性、接收时间、EOF、背压与阻塞写入关闭 |
-| `src/audio/worker_tests.rs` | 实际采集控制器、blocking worker 与 PCM 转换 | 注入权限/设备源；启动结果、错误、溢出、取消和设备关闭前仍持有租约 |
-| `src/credentials/behavior_tests.rs` | CredentialStore 和加密 vault | 逐实例内存 keyring 与临时目录；账号隔离、错误上下文、备份/恢复、密文绑定与损坏记录；不访问真实系统凭据 |
+| `crates/axssh-app/src/app/behavior_tests.rs` | 生成的 Slint callback、应用控制器、model 和真实 Telnet worker | 子进程中的无窗口 event-loop proxy、loopback TCP；按键/粘贴/焦点字节、resize、模态/身份闸门、断开与 Tab 保留 |
+| `crates/axssh-app/src/app/connection_monitor/behavior_tests.rs` | SSH event monitor 与 AppState 状态转换 | 有界事件流；输出解析、延迟、安全重试、SFTP 状态与旧 attempt 拒绝 |
+| `crates/axssh-app/src/app/connection/direct/behavior_tests.rs` | Telnet/Serial 共用 event monitor | 实际事件适配；输出、失败、重连调度、EOF 和替换 attempt |
+| `crates/axssh-app/src/app/local_directory_watch/tests.rs` | 生产通知循环、去抖、重试和本地目录导航门禁 | 私有后端与暂停 Tokio 时钟；突发通知、切目录、进行中刷新、注册失败、取消和 Tab 关闭 |
+| `crates/axssh-app/src/app/connection/worker_start/tests.rs` | 认证阶段转换与实际 SSH/SFTP worker 创建 | profile/target/phase 校验、重复启动拒绝、loopback listener 和有界关闭；不绕过信任 |
+| `crates/axssh-app/src/app/terminal_bridge/clipboard/tests.rs` 和 `crates/axssh-app/src/app/behavior_tests.rs` 的剪贴板用例 | 授权过期、拒绝与 OSC 52 响应 | 注入读取器和真实 Telnet 字节；外部窗口、长度上限、权限撤销、旧 token 与一次性授权 |
+| `crates/axssh-app/src/app/terminal_media/tests.rs` | 转录/剪贴板粘贴、图像准备和任务/文件所有权 | loopback transport、注入剪贴板内容、PNG 校验、私有本地文件、取消与迟到结果拒绝；不访问录音设备 |
+| `crates/axssh-transport/src/ssh/worker/behavior_tests.rs` | 实际 SSH Handler 与 russh channel 上的 SFTP worker | 确定性公钥/显式信任快照、内存协议 peer；下载/上传字节、冲突决策、编辑保护、取消清理与子系统失败 |
+| `crates/axssh-transport/src/serial/worker_tests.rs` | 实际有界串口 worker | 注入端口获取与 duplex/错误 stream；粘贴完整性、接收时间、EOF、背压与阻塞写入关闭 |
+| `crates/axssh-media/src/audio/worker_tests.rs` | 实际采集控制器、blocking worker 与 PCM 转换 | 注入权限/设备源；启动结果、错误、溢出、取消和设备关闭前仍持有租约 |
+| `crates/axssh-config/src/credentials/behavior_tests.rs` | CredentialStore 和加密 vault | 逐实例内存 keyring 与临时目录；账号隔离、错误上下文、备份/恢复、密文绑定与损坏记录；不访问真实系统凭据 |
 | `src/logging/behavior_tests.rs` | 全局日志初始化、flush guard 与 panic hook | 子进程和私有临时目录；持久崩溃报告、转义与长度边界 |
 
 注入接口保持私有，生产构造器仍使用原生设备与系统 keyring。SSH 测试保留
@@ -47,8 +47,8 @@ LLVM tools 必须与当前工具链匹配。冷缓存下 Skia build script 仍�
 | 范围 | 修改前 | 修改后 |
 | --- | --- | --- |
 | 归一化 `src/` 总计 | 57.96%（26,723/46,107） | 65.78%（30,381/46,185） |
-| `src/app/` | 49.05% | 57.04% |
-| `src/app.rs` | 20.27% | 45.16% |
+| `crates/axssh-app/src/app/` | 49.05% | 57.04% |
+| `crates/axssh-app/src/app.rs` | 20.27% | 45.16% |
 | `src/ssh/` | 49.98% | 64.78% |
 | `src/ssh.rs` | 67.36% | 74.35% |
 | `src/serial.rs` | 32.09% | 73.61% |
@@ -75,7 +75,7 @@ LLVM tools 必须与当前工具链匹配。冷缓存下 Skia build script 仍�
 | 范围 | 修改前 | 修改后 |
 | --- | --- | --- |
 | 归一化 `src/` 总计 | 64.80%（29,012/44,770） | 66.12%（29,615/44,792） |
-| `src/app/` | 56.46%（15,329/27,152） | 58.59%（15,921/27,174） |
+| `crates/axssh-app/src/app/` | 56.46%（15,329/27,152） | 58.59%（15,921/27,174） |
 | `local_directory_watch.rs` | 0.00%（0/107） | 75.19%（100/133） |
 | `terminal_bridge/clipboard.rs` | 0.00%（0/88） | 89.00%（89/100） |
 | `connection/worker_start.rs` | 0.00%（0/146） | 97.95%（143/146） |

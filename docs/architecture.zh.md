@@ -19,42 +19,30 @@ Serial 都发送有界的 `TerminalOutputChunk`，其中包含输出字节和 tr
 浏览器。Tab 状态只接受当前 request ID 的目录页或失败事件；首个浏览器目录页明确
 不关联导航请求。过期异步响应会被丢弃，避免快速导航时旧目录覆盖新目录。
 
-当前实现将 UI、应用、持久化、传输和进程服务拆成独立所有权边界：
+根 package `ax_ssh` 提供桌面可执行文件和日志。Cargo workspace 包含六个内部
+crate，生产依赖关系如下。
 
 ```text
-Slint UI（.slint）
-       │ 生成的 callback / property
-       ▼
-应用控制器（src/app.rs）
-       │ Tab ID + 领域值 + UI event loop 调度
-       ├──────────────► 配置存储（src/config.rs + src/config/）
-       │                 版本化设置/profile JSON + 原子替换
-       ├──────────────► 系统凭据（src/credentials.rs）
-       │                 阻塞式系统 keyring 与加密保险库 API
-       ├──────────────► 终端模型（src/terminal.rs）
-       │                 有界 alacritty_terminal 网格 + scrollback
-       ├──────────────► 本地 PTY（src/local_shell.rs）
-       │                 有界线程 + portable-pty 子进程
-       ├──────────────► SSH 边界（src/ssh.rs）
-       │                 Tokio task + russh handle/channel + X11 relay + 私钥/agent 签名
-       ├──────────────► SFTP 领域（src/sftp.rs + src/sftp/）
-       │                 有界浏览 + worker 所有的下载、上传和编辑操作
-       ├──────────────► Telnet 边界（src/telnet.rs）
-       │                 有界 TCP worker + RFC 854 parser + NAWS
-       └──────────────► Serial 边界（src/serial.rs）
-                         元数据发现 + 有界设备 worker
-
-进程启动（src/main.rs）
-       └──────────────► 日志生命周期（src/logging.rs）
-                         滚动 writer + flush guard
+ax_ssh           -> axssh-app, axssh-core, axssh-config, axssh-media, axssh-terminal, axssh-transport
+axssh-app        -> axssh-core, axssh-config, axssh-media, axssh-terminal, axssh-transport
+axssh-config     -> axssh-core
+axssh-media      -> axssh-core
+axssh-terminal   -> axssh-core
+axssh-transport  -> axssh-core, axssh-config, axssh-media, axssh-terminal
 ```
+
+`axssh-app` 管理 Slint 源文件、应用状态和回调接线。它的构建脚本编译
+`crates/axssh-app/ui/app.slint`，`crates/axssh-app/src/app.rs` 引入生成类型。
+仓库根目录提供共用资源、翻译和打包输入。根 package 初始化进程和日志，并将
+可执行文件的版本号和构建修订号传给 `axssh-app`。`src/lib.rs` 重新导出现有库模块。
+传输 crate 统一管理 SSH 和 SFTP 共用的已认证连接、通道池和 worker 关闭流程。
 
 ## 共同应用流程
 
 - 会话复制、导入和分组变更共用串行 blocking 事务：短时间持应用状态锁取得 profiles/groups，
   释放锁后读取已提交设置并通过 `ConfigStore` 写盘，成功后只合并 profiles/groups。owned 持久化
   gate 随 blocking 操作保留，即使异步调用者取消也不会提前放行；Settings 预览既不随之写盘，也不被完成结果覆盖。
-- `src/app/worker_shutdown.rs` 独立于可见 Tab 持有清理任务。关闭 Tab 先取消重连/媒体/剪贴板意图与
+- `crates/axssh-app/src/app/worker_shutdown.rs` 独立于可见 Tab 持有清理任务。关闭 Tab 先取消重连/媒体/剪贴板意图与
   probe，并请求断开，再删除 Tab 路由。registry 回收已完成任务，进程退出在既有 25 秒期限内统一等待
   先前关闭的 Tab 与剩余 worker；工作区替换和本地 shell 收尾可等待 completion receipt，任务所有权仍属 registry。
   worker 从 Tab 状态移出与清理登记在同一次状态锁内完成，并发退出排空不会漏掉正在转交的 worker。
@@ -83,42 +71,44 @@ Slint UI（.slint）
 
 | 区域 | 负责 | 不得负责 |
 | --- | --- | --- |
-| `ui/` | 主窗口组合、功能组件、Settings 分类页面、视觉状态、用户手势和生成的 callback 契约 | 文件系统、Tokio task、russh handle |
-| `src/app.rs` | 生成 Slint 类型声明、进程级 UI 启动和 callback 编排 | renderer/runtime 配置、窗口生命周期、平台辅助、功能实现、SSH 协议细节或 JSON schema 细节 |
-| `src/app/runtime.rs` | renderer 选择、有界 Tokio runtime/thread 配置和启动自带字体读取 | 生成 Slint 类型、功能 callback、传输或持久化 |
-| `src/app/window_bridge.rs` | detached workspace 创建/恢复/返回/关闭、窗口激活 hook、原生标题栏动作和显式 Slint 窗口资源释放 | transport 所有权、持久化 schema 或 worker 内部实现 |
-| `src/app/platform_support.rs` | 剪贴板、仅构建元数据诊断、外部打开器和 macOS application menu 接线 | 秘密、session 持久化或 SSH/worker 状态 |
-| `src/app/window_state.rs` | UI 线程普通窗口几何采集、屏幕/DPI 适配和最大化恢复 | 文件系统、worker、凭据或生成组件声明 |
-| `src/app/workspace_autosave.rs` | 防抖快照、单槽最新待写状态、后台串行写盘与退出排空 | 原生窗口所有权、凭据或 SSH 状态 |
-| `src/app/worker_shutdown.rs` | worker 清理任务所有权、完成通知和有总期限的退出 drain | Slint 类型、可见 Tab 状态、transport 实现或持久化 |
-| `src/app/window_router.rs` | 私有多窗口路由、detached transfer 与 pane tree 所有权 | 生成类型声明、功能实现、SSH 协议细节或 JSON schema 细节 |
-| `src/app/macos_window.rs` | 主线程 AppKit 标题栏、运行中应用图标和标准应用菜单 action 绑定 | 生成的 Slint 类型、持久化设置、SSH 或 worker 状态 |
-| `src/app/native_file_drop.rs` | Windows 与 Linux 系统文件管理器拖入时的原生光标查询、逻辑坐标转换和安全回退边界 | 文件系统访问、SFTP 状态、transfer queue 或目标选择 |
-| `src/app/workspace.rs` 与 `src/app/workspace/` | 私有 workspace facade，以及按职责拆分的 Tab 生命周期、Session Editor 事务和 profile/group 管理接线 | 生成类型声明、传输实现、持久化 schema 或更宽的公共 API |
-| `src/app/{connection,connection_monitor,terminal_bridge,settings_bridge,view,serial_bridge,sftp_bridge}.rs`、`src/app/{connection,view,sftp_bridge,terminal_bridge}/` | 私有 application bridge 功能接线与内聚的 snapshot/Slint 映射模块，包括协议分发、SSH 信任/认证、直连 worker、串口发现、SFTP 意图、detached opener 调度、pane model 和 settings/options 映射 | 生成类型声明、传输实现或持久化 schema |
-| `src/app/file_icons.rs` 与 `src/app/file_icons/platform/` | 有界的进程内文件图标 key/cache 和自有 RGBA fallback；受 cfg 限定的平台 resolver | Slint model、SFTP session、任意路径检查或持久化缓存状态 |
-| `src/app/local_files.rs` | 无 UI 状态的有界本地目录元数据、上传树发现和 regular file 重验 | Slint 类型、文件修改、持久化或 SSH handle |
-| `src/app/state.rs` 与 `src/app/state/` | 与 UI 无关的工作区 Tab、逐 Tab 终端/worker 状态、attempt 转换及测试 | Slint component/model 类型或 russh 协议细节 |
-| `src/app/{input,session_groups,terminal_render,credential_tasks}.rs` | 可测试的输入/分组/渲染映射、主题化终端默认色和阻塞式凭据 task 边界 | 窗口所有权、传输 handle 或可变 UI 状态 |
-| `src/app/diagnostics.rs` | 脱敏键盘分类、固定 diagnostics route/action 字段和专用 tracing target | 原始终端/剪贴板文本、路径、profile 标签、主机、凭据或传输状态 |
-| `src/config.rs` 与 `src/config/` | 稳定的 config 入口和显式导出；session/profile 领域、设置、主题规范化、旧配置迁移、私有 JSON 持久化和原子替换 | Slint 类型、网络连接、明文密码存储 |
-| `src/credentials.rs` | 按 profile 访问系统凭据库和加密保险库记录 | UI 状态、明文配置、SSH 传输 handle |
-| `src/terminal.rs`、`src/terminal/model.rs`、`src/terminal/render.rs`、`src/terminal/selection.rs`、`src/terminal/input.rs` 与 `src/terminal_dimensions.rs` | 有界终端 DTO 与模型、共享尺寸契约、字符格样式/快照、视口与选区行为以及终端按键编码 | Slint 类型、网络 handle、凭据 |
-| `src/local_shell.rs` | 跨平台 shell 发现，以及每个 Tab 一个由有界 worker 独占的本地 PTY 子进程 | Slint 状态、SSH 信任、持久化终端内容 |
-| `src/x_server.rs` | 平台 X server provider 选项、系统应用发现与标准路径兜底、本机 display 候选和有界进程启动 | SSH channel、UI 状态、cookie、profile 修改或远端服务器配置 |
-| `src/ssh.rs` | russh handler、主机密钥决策、密码/私钥/运行时 agent 认证、shell 与服务端发起的 X11 channel 边界 | 窗口更新、持久化会话修改、UI 格式化、agent identity 管理 |
-| `src/ssh/private_keys.rs` | 本机 `.ssh` 私钥发现和阻塞式密钥加载 | passphrase 持久化、UI 状态、主机信任决策 |
-| `src/ssh/x11.rs` | X11 认证门禁、本机 DISPLAY/xauth 解析、委托 `XServerPlan` 的有界准备、setup 替换、端点连接和 relay | UI 状态、profile 修改、cookie 持久化、provider 专用进程启动实现或远端访问控制修改 |
-| `src/ssh/worker.rs` 与 `src/ssh/worker/` | 有界 session 启动/命令，以及私有 shell/X11 和 SFTP-only 生命周期模块；合并式 resize、批量事件、取消和关闭 | UI 状态或 profile 持久化 |
-| `src/sftp.rs`、`src/sftp/transfer.rs` 与 `src/sftp/transfer/cache.rs` | 有界 SFTP v3 packet 适配、目录浏览、worker 所有的分块下载/上传、文本编辑、重命名/删除和私有临时文件发布/清理 | Slint 类型、凭据、profile 持久化、detached opener 调用或 russh 信任决策 |
-| `src/telnet.rs` | 明文 TCP 生命周期、RFC 854 选项过滤、NAWS、有界输入输出、取消和关闭 | 凭据、SSH 信任、UI 状态或终端渲染 |
-| `src/serial.rs` | 不打开设备的端口发现、稳定 USB 身份匹配、串口参数映射和单设备有界 worker | 自动打开/探测设备、UI 状态或持久化 profile 修改 |
+| `crates/axssh-app/ui/` | 主窗口组合、功能组件、Settings 分类页面、视觉状态、用户手势和生成的 callback 契约 | 文件系统、Tokio task、russh handle |
+| `crates/axssh-app/src/app.rs` | 生成 Slint 类型声明、进程级 UI 启动和 callback 编排 | renderer/runtime 配置、窗口生命周期、平台辅助、功能实现、SSH 协议细节或 JSON schema 细节 |
+| `crates/axssh-app/src/app/runtime.rs` | renderer 选择、有界 Tokio runtime/thread 配置和启动自带字体读取 | 生成 Slint 类型、功能 callback、传输或持久化 |
+| `crates/axssh-app/src/app/window_bridge.rs` | detached workspace 创建/恢复/返回/关闭、窗口激活 hook、原生标题栏动作和显式 Slint 窗口资源释放 | transport 所有权、持久化 schema 或 worker 内部实现 |
+| `crates/axssh-app/src/app/platform_support.rs` | 剪贴板、仅构建元数据诊断、外部打开器和 macOS application menu 接线 | 秘密、session 持久化或 SSH/worker 状态 |
+| `crates/axssh-app/src/app/window_state.rs` | UI 线程普通窗口几何采集、屏幕/DPI 适配和最大化恢复 | 文件系统、worker、凭据或生成组件声明 |
+| `crates/axssh-app/src/app/workspace_autosave.rs` | 防抖快照、单槽最新待写状态、后台串行写盘与退出排空 | 原生窗口所有权、凭据或 SSH 状态 |
+| `crates/axssh-app/src/app/worker_shutdown.rs` | worker 清理任务所有权、完成通知和有总期限的退出 drain | Slint 类型、可见 Tab 状态、transport 实现或持久化 |
+| `crates/axssh-app/src/app/window_router.rs` | 私有多窗口路由、detached transfer 与 pane tree 所有权 | 生成类型声明、功能实现、SSH 协议细节或 JSON schema 细节 |
+| `crates/axssh-app/src/app/macos_window.rs` | 主线程 AppKit 标题栏、运行中应用图标和标准应用菜单 action 绑定 | 生成的 Slint 类型、持久化设置、SSH 或 worker 状态 |
+| `crates/axssh-app/src/app/native_file_drop.rs` | Windows 与 Linux 系统文件管理器拖入时的原生光标查询、逻辑坐标转换和安全回退边界 | 文件系统访问、SFTP 状态、transfer queue 或目标选择 |
+| `crates/axssh-app/src/app/workspace.rs` 与 `crates/axssh-app/src/app/workspace/` | 私有 workspace facade，以及按职责拆分的 Tab 生命周期、Session Editor 事务和 profile/group 管理接线 | 生成类型声明、传输实现、持久化 schema 或更宽的公共 API |
+| `crates/axssh-app/src/app/{connection,connection_monitor,terminal_bridge,settings_bridge,view,serial_bridge,sftp_bridge}.rs`、`crates/axssh-app/src/app/{connection,view,sftp_bridge,terminal_bridge}/` | 私有 application bridge 功能接线与内聚的 snapshot/Slint 映射模块，包括协议分发、SSH 信任/认证、直连 worker、串口发现、SFTP 意图、detached opener 调度、pane model 和 settings/options 映射 | 生成类型声明、传输实现或持久化 schema |
+| `crates/axssh-app/src/app/file_icons.rs` 与 `crates/axssh-app/src/app/file_icons/platform/` | 有界的进程内文件图标 key/cache 和自有 RGBA fallback；受 cfg 限定的平台 resolver | Slint model、SFTP session、任意路径检查或持久化缓存状态 |
+| `crates/axssh-app/src/app/local_files.rs` | 无 UI 状态的有界本地目录元数据、上传树发现和 regular file 重验 | Slint 类型、文件修改、持久化或 SSH handle |
+| `crates/axssh-app/src/app/state.rs` 与 `crates/axssh-app/src/app/state/` | 与 UI 无关的工作区 Tab、逐 Tab 终端/worker 状态、attempt 转换及测试 | Slint component/model 类型或 russh 协议细节 |
+| `crates/axssh-app/src/app/{input,session_groups,terminal_render,credential_tasks}.rs` | 可测试的输入/分组/渲染映射、主题化终端默认色和阻塞式凭据 task 边界 | 窗口所有权、传输 handle 或可变 UI 状态 |
+| `crates/axssh-app/src/app/diagnostics.rs` | 脱敏键盘分类、固定 diagnostics route/action 字段和专用 tracing target | 原始终端/剪贴板文本、路径、profile 标签、主机、凭据或传输状态 |
+| `crates/axssh-core/` | 有界终端输入输出值、网格尺寸、输入上限与音频格式 | UI 类型、运行时任务、传输 handle |
+| `crates/axssh-media/` | 音频采集与转换、转录载荷以及图片与剪贴板数据准备 | Slint 状态、传输 handle |
+| `crates/axssh-config/src/config.rs` 与 `crates/axssh-config/src/config/` | 稳定的 config 入口和显式导出；session/profile 领域、设置、主题规范化、旧配置迁移、私有 JSON 持久化和原子替换 | Slint 类型、网络连接、明文密码存储 |
+| `crates/axssh-config/src/credentials.rs` | 按 profile 访问系统凭据库和加密保险库记录 | UI 状态、明文配置、SSH 传输 handle |
+| `crates/axssh-terminal/src/terminal.rs`、`crates/axssh-terminal/src/terminal/model.rs`、`crates/axssh-terminal/src/terminal/render.rs`、`crates/axssh-terminal/src/terminal/selection.rs`、`crates/axssh-terminal/src/terminal/input.rs` 与 `crates/axssh-core/src/terminal_dimensions.rs` | 有界终端 DTO 与模型、共享尺寸契约、字符格样式/快照、视口与选区行为以及终端按键编码 | Slint 类型、网络 handle、凭据 |
+| `crates/axssh-transport/src/local_shell.rs` | 跨平台 shell 发现，以及每个 Tab 一个由有界 worker 独占的本地 PTY 子进程 | Slint 状态、SSH 信任、持久化终端内容 |
+| `crates/axssh-transport/src/x_server.rs` | 平台 X server provider 选项、系统应用发现与标准路径兜底、本机 display 候选和有界进程启动 | SSH channel、UI 状态、cookie、profile 修改或远端服务器配置 |
+| `crates/axssh-transport/src/ssh.rs` | russh handler、主机密钥决策、密码/私钥/运行时 agent 认证、shell 与服务端发起的 X11 channel 边界 | 窗口更新、持久化会话修改、UI 格式化、agent identity 管理 |
+| `crates/axssh-transport/src/ssh/private_keys.rs` | 本机 `.ssh` 私钥发现和阻塞式密钥加载 | passphrase 持久化、UI 状态、主机信任决策 |
+| `crates/axssh-transport/src/ssh/x11.rs` | X11 认证门禁、本机 DISPLAY/xauth 解析、委托 `XServerPlan` 的有界准备、setup 替换、端点连接和 relay | UI 状态、profile 修改、cookie 持久化、provider 专用进程启动实现或远端访问控制修改 |
+| `crates/axssh-transport/src/ssh/worker.rs` 与 `crates/axssh-transport/src/ssh/worker/` | 有界 session 启动/命令，以及私有 shell/X11 和 SFTP-only 生命周期模块；合并式 resize、批量事件、取消和关闭 | UI 状态或 profile 持久化 |
+| `crates/axssh-transport/src/sftp.rs`、`crates/axssh-transport/src/sftp/transfer.rs` 与 `crates/axssh-transport/src/sftp/transfer/cache.rs` | 有界 SFTP v3 packet 适配、目录浏览、worker 所有的分块下载/上传、文本编辑、重命名/删除和私有临时文件发布/清理 | Slint 类型、凭据、profile 持久化、detached opener 调用或 russh 信任决策 |
+| `crates/axssh-transport/src/telnet.rs` | 明文 TCP 生命周期、RFC 854 选项过滤、NAWS、有界输入输出、取消和关闭 | 凭据、SSH 信任、UI 状态或终端渲染 |
+| `crates/axssh-transport/src/serial.rs` | 不打开设备的端口发现、稳定 USB 身份匹配、串口参数映射和单设备有界 worker | 自动打开/探测设备、UI 状态或持久化 profile 修改 |
 | `src/logging.rs` | 全局 tracing subscriber、日志目录、按日滚动、保留和 flush guard | 凭据、功能状态、UI 或 SSH handle |
 | `src/main.rs` | 进程启动和日志 guard 生命周期 | 功能逻辑 |
 
-SFTP facade 组合私有 `sftp_bridge/{navigation,files,drag,transfers}.rs`；本地上传扫描归于 `local_files/upload.rs`。terminal facade 按输入、原生事件、几何、输出、剪贴板、链接目标、pane 动作和本地 shell 监控组合子模块；`workspace/startup.rs` 负责 checkpoint 恢复与最近文件清理。生成 Slint 类型仍只在 `src/app.rs` 声明。
+SFTP facade 组合私有 `sftp_bridge/{navigation,files,drag,transfers}.rs`；本地上传扫描归于 `local_files/upload.rs`。terminal facade 按输入、原生事件、几何、输出、剪贴板、链接目标、pane 动作和本地 shell 监控组合子模块；`workspace/startup.rs` 负责 checkpoint 恢复与最近文件清理。生成 Slint 类型仍只在 `crates/axssh-app/src/app.rs` 声明。
 
-`config/settings.rs` 聚合分类设置并显式导出；`state/tabs.rs` 保留生命周期，其子模块负责刷新、快照和终端状态。SFTP transfer 子模块负责控制、上传、下载和递归发现，worker handle 与 public DTO 保持原 facade。`ui/sftp/{types,directory,transfers}.slint` 由 pane 显式导入；schema、callback payload、布局和 transport 所有权保持原契约。
+`config/settings.rs` 聚合分类设置并显式导出；`state/tabs.rs` 保留生命周期，其子模块负责刷新、快照和终端状态。SFTP transfer 子模块负责控制、上传、下载和递归发现，worker handle 与 public DTO 保持原 facade。`crates/axssh-app/ui/sftp/{types,directory,transfers}.slint` 由 pane 显式导入；schema、callback payload、布局和 transport 所有权保持原契约。
 
 较大的回归集位于原 owner 的私有子模块：`local_shell/tests.rs`、`sftp/tests.rs`、
 `ssh/x11/tests.rs`、`terminal/input/tests.rs`，以及应用 input、font、settings、presentation、
@@ -132,7 +122,7 @@ SFTP 文件系统状态保留原始规范路径，用于目录历史、刷新、
 `D:\...`，扩展 UNC 路径显示为 `\\server\share\...`。该完整可读值同时用于编辑初值、
 无障碍标签和两处复制操作；设备/卷命名空间及依赖 verbatim 语义的组件保留前缀。
 远端地址栏通过 `PathPresentation.remote-path` 将 Windows SFTP 盘符地址 `/G:/work`
-显示为 `G:\work`，编辑、无障碍标签和两处复制使用同一值。`src/app/sftp_paths.rs`
+显示为 `G:\work`，编辑、无障碍标签和两处复制使用同一值。`crates/axssh-app/src/app/sftp_paths.rs`
 负责纯展示与输入转换：仅当服务器当前目录或 home 已确认 `/X:/` 格式时，直接导航才把
 Windows 绝对盘符路径转换为 `/X:/...`，接受两种分隔符及资源管理器“复制为路径”的成对引号。
 POSIX 会话保留引号和反斜杠原文，远端 UNC 不映射为盘符路径；仍通过已有校验的目录请求提交，
@@ -147,7 +137,7 @@ Slint 使用与可见文本相同的字体测量有界候选文本，在布局�
 ## 应用图标归属
 
 `assets/ion/terminal_icon.svg` 是唯一的 canonical 图标源。由它生成的 PNG、ICO 和 ICNS
-是构建/打包输入，不属于 UI 或 transport 状态。`ui/app.slint` 选择 256px PNG 作为
+是构建/打包输入，不属于 UI 或 transport 状态。`crates/axssh-app/ui/app.slint` 选择 256px PNG 作为
 Slint/winit 窗口图标；Windows 从 `packaging/windows/axssh.rc` 把多尺寸 ICO 编译进
 可执行文件；macOS application bridge 在 UI 线程设置运行中的 Dock 图标，`.app` bundle
 则使用 `Info.plist` 指定的 ICNS；Linux package metadata 把 desktop entry 和对应尺寸的
@@ -155,7 +145,7 @@ PNG 安装到 hicolor 目录。所有路径都不读取参考工程，也不绕�
 
 ## Slint 组件状态归属
 
-`ui/app.slint` 导出的 `AppWindow` 是 Rust 唯一直接访问的 Slint 契约。它只负责顶层组合、
+`crates/axssh-app/ui/app.slint` 导出的 `AppWindow` 是 Rust 唯一直接访问的 Slint 契约。它只负责顶层组合、
 跨平台菜单树以及生成的 property/callback；根组件会声明式地把既有 Rust 扁平快照组装成小型
 UI DTO，而不是让 Rust 直接访问任意内部 component 实例：
 
@@ -278,7 +268,7 @@ worker 驱动的多窗口刷新共用有界、基于 generation 的 `AppState` p
 UUID；一次 UI 事件只为当前可见 pane tree 中匹配的 pane 生成 snapshot，结构或非终端请求才回退到
 完整路由视图。snapshot 构造前到达的请求并入当前批次，只有构造后到达的请求补排一次。隐藏终端的
 输出因此留在 Rust 状态，直到后续完整路由刷新，而不会进入 Slint event queue。
-`src/app/terminal_presentation.rs` 为每个 Local、Serial、SSH 或 Telnet monitor 拥有独立、只由 dirty
+`crates/axssh-app/src/app/terminal_presentation.rs` 为每个 Local、Serial、SSH 或 Telnet monitor 拥有独立、只由 dirty
 输出驱动的呈现判定。当前 `WindowRouter` 路由把活动 `PaneTree` 中的终端动态分类为 focused 或
 可见未聚焦；不属于任何活动 tree 的终端为 hidden。聚焦终端每轮 pending 输出都合并跨批次重绘：
 等待最多一帧 60 Hz 的静默时间（约 16.7 ms，配置更高帧率时更短），从本轮首段到达起最多等待
@@ -393,7 +383,7 @@ SFTP browser 启动阶段的 companion 会把有界路径保留在该运行时 T
 companion 时，新 SFTP Tab 只在运行期保存初始路径，随后仍执行独立且正常的 SSH 认证。目标文本和该
 初始路径都不会持久化、写日志，或作为完整终端缓冲传给 Slint。
 私有终端渲染映射只在显式启用后，对可见、默认样式的普通 cell 添加有界语义色。
-私有 `src/app/terminal_render/highlighting.rs` 使用带命名捕获的单个 `regex` matcher，首次创建窗口前
+私有 `crates/axssh-app/src/app/terminal_render/highlighting.rs` 使用带命名捕获的单个 `regex` matcher，首次创建窗口前
 预编译一次；有序、不重叠的字节 span 替代逐字节分类数组。
 等级名称依据 [OpenTelemetry](https://opentelemetry.io/docs/specs/otel/logs/data-model/#severity-fields)
 和 [RFC 5424 等级表](https://www.rfc-editor.org/rfc/rfc5424#section-6.2.1)：
@@ -530,7 +520,7 @@ callback 竞争。按 Tab 归属的 terminal connection notice 刻意继续保�
    和 synthetic 状态。Slint 的 `key-pressed`、已提交的 `edited` 与粘贴事件和 Winit
    `KeyEvent` 构造同一种边界对象；已提交文本和粘贴故意不携带物理身份。终端表面把
    Slint 特殊键（包括 F1-F24）转换成与 UI 无关的终端键值；平台对 `Shift+-` 仍上报
-   `-` 时只在该映射层后备转换为 `_`。`src/terminal/input.rs` 生成控制字节、普通 CSI、
+   `-` 时只在该映射层后备转换为 `_`。`crates/axssh-terminal/src/terminal/input.rs` 生成控制字节、普通 CSI、
    application-cursor SS3 方向/Home/End 序列，以及带修饰键的 xterm 导航/功能键序列。物理
    数字小键盘不再为终端私有的 application-keypad 模式单独拦截；其文本或逻辑键与其他键盘输入一样
    走标准 Slint/Winit 路径，物理 `KeyCode`/`KeyLocation` 只作为事件元数据保留。NumLock、IME
@@ -542,7 +532,7 @@ callback 竞争。按 Tab 归属的 terminal connection notice 刻意继续保�
    当前聚合状态作为 fallback。这样合成输入与左右 Control 保持一致，又不会让普通文字走终端编码器；
    已提交的 IME 和粘贴文本显式使用空修饰键，不能继承仍按住的快捷键。
    所有跨越 Slint 边界的键盘 callback 都使用
-   `ui/components/keyboard-input.slint` 中的有类型 DTO：`KeyboardEvent` 统一承载逻辑/物理事件，
+   `crates/axssh-app/ui/components/keyboard-input.slint` 中的有类型 DTO：`KeyboardEvent` 统一承载逻辑/物理事件，
    终端路由和诊断只增加各自所有的上下文。Rust 每次只把 DTO 转换一次为
    `NormalizedKeyboardInput`；快捷键格式化、终端直发判断、日志和终端编码不再从独立的文本与修饰键参数重构事件。
    `TerminalSettings.option_as_meta` 默认关闭，因此 Option
@@ -801,7 +791,7 @@ callback 竞争。按 Tab 归属的 terminal connection notice 刻意继续保�
     无障碍默认动作都触发同一个命令。Windows/Linux 的
     独立窗口显示 Return 按钮而非主窗口业务菜单；其关闭按钮仍走 Slint 常规
     close-requested 路由并合并工作区。AppWindow 边界为终端呈现坐标和导出的 SFTP 拖放区域加上
-    顶栏高度，并在原生拖放命中检测中减去该高度。macOS 的 `src/app/macos_window.rs` 复用后端已创建的标准
+    顶栏高度，并在原生拖放命中检测中减去该高度。macOS 的 `crates/axssh-app/src/app/macos_window.rs` 复用后端已创建的标准
     应用菜单；现有 About 项存在时把它接到内部页面，同时不依赖 About 是否存在而安装
     `Settings...`。其 key equivalent 跟随实时可配置的 Settings 快捷键，不再写死显示值。AppKit
     target 只在主线程运行且只捕获 `Weak<AppWindow>`；由于 target 为弱引用，菜单项用
@@ -924,7 +914,7 @@ callback 竞争。按 Tab 归属的 terminal connection notice 刻意继续保�
     Settings 标签通过 `Theme.workspace-settings-icon` 复用 SFTP 的内置描边齿轮 SVG，颜色跟随标签的
     选中/未选中前景色；形状不依赖系统字体或 Emoji 呈现。应用层
     formatter 会在数据进入 Slint model
-    前遮蔽用户名和 IPv4 的中间段。静态尺寸进入 `ui/theme.slint`，持久化的单字符遮蔽设置
+    前遮蔽用户名和 IPv4 的中间段。静态尺寸进入 `crates/axssh-app/ui/theme.slint`，持久化的单字符遮蔽设置
     由 `WorkspaceSettings` 持有；旧收起组名字符数字段仅用于存储兼容。
 
 ## 工作区快照恢复
@@ -963,7 +953,7 @@ callback 竞争。按 Tab 归属的 terminal connection notice 刻意继续保�
 不会保存工作区内容、凭据、活动句柄或终端输出。
 
 File 菜单通过用户指定的 workspace 路径复用同一契约。Slint 只拥有路径输入弹层并
-发送用户意图；`src/app/workspace/files.rs` 校验路径，在 Tokio blocking pool 中执行
+发送用户意图；`crates/axssh-app/src/app/workspace/files.rs` 校验路径，在 Tokio blocking pool 中执行
 有界文件 I/O，并在 UI 线程应用已加载快照。只有快照校验通过后才停止当前 worker 和
 待处理 host-key probe；随后丢弃 detached window 对象与 route，替换 Tab/pane tree，
 再通过既有连接边界启动新 worker。并发打开请求会被拒绝，弹层和快照都不能携带凭据
@@ -1035,7 +1025,7 @@ divider 会把局部 drag 状态保持到 pointer release 或 cancel，随后只
 Slint 不创建 worker、不直接修改布局，也不会新增顶部 Tab。macOS 的独立 Terminal 将同一组仅图标控件
 放在原生标题栏、紧邻返回图标左侧，客户区保持为全高 pane 表面。每个原生动作只捕获 weak `AppWindow`
 并调用同一 callback，仍由 `WindowRouter` 校验当前 focused pane。
-两条路径都使用 Theme 中的 `ui/icons/` 图像；主题预览/保存只更新原生 tint，不重新编码图标。
+两条路径都使用 Theme 中的 `crates/axssh-app/ui/icons/` 图像；主题预览/保存只更新原生 tint，不重新编码图标。
 AppKit 保留原生按钮的键盘、焦点和无障碍行为。
 终端 pane 还可用 `Alt+H/J/K/L` 聚焦左/下/上/右相邻 pane，用
 `Alt+Shift+H/J/K/L` 在对应方向创建新的独立终端会话。Local Shell 会创建新的 PTY；SSH、Telnet 和
@@ -1081,7 +1071,7 @@ macOS 编辑器和凭据弹窗说明：在系统钥匙串对话框选择 **始�
 
 SSH agent profile 只持久化 `AuthMethod::SshAgent`，不能包含密码凭据引用，也不保存 agent
 socket 路径、identity 注释、公钥、私钥或 passphrase。真实 SSH 握手通过上述同一精确主机密钥
-校验后，`src/ssh.rs` 才为本次连接访问运行时 agent。Unix/macOS 使用当前
+校验后，`crates/axssh-transport/src/ssh.rs` 才为本次连接访问运行时 agent。Unix/macOS 使用当前
 `SSH_AUTH_SOCK`；Windows 使用该变量或 OpenSSH agent 默认 named pipe。agent 负责列出
 identity 和签署认证请求，client 始终由 russh worker 独占。AxSSH 最多尝试 5 个 identity，并用
 一个 30 秒总上限覆盖 agent 连接、identity 列举、算法协商、签名和认证；成功、失败、取消或超时
@@ -1092,7 +1082,7 @@ identity 和签署认证请求，client 始终由 russh worker 独占。AxSSH �
 X11 forwarding 是逐 SSH profile 的方式：`off`、`untrusted`（`-X`）或 `trusted`（`-Y`）。新 profile
 默认 `trusted`；旧配置缺失字段和 legacy `true` 迁移为 `trusted`，legacy `false` 迁移为 `off`。它只适用于 Terminal mode，SFTP-only、Telnet 和 Serial
 worker 永远不会申请 X11。全局 `X11Settings` 只保存非秘密的 provider、仅供 Custom 使用的
-应用路径、显式 Windows provider 的程序路径覆盖、可选 XLaunch 配置路径、启动偏好和显式 no-auth 兼容选择。`src/x_server.rs` 负责按平台解析 Auto：macOS 通过
+应用路径、显式 Windows provider 的程序路径覆盖、可选 XLaunch 配置路径、启动偏好和显式 no-auth 兼容选择。`crates/axssh-transport/src/x_server.rs` 负责按平台解析 Auto：macOS 通过
 `NSWorkspace` 和 bundle identifier 发现应用，Windows 先搜索进程 `PATH` 再检查 Program Files；
 同时向 Settings 返回有上限、只读的已知安装位置快照。标准安装路径仍作为存在性检查后的兜底。
 macOS Auto 依次选择 XQuartz、MacXServer；Windows Auto 依次选择 VcXsrv、Xming；Linux 提供系统
@@ -1106,7 +1096,7 @@ Desktop/Documents。每个目录最多枚举 4096 项、最多八个候选，超
 唯一候选自动采用，多个候选必须在设置下拉框或路径字段明确选择。设置发现仅枚举文件名，
 后台有 150ms 去抖和三秒超时，并在查找前及 UI 发布前重验当前 X11 设置/Settings 生命周期；
 不解析 XML、不探测端点。关闭设置或窗口会清空候选模型。
-`src/x_server/windows.rs` 在本机 server 准备的 blocking task 中读取可选 UTF-8 `.xlaunch`
+`crates/axssh-transport/src/x_server/windows.rs` 在本机 server 准备的 blocking task 中读取可选 UTF-8 `.xlaunch`
 文件（最多 64 KiB，XML 和参数均有界），将窗口模式、剪贴板、Wgl、DisableAC 与 ExtraParams
 转换为直接传给 server 的参数，不依赖 XLaunch.exe。固定显示号选择相应 loopback endpoint；
 `-1` 在启动前选择可用显示号。文件必须使用 `ClientMode=NoClient`，不启动其它程序或 XDMCP，
@@ -1143,7 +1133,7 @@ cookie 只能证明持有此转发连接的授权，不能证明远端 UID/PID�
 程序仍可触发启动。服务端 `X11UseLocalhost yes` 只限制代理监听 loopback，不能单独隔离同机
 不同用户。服务器按用户隔离属于管理员策略，不由客户端修改。
 
-认证秘密使用 `ui/components/secret-text-input.slint`，而不是通用文本输入。它保留
+认证秘密使用 `crates/axssh-app/ui/components/secret-text-input.slint`，而不是通用文本输入。它保留
 原生密码遮蔽、IME、焦点和密码输入可访问性语义，但不发布 `accessible-value`、不提供
 复制/编辑右键菜单、不允许复制/剪切快捷键，也不允许鼠标选择进入平台 selection clipboard；
 它只提供粘贴右键操作，便于输入而不让秘密变得可复制。
@@ -1255,7 +1245,7 @@ Modified 降序（最新优先），并在完整目录快照到达后由应用�
 两个目录标题栏还只会通过既有 clipboard callback 发出当前已受限路径；复制按钮不读取目录，也不会接触
 SFTP worker。
 
-远端仍使用有界 SFTP 浏览器，`src/app/local_files.rs` 仅在 Tokio blocking 边界读取本机目录元数据。
+远端仍使用有界 SFTP 浏览器，`crates/axssh-app/src/app/local_files.rs` 仅在 Tokio blocking 边界读取本机目录元数据。
 本地结果带 Tab 内请求 identity，迟到读取不会覆盖较新的路径；blocking 读取完整枚举可读取条目，
 不设客户端人为的名称、路径或文本总量上限；无法读取的条目单独计数。blocking 读取完成后，application state 一次展示完整快照。
 本地和远端浏览器各自在应用状态中为每个 Tab 保留有界的
@@ -1268,7 +1258,7 @@ SFTP worker。
 不要求点击 **More**。单目录不设文本总量预算，也不设客户端人为的路径/名称字符数上限；路径逃逸、控制字符等不安全条目仍会校验。
 目录页面一次展示完整快照，不显示 More 控件。`russh-sftp` 内部仍使用 unbounded packet sender，因此 AxSSH 把浏览器暴露范围限制为一个 session 和一个在途请求。
 
-每行从 `src/app/file_icons.rs` 接收 24x24 的自有 RGBA 图标。UI 只读取内存结果或内建的目录、
+每行从 `crates/axssh-app/src/app/file_icons.rs` 接收 24x24 的自有 RGBA 图标。UI 只读取内存结果或内建的目录、
 链接、通用文件 fallback；平台查询与图片解码都在 blocking worker 中运行，每批最多预热 64 个
 唯一 key，进程内最多保留 128 项。macOS 通过 NSWorkspace 查询 UTType 图标，Windows 使用
 合成文件属性调用 Shell API，Linux 将扩展名映射为 MIME 与 freedesktop 图标主题。远端名称不会
@@ -1279,7 +1269,7 @@ SFTP worker。
 Slint bridge 在像素缓存未变化时复用最多 128 个 UI 线程图像值；未变化的文件/传输行及选择/进度更新
 保留 model identity，只通知变化行；文件源快照、选择和图标代次均未变化时直接跳过行格式化与图像转换。
 导航或重新排序替换 model；未解析出新图标的预热批次不会额外刷新工作区。
-`src/ssh/worker/sftp/operations.rs` 为每个连接持有一条有序后台写 worker 和最多 16 项操作队列；远程编辑、
+`crates/axssh-transport/src/ssh/worker/sftp/operations.rs` 为每个连接持有一条有序后台写 worker 和最多 16 项操作队列；远程编辑、
 目录创建、重命名、删除与元数据轮询不再暂停 SFTP 主命令/事件循环。关闭先取消并 join 此 worker，再回收连接。
 上传 subsystem 在可取消的 upload task 内打开，等待期间占用正常的每 Tab/全局传输额度。
 
@@ -1419,7 +1409,7 @@ SFTP 会话重置保留本地目录和选择，同时使尚未完成的本地读
 
 ### 外部文件编辑
 
-`src/app/remote_edit.rs` 持有每 SFTP Tab 最多 8 个编辑上下文、私有本地副本、系统关联打开和父目录监听。下载和回传复用有界、有序的 SFTP 写 worker；`ReadEditFile`/`WriteEditFile` 与 `src/sftp/edit.rs` 保持任意编码/二进制字节，采用 `settings.sftp_transfers.remote_edit_max_file_mib`（schema v36，默认 4 MiB，规范化范围 1–64 MiB，旧配置缺失时默认 4）。主窗/独立窗口 Settings 的预览和保存传递该值；每个编辑网络操作携带自己的字节上限，SFTP 在文件访问前复核。本地副本创建、打开、有界读取和回传入队读取当前设置；设置变化时监听器强制重新检查，即使文件元数据未变化。已排队网络操作保留当时的上限；超限本地副本保留，已有更大的远端原文件可以回传符合新上限的缩小版本。下载前后核对路径和 handle 的 size/mtime，要求预期 EOF，并复用 16 请求窗口。回传独占创建私有远端临时文件，保留普通权限位，发布前复核原文件 size/mtime 和权限，再使用 `posix-rename@openssh.com` 原子替换。扩展缺失、冲突或写失败保留原文件；断线后无法保证远端临时文件清理。远端 inode 替换不保留 hard-link identity 或 ACL。
+`crates/axssh-app/src/app/remote_edit.rs` 持有每 SFTP Tab 最多 8 个编辑上下文、私有本地副本、系统关联打开和父目录监听。下载和回传复用有界、有序的 SFTP 写 worker；`ReadEditFile`/`WriteEditFile` 与 `crates/axssh-transport/src/sftp/edit.rs` 保持任意编码/二进制字节，采用 `settings.sftp_transfers.remote_edit_max_file_mib`（schema v36，默认 4 MiB，规范化范围 1–64 MiB，旧配置缺失时默认 4）。主窗/独立窗口 Settings 的预览和保存传递该值；每个编辑网络操作携带自己的字节上限，SFTP 在文件访问前复核。本地副本创建、打开、有界读取和回传入队读取当前设置；设置变化时监听器强制重新检查，即使文件元数据未变化。已排队网络操作保留当时的上限；超限本地副本保留，已有更大的远端原文件可以回传符合新上限的缩小版本。下载前后核对路径和 handle 的 size/mtime，要求预期 EOF，并复用 16 请求窗口。回传独占创建私有远端临时文件，保留普通权限位，发布前复核原文件 size/mtime 和权限，再使用 `posix-rename@openssh.com` 原子替换。扩展缺失、冲突或写失败保留原文件；断线后无法保证远端临时文件清理。远端 inode 替换不保留 hard-link identity 或 ACL。
 
 Slint 只接收路径、状态和动作标记；内置文本框、文本草稿、Save As 和文本变化回调全部移除。本地副本创建、读取和 opener 均在线程池执行。Windows 等待系统 launcher 的启动结果，其他平台使用 detached 系统打开；编辑器进程退出不代表文件关闭。监听使用单槽合并信号、500 ms 防抖和 5 秒元数据兜底，未变化的兜底检查不读内容；监听父目录兼容原子替换保存。每个文件最多一个回传在途，仅匹配的 operation ID 更新远端基线后才能回传下一次保存。内容摘要只去重本地保存，不承担信任校验。自动上传默认开启，可关闭。
 
@@ -1450,7 +1440,7 @@ Serial 参数和可选的非敏感 USB 身份元数据可以持久化，设备 h
 
 ## Runtime 与资源生命周期
 
-`src/app/runtime.rs` 在应用生命周期内创建一个 Tokio runtime，但 worker 池是显式有界的：按主机并行度使用 2 至 4 个异步 worker，最多 8 个 blocking worker，blocking 线程空闲 2 秒后允许退出。这样不会按逻辑 CPU 数使用 runtime 默认的异步线程数，也不会让短暂的文件、字体、图标或平台任务留下无界的 blocking 池。Session worker、SFTP transfer 和本地 PTY 线程仍由各自 Tab 或 worker 独占，并在应用退出前取消、join 或按超时终止。
+`crates/axssh-app/src/app/runtime.rs` 在应用生命周期内创建一个 Tokio runtime，但 worker 池是显式有界的：按主机并行度使用 2 至 4 个异步 worker，最多 8 个 blocking worker，blocking 线程空闲 2 秒后允许退出。这样不会按逻辑 CPU 数使用 runtime 默认的异步线程数，也不会让短暂的文件、字体、图标或平台任务留下无界的 blocking 池。Session worker、SFTP transfer 和本地 PTY 线程仍由各自 Tab 或 worker 独占，并在应用退出前取消、join 或按超时终止。
 
 SFTP 图标预热只在需要时运行，每批最多 64 个唯一 key，进程内最多保留 128 项。关闭最后一个 SFTP Tab 会清除扩展图标、使排队代次失效；预热目标只保存 `AppState` 的弱引用，因此迟到任务不会延长状态生命周期。Rust 会丢弃缓存中的 RGBA buffer，但 provider、Slint image、Fontique collection、CoreAnimation surface 和 macOS allocator 仍可能保留进程级缓存。已注册的 Fontique 字体没有可靠的运行时卸载 API，不能把 RSS 立即下降当作契约。排查泄漏时，应在相同 Settings、Terminal、SFTP 打开/关闭流程后重复采集 `footprint`/`vmmap -summary`；单次 sample 或峰值不能证明泄漏。
 
@@ -1513,7 +1503,7 @@ Slint 测量实际主字体的
 1000 个 Latin cell；其 `Text.preferred-width` 会向上取整到整数逻辑像素，用长样本取平均将单格
 取整误差限制在 0.001 逻辑像素以内，避免长盒线字形与独立竖线逐列累积错位。终端网格使用该主字体的
 Latin 等宽 advance 作为逻辑单元格宽度。Han fallback 从分配的两格 span 左边缘绘制，不扩大所有列。
-`src/app/terminal_render/typography.rs` 保留原始 Unicode 与协议列，并将部分单格符号改为字符格矢量绘制。
+`crates/axssh-app/src/app/terminal_render/typography.rs` 保留原始 Unicode 与协议列，并将部分单格符号改为字符格矢量绘制。
 绘制范围包括方向与换行箭头、`↳` 和 `⎿` 等树状输出连接符、U+2800–U+28FF 全部盲文图案，
 以及 `⌘`、`⌃` 的文字形态。盲文按编码中的八位点阵逐点绘制，空白 U+2800 不产生可见墨迹。
 VS15 仍请求文字呈现；VS16、键帽序列、默认 emoji、连接的象形字符和 OSC 66 缩放文字继续由字体排字。
@@ -1555,7 +1545,7 @@ ASCII 继续批量排字；只有在自带 Iosevka 的常规、粗体、斜体�
 主动请求 OSC 66 缩放的文字继续由字体排字。Shortcut 字体 bridge 为这种排字保留各样式字形覆盖查询，
 按所选终端字体、平台 Monospace 与 Common/Han 候选、有界后台发现及内置回退顺序解析，并按字体和注册代次缓存。
 两条绘制路径都保留协议列、输入及原始复制内容。
-`src/app/terminal_render/geometry.rs` 独立生成有界的 128 单位 cell 路径，覆盖基本轻/重正交盒线、
+`crates/axssh-app/src/app/terminal_render/geometry.rs` 独立生成有界的 128 单位 cell 路径，覆盖基本轻/重正交盒线、
 块字符和 Powerline U+E0B0–U+E0B7。单格圆点、`⏺`、方向与换行箭头、树状连接符、全部盲文图案以及 `⌘`、`⌃` 均用字符格几何绘制，块光标复用源路径。盲文点阵由 Unicode 八位编码生成，空白帧没有可见墨迹。Emoji 呈现、组合字符及 OSC 66 缩放文字使用字体。
 `TerminalGeometryGlyph` 按物理像素对齐的 cell 边界缩放路径，使用解析后的前景色及阴影密度透明度。
 路径与文字共用既有稳定 run model 和可选静态行缓存，选区、光标、目标高亮与预编辑保持在缓存之外。
@@ -1578,7 +1568,7 @@ grid 的每个 run 都从视觉格列开始。该共享 cell 宽度和配置的�
 
 `UiLanguage` 是 config 拥有的策略，保存 `system` 或规范的内嵌 locale（如 `en`、`fr`、`zh-CN`、`zh-TW`）。
 schema v36 保持，旧 `english`、`simplified-chinese`、`japanese` 别名仍可读取，未知值规范化为
-跟随系统。`build.rs` 调用 `build/languages.rs` 发现 PO 目录，校验各目录 `language.json`，并在
+跟随系统。`build.rs` 调用 `crates/axssh-config/build/languages.rs` 发现 PO 目录，校验各目录 `language.json`，并在
 `OUT_DIR` 生成静态注册表。英文源语言只有元数据，无需 PO。config 拥有匹配策略，应用 bridge
 将注册表本名和临时索引映射到 Slint model；两层都不再枚举各语言。
 
@@ -1591,8 +1581,8 @@ schema v36 保持，旧 `english`、`simplified-chinese`、`japanese` 别名仍�
 新增目录与元数据无需加入语言专属 Rust/Slint 分支。语言名使用本名，
 跟随系统标签仍使用 Slint 的响应式翻译。
 
-`build.rs` 通过 Slint 编译器内嵌 PO 目录；不新增运行时 PO 解析、目录扫描、外部语言包或翻译
-worker。目录也保存 `translations/settings-search.json` 的 `settings-search` context 译文。
+`crates/axssh-app/build.rs` 在构建时通过 Slint 编译器内嵌 PO 目录。
+目录也保存 `translations/settings-search.json` 的 `settings-search` context 译文。
 `scripts/build_translations.py` 生成签入仓库的静态搜索数组，按原始行索引读取译文，保留英文
 路由 ID 并避免逐行扫描翻译映射。`build_zh_catalog.py` 保留为兼容命令。通用校验器遍历所有
 目录，检查缺失/过期/空译文/fuzzy、重复键、locale/复数头部及参数身份/次数；CI 与发布预检
@@ -1688,7 +1678,7 @@ config 领域会拒绝控制字符，并对 profile 名称、host、username、�
 或添加第一台服务器。用户手动收起后切换为窄栏，窄栏仍保留 Local Shell 和相同的行/列表
 右键菜单。Settings/About 只保留在平台菜单和快捷键中，不再进入左侧栏。
 
-`src/app/view.rs` 将已选 palette 经过校验的 Light/Dark 两侧同时送入 `ui/theme.slint`。
+`crates/axssh-app/src/app/view.rs` 将已选 palette 经过校验的 Light/Dark 两侧同时送入 `crates/axssh-app/ui/theme.slint`。
 System 模式把标准控件 `Palette.color-scheme` 保持为 `ColorScheme.unknown`，由 Slint 跟随
 运行时平台 palette；手动 Light/Dark 则显式设置。唯一的 `resolved-dark` 同时选择对应 palette
 侧、标准控件方向、AxSSH 自绘表面和终端 ANSI palette。Theme 还显式命名 divider、frame/
@@ -1696,12 +1686,12 @@ control border、focus、hover 和 selected 状态 token，避免共享组件各
 应用内菜单在 Windows、Linux 和 macOS 统一使用 `FlatActionMenu`，直接消费 Theme 色值；
 macOS 屏幕顶部菜单栏继续由 AppKit 系统绘制。主题
 还统一字号层级、间距、圆角、标准工作区尺寸、Settings 控件尺寸、编辑器宽度和覆盖层尺寸。
-`ui/components/themed-combo-box.slint` 统一拥有所有需要 AxSSH 精确配色的应用内选择控件；
+`crates/axssh-app/ui/components/themed-combo-box.slint` 统一拥有所有需要 AxSSH 精确配色的应用内选择控件；
 控件表面、弹层、hover/选中行、焦点边框、箭头和滚动指示全部消费语义 `Theme` token，不再
 使用 Slint 标准控件 palette。组件保留有界字符串 model、current-index、selected callback、
 键盘导航、点击外部关闭和 combobox 可访问性契约。其它标准控件继续使用已同步的 Slint
 `Palette`。
-`ui/components/flat-action-menu.slint` 统一拥有顶部、终端、会话、SFTP 和文本编辑菜单的表面、
+`crates/axssh-app/ui/components/flat-action-menu.slint` 统一拥有顶部、终端、会话、SFTP 和文本编辑菜单的表面、
 标签、分隔线、禁用、hover 与滚动，最多同时显示十行。Up/Down 和 Home/End 跳过分隔线与
 禁用项，Enter/Space 激活，Escape 或外部点击关闭。“最近打开”通过 hover、点击或 Right
 打开主题化子菜单；Left 关闭子菜单并恢复父菜单焦点。父子菜单共用一个 popup 生命周期，鼠标可返回父菜单。
@@ -1711,11 +1701,11 @@ macOS 屏幕顶部菜单栏继续由 AppKit 系统绘制。主题
 秘密输入菜单只提供 Paste。
 终端和传输菜单 model 只依赖稳定的动作状态标量，输出或进度 snapshot 不会替换打开中的菜单行。
 
-`ui/components/flat-text-edit.slint` 拥有过滤设置的非秘密多行输入，保留
+`crates/axssh-app/ui/components/flat-text-edit.slint` 拥有过滤设置的非秘密多行输入，保留
 TextInput 选区、IME、键盘编辑和光标可见滚动，编辑动作使用相同主题菜单，替代标准 TextEdit
 内含的原生菜单。
 
-`ui/components/elided-controls.slint` 统一拥有单行文本按钮的呈现契约。`ElidedLabel` 将配置
+`crates/axssh-app/ui/components/elided-controls.slint` 统一拥有单行文本按钮的呈现契约。`ElidedLabel` 将配置
 字体的自然宽度测量与可见省略标签分开，并输出 `natural-width`、`line-height` 和
 `overflowed`；仅在标签真实溢出时创建有最大宽度且可换行的全文 tooltip。`ElidedButton`
 继续让 Slint 标准 `Button` 拥有焦点、键盘、enabled、pressed、可访问性和点击语义；原生绘制透明，
@@ -1734,32 +1724,32 @@ SFTP 工具栏上下各留 2px，图标与文字作为整体居中。调用方�
 外框。内容在与外框完全相同的尺寸上使用应用主题的 tooltip 背景、边框和文字 token，完整覆盖标准
 widget 表面，避免出现平台默认颜色的边缘；长路径、多行摘要和短标签的外框都遵循同一内容尺寸上限。这些 UI
 局部值不会进入 Rust、持久化、diagnostics、worker 或 transport。
-`ui/components/flat-text-input.slint` 统一提供与主题一致的非秘密单行扁平文本输入，供
+`crates/axssh-app/ui/components/flat-text-input.slint` 统一提供与主题一致的非秘密单行扁平文本输入，供
 Settings、会话编辑器和管理弹窗复用。底层原生 `TextInput` 仍独占光标定位、文本选择、
 IME、键盘焦点、可访问性以及 Copy、Cut、Paste、Select All 快捷键和标准文本编辑右键菜单。
-三类文本 wrapper 共用 `ui/components/editing-text-input.slint` 的 TextInput 内核。
-无状态 `TextEditing.handle-key` 只传 KeyEvent；`src/app.rs` 为主/独立窗口通过弱句柄各注册一次。
-`src/app/text_editing.rs` 从聚焦输入的实际平台、input type、只读/单行属性和 IME preedit 派生统一策略。
+三类文本 wrapper 共用 `crates/axssh-app/ui/components/editing-text-input.slint` 的 TextInput 内核。
+无状态 `TextEditing.handle-key` 只传 KeyEvent；`crates/axssh-app/src/app.rs` 为主/独立窗口通过弱句柄各注册一次。
+`crates/axssh-app/src/app/text_editing.rs` 从聚焦输入的实际平台、input type、只读/单行属性和 IME preedit 派生统一策略。
 macOS 物理 Control（Slint 的 meta）将 A/E、B/F、H/D、多行 P/N 转成标准段落、grapheme、删除和可视行事件；
 普通移动的 Shift 保留原生选区锚点。Windows/Linux 事件以及 macOS Command/Option 继续由原生编辑处理。
 密码的复制/剪切/全选保护在 callback 注册前仍由共享内核执行，适配器再次校验秘密策略并禁止扩展选区。
 只读删除和 IME 组合态中的新增动作会被消费且不编辑。适配器集中使用锁定 i-slint-core 1.18.1 的焦点/item
 事件边界，只调用聚焦 TextInput，不重新分发全局事件、不走终端路由，也不另存文本、光标或撤销栈。
 升级 Slint 时必须核对该边界并重跑 Unicode、反向选区、撤销、IME 和密码剪贴板回归。
-`ui/components/secret-text-input.slint` 是 SSH 密码、保险库口令和私钥 passphrase 专用的
+`crates/axssh-app/ui/components/secret-text-input.slint` 是 SSH 密码、保险库口令和私钥 passphrase 专用的
 密码输入，提供粘贴右键操作但不继承普通字段的选择或复制/剪切行为。数值输入继续使用标准 `SpinBox`，不重复
 实现范围与增减语义。
-`ui/components/settings-controls.slint` 使用这些 token 提供共享的 Settings 图标、导航、
+`crates/axssh-app/ui/components/settings-controls.slint` 使用这些 token 提供共享的 Settings 图标、导航、
 页面、右对齐紧凑字段、设置行、开关、快捷键和操作标题栏。设置行保持稳定的标题/元数据
 列，标准控件统一使用 Theme 配置的高度；设置搜索框和结果行也复用这里的基础控件。
 `SettingsPage` 提供统一的详情滚动容器，较长的 Appearance、Terminal 和 About 页面保留等价的
-页面内滚动容器。`ui/settings.slint` 在只读 `SettingsViewState` 边界后持有统一草稿、未持久化的
+页面内滚动容器。`crates/axssh-app/ui/settings.slint` 在只读 `SettingsViewState` 边界后持有统一草稿、未持久化的
 分类选择和搜索查询，并接收 application bridge 生成的有界结果列表；编辑继续合并为即时内存预览，
-关闭 Tab 时才启动独立的关闭即保存事务。各分类布局拆到 `ui/settings/*.slint`，只接收本分类需要的
+关闭 Tab 时才启动独立的关闭即保存事务。各分类布局拆到 `crates/axssh-app/ui/settings/*.slint`，只接收本分类需要的
 局部草稿属性和 callback。
-`ui/settings/appearance.slint` 将 Display mode 与 Color palette 分开，并用一个共享
+`crates/axssh-app/ui/settings/appearance.slint` 将 Display mode 与 Color palette 分开，并用一个共享
 `ThemePaletteEditor` 组件渲染 Custom Light/Dark 字段，避免两套编辑器结构漂移。
-`src/app/view.rs` 将当前内存设置的主题映射进 Slint global，并在解析色变化时只重新渲染当前终端
+`crates/axssh-app/src/app/view.rs` 将当前内存设置的主题映射进 Slint global，并在解析色变化时只重新渲染当前终端
 快照。终端渲染使用解析后的默认前景、背景和选区色，同时保留 ANSI 16/256/真彩色语义。
 显式启用时，有界语义覆盖层只改变符合条件的可见默认样式 cell，并从当前终端色表派生不同的成功、信息、警告和错误色；存在规范化的 Settings 覆盖时使用该颜色。URL/路径保持终端原有前景色，只在按住 Cmd/Ctrl 时显示临时下划线。
 唯一前景链路依次解析 ANSI/索引/真彩色、粗体亮色与反色，选择可选语义前景，最后只应用一次
@@ -1857,17 +1847,17 @@ secret 提示保留为覆盖层。
 
 ## 终端媒体所有权
 
-`src/app/platform_support.rs` 在 UI 线程串行使用常驻 arboard 剪贴板 owner，保留 Linux 剪贴板内容并在事件循环退出后释放，错误可见。OSC 52 撤销同时清除模型/应用待确认项，Base64 格式化前检查读取大小；完整协议响应借已有有界 raw-data paste 队列原子排队，不添加 paste 标记。排队的写操作重新核对原连接代次和权限代次，关闭后再开启也不复用旧授权。
+`crates/axssh-app/src/app/platform_support.rs` 在 UI 线程串行使用常驻 arboard 剪贴板 owner，保留 Linux 剪贴板内容并在事件循环退出后释放，错误可见。OSC 52 撤销同时清除模型/应用待确认项，Base64 格式化前检查读取大小；完整协议响应借已有有界 raw-data paste 队列原子排队，不添加 paste 标记。排队的写操作重新核对原连接代次和权限代次，关闭后再开启也不复用旧授权。
 
-`src/media.rs` 拥有有界 PNG 编码与私有临时文件。`src/app/terminal_media.rs` 拥有剪贴板附件意图、会话/代次 token、音频设置持久化和小型 `MediaSnapshot`。旧转写/配置保留内部兼容，终端和设置页不提供手动录音/转写入口，语音识别由 CLI 处理。后台完成 PNG、文件读写/删除和持久化；Slint 不接收设备或 stream handle。音频设置保持 serde 默认兼容，并保留旧存储的转写字段。
+`crates/axssh-media/src/media.rs` 拥有有界 PNG 编码与私有临时文件。`crates/axssh-app/src/app/terminal_media.rs` 拥有剪贴板附件意图、会话/代次 token、音频设置持久化和小型 `MediaSnapshot`。旧转写/配置保留内部兼容，终端和设置页不提供手动录音/转写入口，语音识别由 CLI 处理。后台完成 PNG、文件读写/删除和持久化；Slint 不接收设备或 stream handle。音频设置保持 serde 默认兼容，并保留旧存储的转写字段。
 
-`src/audio.rs` 持有 CPAL 输入生命周期。自有录音请求必须先于权限和设备访问；共享 semaphore 租约由实际采集 worker 持有至 stream 关闭，异步取消也不提前释放。固定原生 block 与有界回调队列使回调无堆分配、等待、日志或文件操作；后台 rubato FFT 抗混叠重采样和声道转换生成约 20 ms s16le 包，PCM 队列为 8 包。溢出终止采集，不积累无限音频。正常停止排空尾部输入/重采样帧，移除滤波延迟，仅补齐最后一包；优先匹配硬件格式。macOS AVFoundation 通过 oneshot 返回授权，unsafe 仅涉及系统常量与 block 生命周期。固定 CPAL 0.17.3 保持已有 macOS 部署下限。
+`crates/axssh-media/src/audio.rs` 持有 CPAL 输入生命周期。自有录音请求必须先于权限和设备访问；共享 semaphore 租约由实际采集 worker 持有至 stream 关闭，异步取消也不提前释放。固定原生 block 与有界回调队列使回调无堆分配、等待、日志或文件操作；后台 rubato FFT 抗混叠重采样和声道转换生成约 20 ms s16le 包，PCM 队列为 8 包。溢出终止采集，不积累无限音频。正常停止排空尾部输入/重采样帧，移除滤波延迟，仅补齐最后一包；优先匹配硬件格式。macOS AVFoundation 通过 oneshot 返回授权，unsafe 仅涉及系统常量与 block 生命周期。固定 CPAL 0.17.3 保持已有 macOS 部署下限。
 
-`src/audio/transcription.rs` 保留旧有界本机转写 API 和取消回归，与自动录音独立，终端无调用入口。自动桥接不调用识别器，也不匹配 CLI 名称、命令、版本或终端输出；本地 Shell 程序直接使用操作系统原生录音。
+`crates/axssh-media/src/audio/transcription.rs` 保留旧有界本机转写 API 和取消回归，与自动录音独立，终端无调用入口。自动桥接不调用识别器，也不匹配 CLI 名称、命令、版本或终端输出；本地 Shell 程序直接使用操作系统原生录音。
 
-`src/ssh/worker/media.rs` 打开独立的已认证 SFTP/exec 通道，不向 PTY 写 PNG/PCM。附件使用 UUID 目录、独占创建和私有权限，每块确认后才返回路径；worker 在 transport 关闭前清理所拥有目录。
+`crates/axssh-transport/src/ssh/worker/media.rs` 打开独立的已认证 SFTP/exec 通道，不向 PTY 写 PNG/PCM。附件使用 UUID 目录、独占创建和私有权限，每块确认后才返回路径；worker 在 transport 关闭前清理所拥有目录。
 
-`src/ssh/worker/media/automatic.rs` 拥有标准录音桥接。Terminal worker 在主机密钥校验和认证完成后、打开 shell 前准备 Linux PulseAudio/pipewire-pulse 私有 FIFO 音源；准备限时五秒并响应断开，不可用时仍可使用普通 SSH。`SshTerminalSettings` 只传 owned X11/音频配置；shell 请求 `PULSE_SOURCE`，helper 同时选为用户默认输入，兼容拒绝环境变量请求的服务器，因此也影响其他默认输入客户端。helper 订阅标准 source-output 事件，并查询所属 source 与 `Corked: no`；音源设备处于运行状态本身不触发采集。只有自有音源的非暂停录音流启动 CPAL；空闲、暂停或关闭时停止，并丢弃已排队 PCM。准备失败不显示空闲提示；录音请求后失败发送有界 MicrophoneUnavailable 事件，应用校验原连接代次后更新状态，SSH 保持可用。[PulseAudio 录音语义](https://github.com/pulseaudio/pulseaudio/blob/master/src/pulse/def.h)、[pactl 接口](https://github.com/pulseaudio/pulseaudio/blob/master/src/utils/pactl.c)
+`crates/axssh-transport/src/ssh/worker/media/automatic.rs` 拥有标准录音桥接。Terminal worker 在主机密钥校验和认证完成后、打开 shell 前准备 Linux PulseAudio/pipewire-pulse 私有 FIFO 音源；准备限时五秒并响应断开，不可用时仍可使用普通 SSH。`SshTerminalSettings` 只传 owned X11/音频配置；shell 请求 `PULSE_SOURCE`，helper 同时选为用户默认输入，兼容拒绝环境变量请求的服务器，因此也影响其他默认输入客户端。helper 订阅标准 source-output 事件，并查询所属 source 与 `Corked: no`；音源设备处于运行状态本身不触发采集。只有自有音源的非暂停录音流启动 CPAL；空闲、暂停或关闭时停止，并丢弃已排队 PCM。准备失败不显示空闲提示；录音请求后失败发送有界 MicrophoneUnavailable 事件，应用校验原连接代次后更新状态，SSH 保持可用。[PulseAudio 录音语义](https://github.com/pulseaudio/pulseaudio/blob/master/src/pulse/def.h)、[pactl 接口](https://github.com/pulseaudio/pulseaudio/blob/master/src/utils/pactl.c)
 
 固定 POSIX helper 只插入已校验的数值格式与随机音源名称；控制解析有界，附件任务另有限额，本机麦克风同时只允许一个桥接 owner。EOF/TERM 回收自有子进程、模块及 FIFO，仅在默认输入仍属自有时恢复旧值。辅助任务显式取消、限时 join 后再回收 transport；worker 总 shutdown 上限 20 秒，应用退出预算为 25 秒。连接丢失后不能保证远端清理。没有引入第二套 SSH、音频监听端口、远端安装器、凭据持久化或参考项目耦合。
 

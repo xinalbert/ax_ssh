@@ -88,7 +88,10 @@ def validate_source_layout(root: Path) -> list[str]:
     """Check modern module filenames and the unique Slint build/type entry."""
     errors: list[str] = []
     include_sites: list[str] = []
-    for path in sorted((root / "src").rglob("*.rs")):
+    source_roots = (root / "src", root / "crates")
+    for path in sorted(
+        path for source_root in source_roots for path in source_root.rglob("*.rs")
+    ):
         label = path.relative_to(root).as_posix()
         if path.name == "mod.rs":
             errors.append(f"{label}: use foo.rs and foo/ child modules")
@@ -97,14 +100,25 @@ def validate_source_layout(root: Path) -> list[str]:
             label
             for _ in re.finditer(r"(?m)^\s*slint::include_modules!\s*\(", source)
         )
-    if include_sites != ["src/app.rs"]:
-        errors.append("generated Slint types must be included once in src/app.rs")
-    build = (root / "build.rs").read_text(encoding="utf-8")
-    entries = re.findall(
-        r'slint_build::compile(?:_with_config)?\(\s*"([^"\n]+)"', build
+    app_source = "crates/axssh-app/src/app.rs"
+    if include_sites != [app_source]:
+        errors.append(
+            "generated Slint types must be included once in "
+            "crates/axssh-app/src/app.rs"
+        )
+    root_build = (root / "build.rs").read_text(encoding="utf-8")
+    if re.search(r"slint_build::compile(?:_with_config)?\s*\(", root_build):
+        errors.append("root build.rs must not compile the Slint UI")
+    build = (root / "crates/axssh-app/build.rs").read_text(encoding="utf-8")
+    entries = re.findall(r'const UI_ENTRY: &str = "([^"\n]+)";', build)
+    compile_calls = re.findall(
+        r"slint_build::compile(?:_with_config)?\s*\(\s*([^,\n)]+)", build
     )
-    if entries != ["ui/app.slint"]:
-        errors.append("build.rs must compile only ui/app.slint")
+    compile_arguments = [argument.strip() for argument in compile_calls]
+    if entries != ["ui/app.slint"] or compile_arguments != ["UI_ENTRY"]:
+        errors.append(
+            "crates/axssh-app/build.rs must compile only ui/app.slint"
+        )
     return errors
 
 

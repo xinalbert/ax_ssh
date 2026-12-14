@@ -11,7 +11,7 @@
 - 锁定 Slint 1.18.1、Tokio 1.54.1、russh 0.65.4、RSA 0.10.0、curve25519-dalek 5.1.0、russh-sftp 3.0.1、notify 8.2.2、rubato 5.1.0、rand 0.10.4 和 uuid 1.29.3。CPAL 0.17.3 支持 macOS 11。
 - Alacritty 0.26.0 和 VTE 0.15.0 经 `[patch.crates-io]` 解析到 `vendor/alacritty_terminal/` 与 `vendor/vte/`，Unicode 宽度库锁定 0.2.3。
 - 终端双向布局直接使用锁文件中已有的 `unicode-bidi 0.3.18` 与 `icu_properties 2.4.0`，后者启用 `unicode_bidi` 适配并提供 Unicode 18 数据。
-- `build.rs` 编译 `ui/app.slint`，生成类型只在 `src/app.rs` 声明。
+- `crates/axssh-app/build.rs` 编译 `crates/axssh-app/ui/app.slint`，生成类型只在 `crates/axssh-app/src/app.rs` 声明。
 - 2026-11-30 本机 macOS ARM64，默认 Rust/Cargo 1.99.0、Python 3.14.6。另装 Rust 1.100.1 以复现 CI 的稳定版诊断，并保留 Rust 1.92.0 供 MSRV 检查。
 - 默认工具链安装 `aarch64-apple-darwin`、`aarch64-unknown-linux-gnu` 和 `x86_64-pc-windows-msvc`。Rust 1.100.1 安装 macOS ARM64、Intel 与 Windows x64 target。Windows 交叉编译使用本机缓存的 SDK/CRT 与 cargo-xwin。
 
@@ -25,14 +25,14 @@
 
 ```bash
 cargo fmt --all -- --check
-cargo check --locked --offline
-cargo clippy --all-targets --locked --offline -- -D warnings
-cargo test --locked --offline
+cargo check --workspace --locked --offline
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+cargo test --workspace --locked --offline
 python3 scripts/check_repository.py
 git diff --check
 ```
 
-- CI 按 target 使用 `cargo check --locked --target <TARGET>` 和 `cargo clippy --all-targets --locked --target <TARGET> -- -D warnings`。
+- CI 按 target 使用 `cargo check --workspace --locked --target <TARGET>` 和 `cargo clippy --workspace --all-targets --locked --target <TARGET> -- -D warnings`。
 - 更多开发、翻译、图标和发布 helper 命令见[开发说明](../development.zh.md)。
 
 ## 外部依赖
