@@ -35,10 +35,10 @@ use std::sync::mpsc::{Receiver, SyncSender, TrySendError};
 
 use alacritty_terminal::event::{Event, EventListener};
 use alacritty_terminal::term::{ClipboardType, Term};
-use alacritty_terminal::vte::ansi::Processor;
 
 pub use axssh_core::TerminalOutputChunk;
 use axssh_core::terminal_dimensions::{TerminalGridMetrics, TerminalSize};
+use model::TerminalProcessor;
 use protocol::{ExtendedMouseModes, SavedPrivateModes};
 
 const PROTOCOL_RESPONSE_CAPACITY: usize = 16;
@@ -450,7 +450,7 @@ pub struct TerminalMouseEvent {
 
 pub struct TerminalModel {
     term: Term<TerminalEventListener>,
-    processor: Processor,
+    processor: TerminalProcessor,
     shell: shell::ShellIntegration,
     file_hyperlink_scope: u64,
     pointer_shapes: [TerminalPointerShape; 2],

@@ -3,10 +3,55 @@
 use super::protocol::ProtocolHandler;
 use super::*;
 use std::sync::mpsc::sync_channel;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::term::{Config as TermConfig, Osc52, TermMode};
+use alacritty_terminal::vte::ansi::Processor;
+#[cfg(feature = "test-support")]
+use alacritty_terminal::vte::ansi::Timeout;
+
+#[cfg(not(feature = "test-support"))]
+pub(super) type TerminalProcessor = Processor;
+#[cfg(feature = "test-support")]
+pub(super) type TerminalProcessor = Processor<TestSyncTimeout>;
+
+#[cfg(feature = "test-support")]
+#[derive(Default)]
+pub(super) struct TestSyncTimeout {
+    deadline: Option<Instant>,
+    frozen_at: std::cell::OnceCell<Instant>,
+}
+
+#[cfg(feature = "test-support")]
+impl TestSyncTimeout {
+    fn now(&self) -> Instant {
+        self.frozen_at.get().copied().unwrap_or_else(Instant::now)
+    }
+
+    pub(super) fn sync_timeout(&self) -> Option<Instant> {
+        self.deadline
+    }
+}
+
+#[cfg(feature = "test-support")]
+impl Timeout for TestSyncTimeout {
+    fn set_timeout(&mut self, duration: Duration) {
+        self.deadline = Some(self.now() + duration);
+    }
+
+    fn clear_timeout(&mut self) {
+        self.deadline = None;
+    }
+
+    fn pending_timeout(&self) -> bool {
+        self.deadline.is_some()
+    }
+
+    fn expired(&self) -> bool {
+        self.deadline.is_some_and(|deadline| self.now() >= deadline)
+    }
+}
 
 impl TerminalModel {
     pub fn new(columns: usize, rows: usize, scrollback_lines: usize) -> Self {
@@ -27,7 +72,7 @@ impl TerminalModel {
         };
         Self {
             term: Term::new(config, &dimensions, protocol_listener.clone()),
-            processor: Processor::new(),
+            processor: TerminalProcessor::new(),
             shell: Default::default(),
             file_hyperlink_scope: 1,
             pointer_shapes: [TerminalPointerShape::Text; 2],
@@ -83,7 +128,7 @@ impl TerminalModel {
 
     fn with_protocol_handler(
         &mut self,
-        handle: impl FnOnce(&mut Processor, &mut ProtocolHandler<'_>),
+        handle: impl FnOnce(&mut TerminalProcessor, &mut ProtocolHandler<'_>),
     ) {
         let mut handler = ProtocolHandler {
             term: &mut self.term,
@@ -172,11 +217,25 @@ impl TerminalModel {
     }
 
     /// Returns the remaining standard synchronized-output interval, if any.
-    pub fn synchronized_output_remaining(&self) -> Option<std::time::Duration> {
+    pub fn synchronized_output_remaining(&self) -> Option<Duration> {
+        let timeout = self.processor.sync_timeout();
+        timeout.sync_timeout().map(|deadline| {
+            #[cfg(not(feature = "test-support"))]
+            let now = Instant::now();
+            #[cfg(feature = "test-support")]
+            let now = timeout.now();
+            deadline.saturating_duration_since(now)
+        })
+    }
+
+    /// Freeze this model's synchronized-output clock before driving a test fixture.
+    #[cfg(feature = "test-support")]
+    #[doc(hidden)]
+    pub fn freeze_synchronized_output_clock_for_test(&mut self) {
         self.processor
             .sync_timeout()
-            .sync_timeout()
-            .map(|deadline| deadline.saturating_duration_since(Instant::now()))
+            .frozen_at
+            .get_or_init(Instant::now);
     }
 
     /// Identifies the most recent synchronized update, even after it has ended.

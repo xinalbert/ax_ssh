@@ -462,7 +462,9 @@ fn terminal_callbacks_forward_keys_mouse_and_focus_during_synchronized_output() 
             }
             harness.state.lock().expect("state").sessions.sessions = vec![profile.clone()];
             let (begin_sync, sync_started) = oneshot::channel();
+            let (queries_answered, protocol_replies_received) = oneshot::channel();
             let (received, bytes_received) = oneshot::channel();
+            let (end_sync, sync_can_end) = oneshot::channel();
             let peer = harness._runtime.spawn(async move {
                 let (mut stream, _) = listener.accept().await.expect("worker connects");
                 let mut negotiation = [0; 9];
@@ -478,22 +480,31 @@ fn terminal_callbacks_forward_keys_mouse_and_focus_during_synchronized_output() 
                     )
                     .await
                     .expect("remote terminal modes and output");
-                let expected = b"\x1b[2;1R\x1b[?2026;1$y\x1b[IK\x1b[200~x\ry\x1b[201~\x03\x1b[97;1;97u\x1b[97;1:2;97u\x1b[97;1:3u\x1b[0;1;20320u\x1b[<0;3;4M\x1b[<0;3;4m\x1b[O";
+                const EXPECTED_REPLIES: &[u8] = b"\x1b[2;1R\x1b[?2026;1$y";
+                let mut replies = [0; EXPECTED_REPLIES.len()];
+                stream
+                    .read_exact(&mut replies)
+                    .await
+                    .expect("live protocol replies");
+                assert_eq!(replies, EXPECTED_REPLIES);
+                queries_answered.send(()).expect("protocol acknowledgement");
+                let expected = b"\x1b[IK\x1b[200~x\ry\x1b[201~\x03\x1b[97;1;97u\x1b[97;1:2;97u\x1b[97;1:3u\x1b[0;1;20320u\x1b[<0;3;4M\x1b[<0;3;4m\x1b[O";
                 let mut actual = Vec::new();
                 while actual.len() < expected.len() {
                     let mut chunk = [0; 64];
-                    match timeout(Duration::from_secs(2), stream.read(&mut chunk)).await {
-                        Ok(Ok(0)) | Err(_) => break,
-                        Ok(Ok(count)) => actual.extend_from_slice(&chunk[..count]),
-                        Ok(Err(error)) => panic!("callback input read failed: {error}"),
+                    match stream.read(&mut chunk).await {
+                        Ok(0) => break,
+                        Ok(count) => actual.extend_from_slice(&chunk[..count]),
+                        Err(error) => panic!("callback input read failed: {error}"),
                     }
                 }
                 assert_eq!(actual, expected);
+                received.send(()).expect("input acknowledgement");
+                sync_can_end.await.expect("release synchronized frame");
                 stream
                     .write_all(b"\x1b[?25;2026l")
                     .await
                     .expect("end synchronized output");
-                received.send(()).expect("input acknowledgement");
                 let mut extra = [0];
                 assert_eq!(
                     stream.read(&mut extra).await.expect("worker closes stream"),
@@ -524,23 +535,29 @@ fn terminal_callbacks_forward_keys_mouse_and_focus_during_synchronized_output() 
                 ),
                 "input fixture must have an unlocked workspace"
             );
-            let before = harness
-                .state
-                .lock()
-                .expect("state")
-                .terminal_mut(tab)
-                .expect("terminal")
-                .terminal_snapshot_for_ui()
-                .expect("initial terminal frame");
+            let before = {
+                let mut app = harness.state.lock().expect("state");
+                let terminal = app.terminal_mut(tab).expect("terminal");
+                // Keep Mode 2026 active until the peer explicitly ends it, even
+                // when scheduling or UI work takes longer than its real timeout.
+                terminal
+                    .terminal
+                    .as_mut()
+                    .expect("model")
+                    .freeze_synchronized_output_clock_for_test();
+                terminal
+                    .terminal_snapshot_for_ui()
+                    .expect("initial terminal frame")
+            };
             begin_sync.send(()).expect("release synchronized output");
-            harness.wait_for(|app| {
-                app.terminal(tab)
-                    .and_then(|terminal| terminal.terminal.as_ref())
-                    .is_some_and(|model| {
-                        model.focus_reporting_active()
-                            && model.synchronized_output_remaining().is_some()
-                    })
-            });
+            harness
+                ._runtime
+                .block_on(async {
+                    timeout(Duration::from_secs(5), protocol_replies_received).await
+                })
+                .expect("terminal query reply deadline")
+                .expect("terminal query replies acknowledged");
+            harness.status();
             let held = harness
                 .state
                 .lock()
@@ -669,6 +686,17 @@ fn terminal_callbacks_forward_keys_mouse_and_focus_during_synchronized_output() 
                 .block_on(async { timeout(Duration::from_secs(5), bytes_received).await })
                 .expect("socket input deadline")
                 .expect("socket input acknowledged");
+            assert!(
+                harness
+                    .state
+                    .lock()
+                    .expect("state")
+                    .terminal(tab)
+                    .and_then(|terminal| terminal.terminal.as_ref())
+                    .is_some_and(|model| model.synchronized_output_remaining().is_some()),
+                "callback input reaches the peer during synchronized output"
+            );
+            end_sync.send(()).expect("end synchronized output");
             harness.wait_for(|app| {
                 app.terminal(tab)
                     .and_then(|terminal| terminal.terminal.as_ref())

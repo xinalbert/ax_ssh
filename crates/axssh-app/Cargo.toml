@@ -66,6 +66,7 @@ raw-window-handle = "0.6.2"
 slint-build = "1.18.1"
 
 [dev-dependencies]
+axssh-terminal = { workspace = true, features = ["test-support"] }
 russh.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 tracing-subscriber.workspace = true
