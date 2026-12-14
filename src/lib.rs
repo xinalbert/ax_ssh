@@ -1,17 +1,9 @@
-//! Core AxSSH application boundaries.
+//! AxSSH desktop application facade over its independent workspace crates.
 
-pub mod audio;
-pub mod config;
-pub mod credentials;
-pub mod local_shell;
+pub use axssh_config::{config, credentials};
+pub use axssh_core::terminal_dimensions;
+pub use axssh_media::{audio, media};
+pub use axssh_terminal::terminal;
+pub use axssh_transport::{local_shell, serial, sftp, ssh, telnet, x_server};
+
 pub mod logging;
-pub mod media;
-pub mod serial;
-pub mod sftp;
-pub mod ssh;
-pub mod telnet;
-pub mod terminal;
-pub mod terminal_dimensions;
-pub mod x_server;
-
-mod terminal_input;

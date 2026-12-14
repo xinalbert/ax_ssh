@@ -1,90 +1,77 @@
 [package]
 name = "ax_ssh"
 version = "2026.12.3"
-edition = "2024"
-rust-version = "1.92.0"
+edition.workspace = true
+rust-version.workspace = true
 description = "A Slint desktop terminal workspace for SSH, Telnet, and serial sessions"
-license = "GPL-3.0-only"
-publish = false
+license.workspace = true
+publish.workspace = true
 readme = "README.md"
 repository = "https://github.com/xinalbert/ax_ssh"
 
-[dependencies]
-argon2 = "0.6.0"
-anyhow = "1"
-arboard = { version = "3.7.0", features = ["wayland-data-control"] }
+[workspace]
+members = [
+    "crates/axssh-core",
+    "crates/axssh-config",
+    "crates/axssh-media",
+    "crates/axssh-terminal",
+    "crates/axssh-transport",
+    "crates/axssh-app",
+]
+default-members = ["."]
+exclude = ["third_package/axshell", "vendor/softbuffer"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.92.0"
+license = "GPL-3.0-only"
+publish = false
+
+[workspace.dependencies]
+axssh-core = { path = "crates/axssh-core" }
+axssh-config = { path = "crates/axssh-config" }
+axssh-media = { path = "crates/axssh-media" }
+axssh-terminal = { path = "crates/axssh-terminal" }
+axssh-transport = { path = "crates/axssh-transport" }
+axssh-app = { path = "crates/axssh-app" }
 alacritty_terminal = "0.26.0"
+anyhow = "1"
 base64 = "0.23.1"
-chacha20poly1305 = { version = "0.11.0", features = ["rand_core"] }
-chrono = "0.4"
-cpal = "=0.17.3"
 directories = "6"
-fontdb = "0.24.0"
-hmac = "0.13.0"
-hound = "3.5.1"
 icu_properties = { version = "=2.4.0", features = ["unicode_bidi"] }
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "tiff"] }
-i-slint-core = "=1.18.1"
-keyring = "4.1.5"
-libmudtelnet-rs = "2.0.10"
-notify = "=8.2.2"
-portable-pty = "0.9.0"
 rand = "0.10.4"
 regex = "1.13.2"
-roxmltree = "0.21.2"
-rubato = "5.1.0"
 # RSA is enabled for compatibility with existing SSH servers.
 russh = { version = "0.65.4", default-features = false, features = ["flate2", "aws-lc-rs", "rsa"] }
-russh-sftp = "3.0.0"
-sha1 = "0.11.0"
-sha2 = "0.11.1"
-open = "5.3.6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.157"
+sha1 = "0.11.0"
 slint = { version = "1.18.1", default-features = false, features = ["backend-winit", "compat-1-2", "raw-window-handle-06", "renderer-skia", "renderer-software", "std", "unstable-fontique-011", "unstable-winit-030"] }
-sys-locale = "0.3.2"
-tempfile = "=3.27.0"
 tokio = { version = "1.53.3", features = ["io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
-tokio-serial = "5.5.0"
 tracing = "0.1"
-tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-unicode-bidi = "=0.3.18"
 url = "2.5.9"
 uuid = { version = "1.29.3", features = ["serde", "v4"] }
 zeroize = "1.9.2"
 
-[target.'cfg(any(target_os = "linux", windows))'.dependencies]
-notify-rust = "=4.19.0"
-
-[target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
-
-[target.'cfg(unix)'.dependencies]
-libc = "0.2.186"
-
-[target.'cfg(target_os = "linux")'.dependencies]
-freedesktop-icons = "0.4.0"
-mime_guess = { version = "2.0.5", default-features = false }
-x11-dl = "2.21.0"
-
-[target.'cfg(target_os = "macos")'.dependencies]
-mac-notification-sys = "=0.6.15"
-softbuffer = { path = "vendor/softbuffer" }
-objc2 = "0.6.4"
-objc2-av-foundation = { version = "0.3.2", default-features = false, features = ["AVCaptureDevice", "AVMediaFormat", "block2", "std"] }
-block2 = "0.6.2"
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSApplication", "NSBitmapImageRep", "NSButton", "NSCell", "NSColor", "NSControl", "NSDragging", "NSDraggingItem", "NSDraggingSession", "NSEvent", "NSFilePromiseProvider", "NSFilePromiseReceiver", "NSGraphics", "NSGraphicsContext", "NSImage", "NSImageRep", "NSImageView", "NSMenu", "NSMenuItem", "NSPasteboard", "NSResponder", "NSView", "NSWindow", "NSWorkspace", "block2", "objc2-core-graphics", "objc2-uniform-type-identifiers", "std"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSArray", "NSData", "NSError", "NSObject", "NSOperation", "NSString", "NSURL", "std"] }
-objc2-metal = { version = "0.3.2", default-features = false, features = ["MTLDevice", "std"] }
-objc2-uniform-type-identifiers = { version = "0.3.2", default-features = false, features = ["UTType", "std"] }
-raw-window-handle = "0.6.2"
+[dependencies]
+axssh-app.workspace = true
+axssh-core.workspace = true
+axssh-config.workspace = true
+axssh-media.workspace = true
+axssh-terminal.workspace = true
+axssh-transport.workspace = true
+anyhow.workspace = true
+chrono = "0.4"
+directories = { workspace = true }
+tracing-appender = "0.2"
+tracing-subscriber = { workspace = true }
+tracing = { workspace = true }
 
 [build-dependencies]
 embed-resource = "3.0.9"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1.0.157"
-slint-build = "1.18.1"
 
 [patch.crates-io]
 # Keep the application on Slint 1.18.1's public contracts while carrying the
@@ -101,7 +88,9 @@ alacritty_terminal = { path = "vendor/alacritty_terminal" }
 vte = { path = "vendor/vte" }
 
 [dev-dependencies]
-tokio = { version = "1.53.3", features = ["test-util"] }
+slint.workspace = true
+tempfile = "=3.27.0"
+uuid.workspace = true
 
 [package.metadata.deb]
 name = "axssh"

@@ -466,65 +466,168 @@ dependencies = [
 name = "ax_ssh"
 version = "2026.12.3"
 dependencies = [
- "alacritty_terminal",
  "anyhow",
- "arboard",
- "argon2",
- "base64 0.23.1",
- "block2 0.6.2",
- "chacha20poly1305",
+ "axssh-app",
+ "axssh-config",
+ "axssh-core",
+ "axssh-media",
+ "axssh-terminal",
+ "axssh-transport",
  "chrono",
- "cpal",
  "directories",
  "embed-resource",
+ "slint",
+ "tempfile",
+ "tracing",
+ "tracing-appender",
+ "tracing-subscriber",
+ "uuid",
+]
+
+[[package]]
+name = "axssh-app"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "arboard",
+ "axssh-config",
+ "axssh-core",
+ "axssh-media",
+ "axssh-terminal",
+ "axssh-transport",
+ "base64 0.23.1",
+ "block2 0.6.2",
+ "chrono",
+ "directories",
  "fontdb",
  "freedesktop-icons",
- "hmac",
- "hound",
  "i-slint-core",
  "icu_properties",
  "image",
- "keyring",
  "libc",
- "libmudtelnet-rs",
  "mac-notification-sys",
  "mime_guess",
  "notify",
  "notify-rust",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
- "objc2-av-foundation",
  "objc2-foundation 0.3.2",
  "objc2-metal 0.3.2",
  "objc2-uniform-type-identifiers 0.3.2",
  "open",
- "portable-pty",
  "rand",
  "raw-window-handle",
  "regex",
- "roxmltree 0.21.2",
- "rubato",
  "russh",
- "russh-sftp",
  "serde",
  "serde_json",
  "sha1",
- "sha2",
  "slint",
  "slint-build",
  "softbuffer",
  "sys-locale",
  "tempfile",
  "tokio",
- "tokio-serial",
  "tracing",
- "tracing-appender",
  "tracing-subscriber",
- "unicode-bidi",
  "url",
  "uuid",
  "windows-sys 0.61.2",
  "x11-dl",
+ "zeroize",
+]
+
+[[package]]
+name = "axssh-config"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "argon2",
+ "axssh-core",
+ "base64 0.23.1",
+ "chacha20poly1305",
+ "directories",
+ "keyring",
+ "libc",
+ "regex",
+ "serde",
+ "serde_json",
+ "tracing",
+ "uuid",
+ "windows-sys 0.61.2",
+ "zeroize",
+]
+
+[[package]]
+name = "axssh-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+]
+
+[[package]]
+name = "axssh-media"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axssh-core",
+ "block2 0.6.2",
+ "cpal",
+ "hound",
+ "image",
+ "objc2 0.6.5",
+ "objc2-av-foundation",
+ "rubato",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "axssh-terminal"
+version = "0.1.0"
+dependencies = [
+ "alacritty_terminal",
+ "axssh-core",
+ "base64 0.23.1",
+ "icu_properties",
+ "image",
+ "tracing",
+ "unicode-bidi",
+ "url",
+]
+
+[[package]]
+name = "axssh-transport"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axssh-config",
+ "axssh-core",
+ "axssh-media",
+ "axssh-terminal",
+ "base64 0.23.1",
+ "directories",
+ "hmac",
+ "libc",
+ "libmudtelnet-rs",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "portable-pty",
+ "rand",
+ "roxmltree 0.21.2",
+ "russh",
+ "russh-sftp",
+ "serde",
+ "serde_json",
+ "sha1",
+ "sha2",
+ "tokio",
+ "tokio-serial",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
  "zeroize",
 ]
 

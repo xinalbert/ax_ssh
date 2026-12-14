@@ -28,6 +28,7 @@ fn logging_guard_flushes_and_panic_hook_writes_a_durable_bounded_report() {
     assert!(report.contains("backtrace:"));
     assert!(report.ends_with("=== end AxSSH crash report ===\n\n"));
     tracing::info!(target: "ax_ssh", "isolated-guard-flush");
+    tracing::info!(target: "axssh_app::app", "application-crate-event");
     drop(guard);
     let logs = fs::read_dir(&root)
         .expect("private log files")
@@ -35,11 +36,9 @@ fn logging_guard_flushes_and_panic_hook_writes_a_durable_bounded_report() {
         .filter(|path| path != &crash)
         .collect::<Vec<_>>();
     assert_eq!(logs.len(), 1);
-    assert!(
-        fs::read_to_string(&logs[0])
-            .expect("flushed log")
-            .contains("isolated-guard-flush")
-    );
+    let log = fs::read_to_string(&logs[0]).expect("flushed log");
+    assert!(log.contains("isolated-guard-flush"));
+    assert!(log.contains("application-crate-event"));
     assert_eq!(panic_payload(&"a\n\r\t\u{7}"), "a\\n\\r\\t?");
     assert_eq!(panic_payload(&42_u32), "<non-string panic payload>");
     assert_eq!(

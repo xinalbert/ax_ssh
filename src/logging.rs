@@ -43,8 +43,12 @@ impl LoggingGuard {
         let (crash_log_path, crash_file) = build_crash_writer(&directory)?;
         let (file_writer, file_guard) = build_file_writer(&directory)?;
         let console_writer = std::io::stderr.with_max_level(Level::INFO);
-        let filter = EnvFilter::try_from_default_env()
-            .unwrap_or_else(|_| EnvFilter::new("ax_ssh=info,russh=warn"));
+        let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| {
+            EnvFilter::new(
+                "ax_ssh=info,axssh_app=info,axssh_config=info,axssh_media=info,\
+                 axssh_terminal=info,axssh_transport=info,russh=warn",
+            )
+        });
 
         tracing_subscriber::fmt()
             .with_env_filter(filter)

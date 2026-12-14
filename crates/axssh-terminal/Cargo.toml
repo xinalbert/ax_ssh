@@ -1,0 +1,17 @@
+[package]
+name = "axssh-terminal"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+alacritty_terminal.workspace = true
+axssh-core.workspace = true
+base64.workspace = true
+icu_properties.workspace = true
+image.workspace = true
+tracing.workspace = true
+unicode-bidi = "=0.3.18"
+url.workspace = true

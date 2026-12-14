@@ -1,0 +1,44 @@
+[package]
+name = "axssh-transport"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+axssh-config.workspace = true
+axssh-core.workspace = true
+axssh-media.workspace = true
+base64.workspace = true
+directories.workspace = true
+hmac = "0.13.0"
+libmudtelnet-rs = "2.0.10"
+portable-pty = "0.9.0"
+rand.workspace = true
+roxmltree = "0.21.2"
+russh.workspace = true
+russh-sftp = "3.0.0"
+serde.workspace = true
+serde_json.workspace = true
+sha1.workspace = true
+sha2 = "0.11.1"
+tokio.workspace = true
+tokio-serial = "5.5.0"
+tracing.workspace = true
+uuid.workspace = true
+zeroize.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2.186"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.4"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSWorkspace", "std"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSString", "std"] }
+
+[dev-dependencies]
+axssh-terminal.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+tracing-subscriber.workspace = true
