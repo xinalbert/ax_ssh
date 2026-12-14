@@ -3,12 +3,12 @@
 ## 项目概览
 
 - 用途：基于 Slint/Tokio 的跨平台桌面终端工作区，支持 SSH、Telnet、Serial、本地 shell，以及带平台文件图标、递归下载和三状态传输页的独立 SFTP Tab。
-- 主要入口：`src/main.rs`、`crates/axssh-app/src/lib.rs` 和 `crates/axssh-app/ui/app.slint`。
+- 主要入口：`crates/axssh-desktop/src/main.rs`、`crates/axssh-app/src/lib.rs` 和 `crates/axssh-app/ui/app.slint`。
 
 ## Rust crate 所有权与依赖
 
-- 根 package `ax_ssh` 提供桌面可执行文件、进程入口和日志。应用组合、Slint 集成和应用状态由 `axssh-app` 负责。
-- 六个内部 crate 的生产依赖如下。
+- 默认成员 `crates/axssh-desktop/` 下的 `ax_ssh` 包提供桌面可执行文件、进程入口和日志。应用组合、Slint 集成和应用状态由 `axssh-app` 负责。
+- 七个 workspace 成员的生产依赖如下。
 
 ```text
 ax_ssh           -> axssh-app, axssh-core, axssh-config, axssh-media, axssh-terminal, axssh-transport
@@ -19,13 +19,13 @@ axssh-terminal   -> axssh-core
 axssh-transport  -> axssh-core, axssh-config, axssh-media, axssh-terminal
 ```
 
-- `src/lib.rs` 重新导出现有库模块以兼容应用调用路径；SSH 与 SFTP 共用 transport crate 的认证连接、通道池和 worker 生命周期。
+- `crates/axssh-desktop/src/lib.rs` 重新导出现有库模块以兼容应用调用路径；SSH 与 SFTP 共用 transport crate 的认证连接、通道池和 worker 生命周期。
 - `third_package/axshell` 和 `vendor/softbuffer` 不属于 workspace 成员。
 
 ## 索引范围
 
 - 根目录：`<repo-root>`
-- 覆盖：`AGENTS.md`、`.agents/`、`LICENSE`、`THIRD_PARTY_NOTICES.md`、`Cargo.toml`、`Cargo.lock`、`vendor/`、`build.rs`、`src/`、`crates/`、`translations/`、`assets/`、`packaging/`、`scripts/`、`docs/`、`.github/workflows/`、根 README 和 `.gitmodules`。
+- 覆盖：`AGENTS.md`、`.agents/`、`LICENSE`、`THIRD_PARTY_NOTICES.md`、`Cargo.toml`、`Cargo.lock`、`vendor/`、`crates/`、`translations/`、`assets/`、`packaging/`、`scripts/`、`docs/`、`.github/workflows/`、根 README 和 `.gitmodules`。
 - 排除：`.git/`、`target/`、`third_package/axshell` 内部文件和本机 Cargo 缓存。
 
 ## 目录地图
@@ -33,7 +33,7 @@ axssh-transport  -> axssh-core, axssh-config, axssh-media, axssh-terminal
 | Path | Purpose | Open When | Notes |
 | --- | --- | --- | --- |
 | `LICENSE`、`THIRD_PARTY_NOTICES.md` | AxSSH GPL 主许可证与独立第三方许可边界 | 修改授权、分发或打包声明时 | 原创软件使用 GPL-3.0-only；Slint/OFL 字体/MIT vendor/平台文件图标依赖保留各自声明 |
-| `src/` | 桌面入口与日志 | 修改进程启动或日志时 | `lib.rs` 重新导出现有库模块 |
+| `crates/axssh-desktop/` | 桌面入口、日志和发布元数据 | 修改进程启动、日志或打包时 | 默认成员，Cargo 包和二进制均名为 `ax_ssh`；`src/lib.rs` 重新导出现有库模块 |
 | `crates/axssh-app/` | Slint 源文件与构建、应用状态、回调和平台 UI 集成 | 修改窗口、UI 映射或功能接线时 | `build.rs` 编译 crate 内的 `ui/app.slint`，生成类型由 `src/app.rs` 引入 |
 | `crates/axssh-core/` | 终端尺寸与有界输入输出值、音频格式 | 修改基础跨 crate 契约时 | 基础类型和上限由终端、媒体、配置和传输共享 |
 | `crates/axssh-config/` | 会话和设置、校验、私有持久化与系统凭据 | 修改 profile、工作区快照、语言元数据或凭据时 | 自有 build script 生成语言注册表 |
@@ -45,7 +45,7 @@ axssh-transport  -> axssh-core, axssh-config, axssh-media, axssh-terminal
 | `assets/fonts/` | 项目自带应用/Terminal 字体、许可证和作者声明 | 修改字体选择或打包资源时 | JetBrains Mono 四个字重由 Rust 编译进可执行文件作为默认基线；Maple 和 Iosevka 分别为必需的 Han/缺失符号回退资源，其余 TTF 从运行时资源路径读取；均不经 Slint import，也不读取参考子模块 |
 | `assets/ion/` | 用户提供 Terminal 图标的跨平台资源集与说明 | 接入应用图标、打包或替换品牌图标时 | `terminal_icon.svg` 是唯一源；Slint/winit 使用 256px PNG，Windows 嵌入 ICO，macOS Dock/Bundle 使用 PNG/ICNS，Linux package 安装 hicolor PNG 集 |
 | `assets/os-icons/` | 官网/Iconify/社区系统与平台 SVG/PNG、原生变体和来源许可清单 | 为系统标识选图、核对身份或 light/dark 命名时 | 339 个系统图标、179 个系统/平台条目；`macos/releases/` 收录十个 AxSSH 版本 SVG；`ui/folder/` 另存连接分组的 Iconify 文件夹 UI 资源 |
-| `vendor/i-slint-backend-winit/` | 锁定 Slint 1.18.1 的 winit backend 本地补丁 | 修改 software damage forwarding、Windows 原生缩放守卫或升级 Slint 时 | 转发 `PhysicalRegion::iter()` 的多矩形 damage，并按 `Surface::damage_support()` 对 full-frame/lock-time backend 直接走 `present()`；Windows 窗口重新聚焦时使 renderer 失效并请求整窗重绘；Windows 最大化/全屏禁用边缘 resize，hover/press 双侧复检并清旧方向，不吞普通 press，回归入口为 `tests/window_resize.rs`；不得承载 AxSSH UI、终端或 SSH 逻辑 |
+| `vendor/i-slint-backend-winit/` | 锁定 Slint 1.18.1 的 winit backend 本地补丁 | 修改 software damage forwarding、Windows 原生缩放守卫或升级 Slint 时 | 转发 `PhysicalRegion::iter()` 的多矩形 damage，并按 `Surface::damage_support()` 对 full-frame/lock-time backend 直接走 `present()`；Windows 窗口重新聚焦时使 renderer 失效并请求整窗重绘；Windows 最大化/全屏禁用边缘 resize，hover/press 双侧复检并清旧方向，不吞普通 press，回归入口为 `crates/axssh-desktop/tests/window_resize.rs`；不得承载 AxSSH UI、终端或 SSH 逻辑 |
 | `vendor/i-slint-renderer-skia/` | 锁定 Slint 1.18.1 的 Skia GPU layer cache 生命周期补丁 | 修改 GPU 资源释放、行缓存或升级 Slint 时 | 仅在 `free_graphics_resources` 对销毁组件调用 `layer_cache.component_destroyed`；保留原 crate 许可证与其余源码，不承载 AxSSH 状态或 SSH 逻辑 |
 | `vendor/alacritty_terminal/` | 锁定 Alacritty 0.26.0 的终端网格与协议补丁 | 核对重排、编辑/原点、47/1047、闪烁、反显/重置、左右边界、物理行尺寸、DECSCA/DECSED/DECSEL 时 | `src/term/margins.rs` 持有矩形操作和宽字符边界修复，`src/term/line_size.rs` 持有 DEC 行尺寸/逻辑列，`src/term/selective_erase.rs` 持有保护字符的选择性擦除；行属性随完整 Row 移动并且不 reflow；保留上游许可证，格属性经 owned DTO 进入 UI |
 | `vendor/vte/` | 锁定 VTE 0.15.0 的终端解析补丁 | 核对 UTF-8 分片、SGR 颜色参数、Mode 2026、OSC、DEC 模式或更新解析器时 | 2026 由 CSI 分派更新状态和期限，应用层负责发布快照。保留原始 crate 校验和和许可证。终端模型拥有实际调色板、格度量和 OSC 授权策略 |
@@ -94,7 +94,7 @@ axssh-transport  -> axssh-core, axssh-config, axssh-media, axssh-terminal
 | `crates/axssh-app/src/app/connection_monitor/behavior_tests.rs`、`crates/axssh-app/src/app/connection/direct/behavior_tests.rs` | 实际 monitor 事件流与 completion 回归 | `Fixture`、`spawn_session_monitor`、`spawn_direct_monitor` | 安全重试、SFTP/延迟、旧 attempt 和断线/重连 |
 | `crates/axssh-transport/src/ssh/worker/behavior_tests.rs` | loopback SSH/SFTP 协议 peer 与 worker 回归 | `Peer`、`FilePeer`、`Fixture` | 显式信任快照、冲突/编辑/取消、真实 Handler 的默认拒绝 |
 | `crates/axssh-media/src/audio/worker_tests.rs`、`crates/axssh-transport/src/serial/worker_tests.rs` | 注入设备边界的实际 worker | `CaptureSource`、`DeviceLease`、`BrokenPort` | 音频租约/取消/错误，串口背压/输入/EOF/关闭 |
-| `crates/axssh-config/src/credentials/behavior_tests.rs`、`src/logging/behavior_tests.rs` | 内存凭据与隔离日志生命周期 | `MemoryKeyring`、`LoggingGuard::init_in` | 无真实 keyring、密文备份/AAD、子进程 panic/flush |
+| `crates/axssh-config/src/credentials/behavior_tests.rs`、`crates/axssh-desktop/src/logging/behavior_tests.rs` | 内存凭据与隔离日志生命周期 | `MemoryKeyring`、`LoggingGuard::init_in` | 无真实 keyring、密文备份/AAD、子进程 panic/flush |
 | `crates/axssh-app/src/app/local_directory_watch/tests.rs`、`crates/axssh-app/src/app/terminal_bridge/clipboard/tests.rs` | 通知 worker 与 OSC 52 授权回归 | 暂停时钟、私有后端、一次性 token/connection generation | 去抖/重试/切目录/取消与授权过期；实际 clipboard 字节在 headless callback fixture 验证 |
 | `crates/axssh-app/src/app/connection/worker_start/tests.rs`、`crates/axssh-app/src/app/terminal_media/tests.rs` | worker 启动和媒体生命周期回归 | phase/profile/target gate、paste/PNG/job owner | loopback listener/transport、私有临时文件；不访问真实凭据/录音设备 |
 | `docs/coverage.md`、`docs/coverage.zh.md` | 双语 coverage 复现与边界说明 | 测试边界、测量记录 | 同平台 LCOV、原生未覆盖项与 artifact 位置 |
@@ -110,23 +110,24 @@ axssh-transport  -> axssh-core, axssh-config, axssh-media, axssh-terminal
 | `.agents/skills/ax-ssh-rust-slint/SKILL.md` | AxSSH 实施与评审工作流 | reference 路由、架构决策、安全门禁 | 修改或评审工程代码与边界 |
 | `LICENSE` | AxSSH 主许可证正文 | GNU GPL version 3 | 发布源码或二进制、核对 GPL 条款时 |
 | `THIRD_PARTY_NOTICES.md` | 第三方许可入口 | Slint、OFL 字体、平台文件图标 API/依赖、Cargo 依赖 | 修改依赖、字体、vendor 或发行声明时 |
-| `Cargo.toml` | 根包、许可证、依赖、构建 profile 和 Linux package 定义 | `[package]`、`license`、Slint/russh/终端模拟器、`profile.dev`、`profile.release`、`package.metadata.deb` | 工具链、版本、授权和构建/打包范围；Debian 的 binary/desktop/icons/fonts/licenses 为唯一安装清单，Release 直接调用固定 cargo-deb；dev 禁用 AxSSH 增量代码生成，release 保留 ThinLTO |
+| `Cargo.toml` | 虚拟 workspace、共享依赖和构建 profile | `default-members`、`workspace.package`、`workspace.dependencies`、`patch.crates-io`、`profile.dev`、`profile.release` | dev 禁用增量代码生成，release 保留 ThinLTO |
+| `crates/axssh-desktop/Cargo.toml` | 桌面包版本和 Debian 安装清单 | `[package]`、`[package.metadata.deb]` | Release 使用固定的 cargo-deb 选择 `ax_ssh`，清单安装 binary、desktop entry、图标、字体和许可证 |
 | `.github/workflows/{ci,release}.yml` | 默认分支/PR CI、tag 触发的跨平台发行与 GitHub Release | `push.tags`、target matrix、native-test gate、coverage、annotated tag/metadata verify、release preflight/audit、release matrix、Highlights | CI 在 Windows x86_64/ARM64、Linux x86_64/aarch64 和 macOS arm64/x86_64 上分别执行 target `check`、严格 all-target Clippy 和链接 `build`；只在 runner 原生 target 上测试，Intel macOS job 只编译；独立 Ubuntu coverage job 使用 `cargo-llvm-cov` 生成 `lcov.info` 并上传 Codecov。Release 直接监听 `20*-*-*`，校验 annotated tag 与版本元数据，先通过 Linux fmt/check/Clippy/test、Python helper 回归和 RustSec audit，再发布 Windows x86_64/ARM64、Linux x86_64/aarch64 及 macOS arm64/x86_64 app bundles，再从两个原生 bundle 合成 Universal bundle，并以最近成功发布的日期 tag 作为 Highlights 基线；CI 另有 Rust 1.92 MSRV check；没有 Create、Retry 或 CI dispatch 链路 |
 | `.github/actions/setup-linux-build/action.yml` | Ubuntu 22.04 的共用 Linux 构建环境 | LLVM 21 签名软件源、Clang/标准库/libclang、Cargo cache 前的环境选择 | Linux x86_64/aarch64、coverage、MSRV、Release preflight/正式构建；保留 glibc 基线 |
 | `.github/actions/setup-windows-arm64-build/action.yml` | 原生 Windows ARM64 C/C++ 构建环境 | `clang-cl`、`LLVM_HOME`、`LIBCLANG_PATH`、`VCINSTALLDIR` | CI/Release 共用；用 vswhere 定位并初始化原生 ARM64 VC/SDK 环境，避免 Skia 固定 VS 2022 路径遗漏 VS 2026；环境选择在恢复缓存前完成 |
 | `scripts/generate_release_highlights.py` 与 `scripts/test_generate_release_highlights.py` | Git-backed Release Highlights 生成和回归 | `generate_release_body`、`render_release_body`、临时 annotated tags | 修改发布描述分类、比较/commit 链接、tag range 或跟踪提交排除时；只依赖 Python 标准库和已检出 Git 历史 |
 | `assets/ion/terminal_icon.svg` | AxSSH Terminal 图标的 canonical 矢量源副本 | 更换或重新生成各平台位图/容器时 | 所有 PNG、ICO、ICNS 从此 SVG 生成，保持 RGBA 透明背景 |
 | `assets/os-icons/{README.md,README.zh.md,manifest.json,search-coverage.json,preview.html,validation.json}` | 系统/平台图标目录、来源、检索覆盖/缺口和离线预览/检查 | kind、preferred_asset、source_class、variant、text_kind、SHA-256 | 选图时核对官方/社区来源、专用系统/通用品牌和许可；selfh.st 按图形明暗，Skill Icons 按徽章背景，官网原生变体另有说明 |
-| `build.rs` | 可执行文件资源和构建修订号 | Windows 资源嵌入、`AXSSH_BUILD_REVISION` | 根可执行文件将版本与修订号传入应用 crate |
+| `crates/axssh-desktop/build.rs` | 可执行文件资源和构建修订号 | Windows 资源嵌入、`AXSSH_BUILD_REVISION` | 桌面可执行文件将版本与修订号传入应用 crate |
 | `crates/axssh-app/build.rs`、`crates/axssh-config/build/languages.rs` | 单一 Slint 编译入口与语言注册表生成 | `slint_build::compile_with_config`、`languages::generate` | UI build 或语言元数据失败、新增内嵌语言；目录元数据只在构建期读取 |
-| `src/main.rs` | 进程入口 | `LoggingGuard`、`app::run` | 启动、退出和进程级生命周期；启动日志含 executable/process ID/revision/debug 模式 |
+| `crates/axssh-desktop/src/main.rs` | 进程入口 | `LoggingGuard`、`app::run` | 启动、退出和进程级生命周期；启动日志含 executable/process ID/revision/debug 模式 |
 | `crates/axssh-transport/src/ssh.rs`、`crates/axssh-transport/src/ssh/worker.rs`、`crates/axssh-app/src/app/connection_monitor.rs`、`crates/axssh-app/src/app/connection/reconnect.rs` | SSH/SFTP 断联诊断链 | `ClientHandler`、`ssh_worker` span、`send_event`、`send_sftp_transfer_event`、`schedule_reconnect` | 默认日志记录 transport 错误/服务器断开 reason、channel 拒绝/非零退出、transfer failure、局部重试与会话终态驱动的重连次数/延迟；worker/task/profile/process ID 关联且不记录凭据或 payload |
 | `crates/axssh-media/src/audio.rs` / `crates/axssh-media/src/audio/transcription.rs` | 跨平台音频采集、格式与本机转写 | `AudioFormat`、`capture`、`PcmConverter`、`transcribe_pcm` | 录音需求先于设备访问、共享物理采集租约、固定回调 block/有界队列、rubato 抗混叠/尾部排空、TCC；旧 hound WAV + whisper-cli argv/超时/取消，无 Slint/SSH handles |
 | `crates/axssh-media/src/media.rs` | 剪贴板图片与私有临时媒体 | `encode_clipboard_png`、`PrivateMediaFile` | 4096² / 16 MiB PNG，独占创建、权限与只清理自有文件 |
 | `crates/axssh-app/src/app/terminal_media.rs` | 媒体意图、任务和 UI DTO | `MediaState`、`MediaSnapshot`、`handle_command`、`wire_settings` | 图片上传后插路径、音频配置与旧内部转写兼容；终端无手动录音/转写入口，图片失败走原代次的应用状态；关闭取消、后台文件删除 |
 | `crates/axssh-transport/src/ssh/worker/media.rs` 与 `crates/axssh-transport/src/ssh/worker/media/tests.rs` | 已认证连接的辅助媒体通道 | `upload_image`、`forward_microphone`、`cleanup_attachments` | 私有 SFTP 附件，独立 exec PCM FIFO，默认 Pulse 音源有条件恢复与限时清理；模拟 SFTP/实际 POSIX helper 回归 |
 | `crates/axssh-transport/src/ssh/worker/media/automatic.rs` 与 `crates/axssh-transport/src/ssh/worker/media/automatic/tests.rs` | 标准系统录音流驱动的 SSH 音频桥接 | `forward_automatic_microphone`、`CaptureController`、`DemandDecoder` | PulseAudio/pipewire-pulse 私有音源、source-output/source identity/non-corked 判断；空闲无采集、PCM 八包、停止清队列、取消 join、EOF/TERM 子进程/模块/FIFO 清理及默认输入条件恢复；不匹配 CLI/命令/输出，真实 POSIX helper fixture 回归 |
-| `src/lib.rs` | 可测试库入口 | `audio`、`media`、`config`、`credentials`、`logging`、`ssh`、`sftp`、`telnet`、`serial` | 领域、系统服务、进程服务和传输公共边界 |
+| `crates/axssh-desktop/src/lib.rs` | 可测试库入口 | `audio`、`media`、`config`、`credentials`、`logging`、`ssh`、`sftp`、`telnet`、`serial` | 领域、系统服务、进程服务和传输公共边界 |
 | `crates/axssh-app/src/app.rs` | Slint/Rust bridge 入口与顶层 callback 组装 | `slint::include_modules!`、`run`、`wire_callbacks` | 生成类型声明、共享 event loop、应用状态组装和 callback 接线；不承载 renderer/runtime、窗口生命周期或平台辅助实现 |
 | `crates/axssh-app/src/app/runtime.rs` | renderer 选择、Tokio runtime/thread 边界和启动字体读取 | `select_slint_renderer`、`build_tokio_runtime`、`tokio_worker_thread_count`、`load_startup_bundled_fonts` | renderer 的选择/环境覆盖/回退共用 macOS 创建属性 hook；显式限制 async/blocking 池并保留启动字体加载；不承载 Slint generated component 或 feature callback |
 | `crates/axssh-app/src/app/window_bridge.rs` | detached workspace 创建、恢复、返回/关闭、窗口激活 hook、原生标题栏动作、模态状态回传和窗口资源释放；手动/恢复窗口均在 show 后安装原生输入 hook | `restore_detached_workspaces`、`wire_window_actions`、`macos_window_ready_callback`、`release_window_resources`、`release_detached_windows`、`install_window_activation_hook` | macOS 在首个原生事件完成标题栏设置和 placement 恢复，先于几何采集；只编排 `AppWindow`、`WindowRouter` 和 `AppState` 的 owned DTO；返回/关闭先释放应用 model，再由 Slint destroy-on-hide 销毁 renderer/native surface；将 Slint `modal-open` 写入窗口 route，不拥有 transport、持久化 schema 或 worker handle |
@@ -199,7 +200,7 @@ axssh-transport  -> axssh-core, axssh-config, axssh-media, axssh-terminal
 | `crates/axssh-app/ui/terminal-pane.slint`、`crates/axssh-app/ui/components/terminal-grid.slint`、`crates/axssh-app/src/app/view/tests/terminal_cursor.rs` | 固定页宽滚动与 DEC 逐行双宽/双高呈现和坐标 | `TerminalViewState.fixed_columns`、`TerminalStyledLine.size`、`reveal-terminal-cursor` | 固定页宽覆盖布局列数；双尺寸行按各自逻辑列缩放和裁剪，光标/指针/选区/IME 共用变换坐标；两窗口两渲染模式数值回归，不截图 |
 | `crates/axssh-terminal/src/terminal/input.rs`、`crates/axssh-terminal/src/terminal/input/extended.rs` | 与 UI 无关的终端按键编码 | `TerminalKey`、`TerminalKeyEvent`、`encode_key` | legacy/VT52 保留既有编码，协商启用 Kitty/CSI-u 或 xterm modifyOtherKeys；网格按会话持有模式、同队列回应查询 |
 | `crates/axssh-transport/src/local_shell.rs` | 本地 PTY 进程与线程生命周期 | `LocalShellHandle`、`force_kill_child`、`terminate_child`、`send_event_with_cancellation`、`configure_local_pty_output_modes`、`configure_local_shell_terminal_environment`、`configure_local_shell_command`、`configure_local_shell_locale` | 每个 Tab 独占 child/killer/process-group、reader/writer、取消感知的有界事件反压和 owned joins；本地 PTY 子进程获得 `TERM=xterm-256color` 与 `COLORTERM=truecolor`；Unix 在 native PTY 创建后、shell 启动前启用 `OPOST | ONLCR`，由 PTY 行规程将普通输出的 `LF` 映射为 `CRLF`；输入/resize/shutdown/reader close 通过有界命令通道唤醒，空闲 child 每秒兜底检查，reader EOF 后最多一秒使用 25ms 快速确认；相同行列不唤醒 worker，取消优先放弃未投递事件，process-group 终止成功后不等待 child-killer，shutdown 不遗留 detached blocking join；shell 启动按平台判断：macOS 缺失 `SHELL` 时回退 `/bin/zsh`，zsh 使用 `-l` 加载 login 配置并按需补 Homebrew PATH；Unix 子进程的 C/空 locale 在启动前规范化为 UTF-8，已有 UTF-8 locale 保持不变；Linux/其他 Unix 不强制 login 参数，Windows 保留 cmd/PowerShell 原生 profile 行为 |
-| `src/logging.rs` | 进程级 tracing 与 crash 诊断生命周期 | `LoggingGuard`、滚动 writer、panic hook | 日志目录、过滤、保留、退出 flush、私有 `ax_ssh-crash.log` 同步报告，以及向 About 提供已创建目录 |
+| `crates/axssh-desktop/src/logging.rs` | 进程级 tracing 与 crash 诊断生命周期 | `LoggingGuard`、滚动 writer、panic hook | 日志目录、过滤、保留、退出 flush、私有 `ax_ssh-crash.log` 同步报告，以及向 About 提供已创建目录 |
 | `crates/axssh-transport/src/x_server.rs` 与 `crates/axssh-transport/src/x_server/windows.rs` | 跨平台本机 X server 选择、位置快照与启动边界 | `provider_options`、`provider_index`、`discovered_provider_locations`、`discovered_xlaunch_configurations`、`XServerPlan`、`WindowsLaunchConfig` | macOS bundle/Windows PATH 与 Program Files 系统发现、显式 Xming/VcXsrv 程序路径覆盖、独立 Custom 路径、程序/桌面/文档非递归 .xlaunch 发现、唯一采用/多候选选择及有界本机 server 配置解析、显示号和直接启动；Trusted 在首个通过 cookie 校验的 X11 channel 时准备，Untrusted 在请求前准备受限授权；不持有 SSH channel、cookie 或 UI 状态，不执行 XLaunch 的程序/远端登录 |
 | `crates/axssh-transport/src/ssh.rs` | russh 0.65.4 传输、host-key trust 与受限系统 release 探测 | `ClientHandler`、`PublicKeyOrCertificate`、`SshConnection`、`SshSessionHandle`、`read_system_release`、`probe_host_key`、known_hosts append/remove helpers | `TCP_NODELAY`、交互 PTY 的 `OPOST/ONLCR`、`xterm-256color` PTY 和无回复 `COLORTERM=truecolor` 环境请求、profile 指纹与系统 OpenSSH `known_hosts` 快照、unknown/changed/revoked 分类、证书 deny-by-default、密码/私钥/运行时 agent 认证、最多 5 个 agent identity 与 30 秒总上限、独立 exec channel 的四秒/2 KiB release 探测、默认拒绝/有界转交服务端 X11 channel、取消和连接 worker；不保存 agent 端点/identity、X11 cookie、release 原文之外的秘密或凭据 |
 | `crates/axssh-transport/src/ssh/known_hosts.rs` | OpenSSH known_hosts 解析与显式记录管理 | `Snapshot`、`TrustDecision`、atomic append/remove | 有界文件读取、host/port/alias/wildcard/negative/hashed 匹配、multiple keys、`@revoked` 优先拒绝、坏行只收窄信任；不接触 Slint、凭据或 live russh handles |
@@ -287,17 +288,17 @@ axssh-transport  -> axssh-core, axssh-config, axssh-media, axssh-terminal
 - 修改终端/工作区设置：`crates/axssh-config/src/config/{settings,theme}.rs`、`crates/axssh-app/src/app.rs`、`crates/axssh-app/ui/settings.slint` 和 `crates/axssh-app/ui/workspace-shell.slint`；跨组件新增字段优先扩展相应 `*ViewState`，不要重新逐条透传；字体呈现同时检查 `crates/axssh-app/src/app/terminal_render/{typography,geometry}.rs`、`crates/axssh-app/ui/components/terminal-geometry-glyph.slint` 和 `crates/axssh-app/src/app/view/tests/terminal_typography.rs`；字体资源同时检查 `assets/fonts/` 的许可证/声明和 `crates/axssh-app/src/app/font_bridge.rs` 的运行时注册/有界发现。
 - 修改 Tab 生命周期或排序：`crates/axssh-app/src/app/state.rs`、`crates/axssh-app/src/app/state/transitions.rs` 和 `crates/axssh-app/src/app/workspace.rs`；运行实例键及 SSH/SFTP companion 配对保持为 Tab UUID，不能退回 profile UUID，位置序号只由 Slint 列表索引派生。关闭一端必须解除另一端 companion 引用但不得联动关闭；SSH probe、host-key 确认、认证与 stored-credential loading 也必须随 Tab 迁移，并让迟到 completion 重验 Tab/profile/attempt/phase。
 - 修改本机私钥发现或加载：`crates/axssh-transport/src/ssh/private_keys.rs`，不得持久化私钥内容或 passphrase。
-- 修改日志初始化、滚动或刷新：`src/logging.rs`，由 `src/main.rs` 持有唯一 guard；修改键盘/UI action diagnostics：`crates/axssh-app/src/app/diagnostics.rs`、`crates/axssh-app/src/app/input.rs` 与对应 callback bridge，保持 `Text` 脱敏和固定 action 字段；修改 SSH latency 时还需检查 `crates/axssh-transport/src/ssh/worker.rs`、`crates/axssh-app/src/app/connection_monitor.rs` 和 `crates/axssh-app/src/app/view.rs`，不得把时间关联写成回显确认。
-- 修改 About 支持动作或构建诊断：先检查 `crates/axssh-app/ui/settings/about.slint`、`crates/axssh-app/ui/settings.slint`、`crates/axssh-app/ui/workspace-shell.slint`、`crates/axssh-app/ui/app.slint` 的 callback 链，再检查 `crates/axssh-app/src/app.rs`、`src/main.rs`、`build.rs` 和日志目录生命周期；诊断剪贴板只能包含版本、revision、系统、架构和构建类型，不得自动上传日志。
+- 修改日志初始化、滚动或刷新：`crates/axssh-desktop/src/logging.rs`，由 `crates/axssh-desktop/src/main.rs` 持有唯一 guard；修改键盘/UI action diagnostics：`crates/axssh-app/src/app/diagnostics.rs`、`crates/axssh-app/src/app/input.rs` 与对应 callback bridge，保持 `Text` 脱敏和固定 action 字段；修改 SSH latency 时还需检查 `crates/axssh-transport/src/ssh/worker.rs`、`crates/axssh-app/src/app/connection_monitor.rs` 和 `crates/axssh-app/src/app/view.rs`，不得把时间关联写成回显确认。
+- 修改 About 支持动作或构建诊断：先检查 `crates/axssh-app/ui/settings/about.slint`、`crates/axssh-app/ui/settings.slint`、`crates/axssh-app/ui/workspace-shell.slint`、`crates/axssh-app/ui/app.slint` 的 callback 链，再检查 `crates/axssh-app/src/app.rs`、`crates/axssh-desktop/src/main.rs`、`crates/axssh-desktop/build.rs` 和日志目录生命周期；诊断剪贴板只能包含版本、revision、系统、架构和构建类型，不得自动上传日志。
 - 修改 UI callback：先改对应 `crates/axssh-app/ui/*.slint` 契约，再改 `crates/axssh-app/src/app.rs::wire_callbacks` 调用的功能 bridge 模块。
 - 修改应用内菜单：`crates/axssh-app/ui/components/flat-action-menu.slint` 统一主题和弹层生命周期，`crates/axssh-app/src/app.rs::wire_menu_helpers` 注册 `MenuActions` 纯 callback，`crates/axssh-app/src/app/input.rs::next_menu_index` 提供有界键盘扫描；macOS 屏幕系统菜单仍属 AppKit。
 - 修改平台顶部菜单：隐藏快捷键菜单和统一动作路由在 `crates/axssh-app/ui/app.slint`，Windows/Linux 可见菜单与窗口控件在 `crates/axssh-app/ui/components/desktop-menu-titlebar.slint`；配置字符串到 `slint::Keys` 的唯一转换在 `crates/axssh-app/src/app/input.rs`，macOS 标准应用菜单 action/key equivalent 在 `crates/axssh-app/src/app/macos_window.rs`。File Import/Export 和 Terminal Edit command 通过 `WorkspaceShell` 公开函数进入局部 owner；Terminal Edit 只在 Terminal Tab 启用并由 focused `TerminalPane` 执行。快捷键、安全状态或工作区 Tab model 重建后必须扫描当前 AppKit menu tree 并幂等重绑 Settings/About，必要时短暂重试。
 - 修改会话管理：`crates/axssh-config/src/config.rs` 持久化 Group/profile，`crates/axssh-app/src/app/workspace.rs` 执行 CRUD、Duplicate、脱敏 clipboard JSON 复制/导入与凭据事务，`crates/axssh-app/src/app/state.rs` 只持有编辑 draft identity，`crates/axssh-app/src/app/view.rs::session_group_rows` 生成嵌套的 Group/遮蔽服务器 model；Group 展开与当前 Group/Server 选择身份留在 `crates/axssh-app/ui/components/session-navigation.slint`，不持久化或发送 transport。Slint 入口在 `crates/axssh-app/ui/workspace-shell.slint`、`crates/axssh-app/ui/components/{flat-action-menu,flat-text-input,session-navigation,session-management-dialog,overlay-host}.slint` 和 `crates/axssh-app/ui/session-editor.slint`。导入上限、UUID 重分配和凭据/主机指纹清除不得下放到 Slint。
 - 修改主题：先改 `crates/axssh-config/src/config.rs` 的领域/迁移/对比度保护，再同步 `crates/axssh-app/src/app/{settings_bridge,view,terminal_bridge}.rs`、`crates/axssh-app/ui/{app,settings,theme}.slint` 和 Appearance 的共享 `ThemePaletteEditor`；系统跟随只能留在 Slint，不能把平台配色写进配置。需要精确弹层配色的选择控件统一使用 `crates/axssh-app/ui/components/themed-combo-box.slint`，边框/分隔线/焦点/hover/selected 使用 `Theme` 状态 token。
 - 新增界面语言：先读 `translations/README.zh.md`，加入 `<locale>/language.json` 与 `LC_MESSAGES/ax_ssh.po`，补全 UI/search 译文并运行维护脚本。`crates/axssh-config/build/languages.rs` 自动生成注册表，`crates/axssh-config/src/config/language.rs` 负责稳定 locale/旧值兼容与 script/region 匹配，`crates/axssh-app/src/app/{settings_bridge,view/settings}.rs` 将静态清单映射到 `crates/axssh-app/ui/` model 和临时索引；无需逐语言改 Rust/Slint。语言必须先持久化再在 UI 线程切换，普通 Settings preview/save 不得覆盖已提交语言。
-- 修改应用图标资源：先检查 `assets/ion/terminal_icon.svg`，再从该源生成 `assets/ion/terminal_icon_all_formats/` 中的 PNG、ICO 和 ICNS；窗口入口在 `crates/axssh-app/ui/app.slint`，Windows resource 在 `packaging/windows/axssh.rc`，macOS Dock/Bundle 在 `crates/axssh-app/src/app/macos_window.rs` 与 `packaging/macos/`，Linux desktop/deb 安装表在 `packaging/linux/axssh.desktop` 与 `Cargo.toml`。
+- 修改应用图标资源：先检查 `assets/ion/terminal_icon.svg`，再从该源生成 `assets/ion/terminal_icon_all_formats/` 中的 PNG、ICO 和 ICNS；窗口入口在 `crates/axssh-app/ui/app.slint`，Windows resource 在 `packaging/windows/axssh.rc`，macOS Dock/Bundle 在 `crates/axssh-app/src/app/macos_window.rs` 与 `packaging/macos/`，Linux desktop/deb 安装表在 `packaging/linux/axssh.desktop` 与 `crates/axssh-desktop/Cargo.toml`。
 - 修改 GitHub 发布或版本：先检查 `Cargo.{toml,lock}`、`packaging/macos/Info.plist`、`scripts/{release_version,generate_release_highlights}.py`、对应 Python 回归和 `.github/workflows/{ci,release}.yml`；发布者先用版本脚本同步并提交元数据，再推送 annotated `YYYY-MM-DD[-N]` tag，Release 在 build 前再次校验 tag 和三种包元数据一致。保持 CI 仅在默认分支按 target 写 cache、Release 仅读对应 cache 的边界，发布 job 始终重新执行 `cargo build --release --locked`，并保留字体、图标和独立许可证声明。Highlights 只读已检出 tag 历史、作为 `body_path` 前缀，必须继续保留 GitHub 自动说明。不得把 `third_package/axshell` 加入 checkout、缓存、构建或发行物。
-- 修改许可证或发行声明：先检查 `LICENSE`、`THIRD_PARTY_NOTICES.md` 和 `Cargo.toml` 的 SPDX/安装表，再同步 `crates/axssh-app/ui/settings/about.slint`、根 README、`docs/{architecture,development}*.md` 与平台打包脚本；不得用根 GPL 覆盖 OFL 字体或 MIT vendor 的独立声明。
+- 修改许可证或发行声明：先检查 `LICENSE`、`THIRD_PARTY_NOTICES.md`、workspace 的 SPDX 声明和桌面包 manifest 的安装表，再同步 `crates/axssh-app/ui/settings/about.slint`、根 README、`docs/{architecture,development}*.md` 与平台打包脚本；不得用根 GPL 覆盖 OFL 字体或 MIT vendor 的独立声明。
 - 修改 Rust/Slint 工程规则：先读根 `AGENTS.md`，再由项目 skill 选择 Rust 或 Slint reference。
 - 修改工程边界：同步根 README、`docs/architecture*.md` 和本项目地图。
 
@@ -316,7 +317,7 @@ axssh-transport  -> axssh-core, axssh-config, axssh-media, axssh-terminal
 
 ## 最后更新时间
 
-- 2026-12-14：Slint 应用层和五个领域 crate 作为 workspace 成员，根 package 提供桌面可执行文件和原有库入口。CI 与 release 构建使用 `--workspace`。 [架构说明](../architecture.zh.md#边界)
+- 2026-12-14：桌面入口、应用层和五个领域 crate 均位于 `crates/`。虚拟 workspace 默认选择桌面包 `ax_ssh`，CI 用 `--workspace` 验证全部成员，Release 构建默认成员。 [架构说明](../architecture.zh.md#边界)
 - 2026-12-03：OSC 9/99/777 通知交由平台通知服务。OSC 66/1337 使用网格格属性。OSC 5113 接收在应用层写 Downloads，OSC 5522 复用剪贴板权限。 [OSC 实施范围](notes/osc/plan.md#osc4osc8-已接入范围)
 - 2026-12-02：OSC 22 指针由 `crates/axssh-terminal/src/terminal/protocol.rs` 按屏接收，随快照进入 `crates/axssh-app/src/app/view/terminal.rs` 和 Slint 网格。 [后续 OSC 计划](notes/osc/plan.md)
 

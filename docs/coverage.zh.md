@@ -34,7 +34,7 @@ LLVM tools 必须与当前工具链匹配。冷缓存下 Skia build script 仍�
 | `crates/axssh-transport/src/serial/worker_tests.rs` | 实际有界串口 worker | 注入端口获取与 duplex/错误 stream；粘贴完整性、接收时间、EOF、背压与阻塞写入关闭 |
 | `crates/axssh-media/src/audio/worker_tests.rs` | 实际采集控制器、blocking worker 与 PCM 转换 | 注入权限/设备源；启动结果、错误、溢出、取消和设备关闭前仍持有租约 |
 | `crates/axssh-config/src/credentials/behavior_tests.rs` | CredentialStore 和加密 vault | 逐实例内存 keyring 与临时目录；账号隔离、错误上下文、备份/恢复、密文绑定与损坏记录；不访问真实系统凭据 |
-| `src/logging/behavior_tests.rs` | 全局日志初始化、flush guard 与 panic hook | 子进程和私有临时目录；持久崩溃报告、转义与长度边界 |
+| `crates/axssh-desktop/src/logging/behavior_tests.rs` | 全局日志初始化、flush guard 与 panic hook | 子进程和私有临时目录；持久崩溃报告、转义与长度边界 |
 
 注入接口保持私有，生产构造器仍使用原生设备与系统 keyring。SSH 测试保留
 `check_server_key`，未知、不匹配、变化和撤销密钥继续拒绝。新增测试中的密码只保留在内存或密文 vault 记录。
@@ -54,7 +54,7 @@ LLVM tools 必须与当前工具链匹配。冷缓存下 Skia build script 仍�
 | `src/serial.rs` | 32.09% | 73.61% |
 | `src/audio.rs` | 42.42% | 57.11% |
 | `src/credentials.rs` | 73.63% | 88.03% |
-| `src/logging.rs` | 59.52% | 91.55% |
+| `crates/axssh-desktop/src/logging.rs` | 59.52% | 91.55% |
 
 分组前先归一化 LLVM 源路径别名：`src/config/../../build/languages.rs` 属于 `build/`，
 不进入 `src/` 小计。与原始 Git 版本中的完全相同业务行对照、剔除 inline test module 后，

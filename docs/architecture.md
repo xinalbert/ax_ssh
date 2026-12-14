@@ -24,8 +24,9 @@ failures associated with its current request, while the initial browser page is
 explicitly unassociated with a navigation request. Late responses from an older
 navigation therefore cannot overwrite the current directory view.
 
-The root `ax_ssh` package provides the desktop executable and logging. Six
-internal workspace crates share this production dependency graph.
+The `ax_ssh` package lives in `crates/axssh-desktop/` and provides the desktop
+executable and logging. The virtual workspace sets it as the default member.
+These are the production dependencies among the seven workspace members.
 
 ```text
 ax_ssh           -> axssh-app, axssh-core, axssh-config, axssh-media, axssh-terminal, axssh-transport
@@ -39,12 +40,11 @@ axssh-transport  -> axssh-core, axssh-config, axssh-media, axssh-terminal
 `axssh-app` owns the Slint sources, application state, and callback wiring. Its
 build script compiles `crates/axssh-app/ui/app.slint`, and
 `crates/axssh-app/src/app.rs` includes the generated types. The repository root
-provides shared assets, translations, and packaging inputs. The root package
+provides shared assets, translations, and packaging inputs. The desktop package
 initializes the process and logging and passes the executable's version and
-build revision to `axssh-app`.
-`src/lib.rs` re-exports the existing library modules. The transport crate owns
-the authenticated connection, channel pool, and worker shutdown shared by SSH
-and SFTP.
+build revision to `axssh-app`. Its `src/lib.rs` re-exports the existing library
+modules. The transport crate owns the authenticated connection, channel pool,
+and worker shutdown shared by SSH and SFTP.
 
 ## Shared application flows
 
@@ -132,8 +132,8 @@ and SFTP.
 | `crates/axssh-transport/src/sftp.rs`, `crates/axssh-transport/src/sftp/edit.rs`, `crates/axssh-transport/src/sftp/transfer.rs`, and `crates/axssh-transport/src/sftp/transfer/cache.rs` | Bounded SFTP v3 packet adapter, directory browser, worker-owned chunked download/upload, guarded byte edits, rename/delete and private temporary publication/cleanup | Slint types, credentials, profile persistence, detached opener calls, or russh trust decisions |
 | `crates/axssh-transport/src/telnet.rs` | Plaintext TCP lifetime, RFC 854 option filtering, NAWS, bounded input/output, cancellation and shutdown | Credentials, SSH trust, UI state or terminal rendering |
 | `crates/axssh-transport/src/serial.rs` | Non-opening port discovery, stable USB identity matching, serial parameter mapping, and one bounded device worker | Automatic device opening/probing, UI state or persisted profile mutation |
-| `src/logging.rs` | Global tracing subscriber, log directory, daily rolling writer, retention and flush guard | Credentials, feature state, UI or SSH handles |
-| `src/main.rs` | Process startup and logging-guard lifetime | Feature logic |
+| `crates/axssh-desktop/src/logging.rs` | Global tracing subscriber, log directory, daily rolling writer, retention and flush guard | Credentials, feature state, UI or SSH handles |
+| `crates/axssh-desktop/src/main.rs` | Process startup and logging-guard lifetime | Feature logic |
 
 The SFTP application facade composes private `sftp_bridge/{navigation,files,drag,transfers}.rs` modules; local upload discovery belongs to `local_files/upload.rs`. The terminal facade composes input, native events, geometry, output, clipboard, targets, pane actions and local-shell monitoring. `workspace/startup.rs` owns checkpoint recovery and recent-file reconciliation. Generated Slint types remain declared only in `crates/axssh-app/src/app.rs`.
 
@@ -2575,11 +2575,11 @@ process-level memory, so an immediate RSS decrease is not a contract.
 
 ## Logging lifecycle
 
-`src/main.rs` creates exactly one `LoggingGuard` before constructing the UI and
-keeps it alive until after the Slint and Tokio lifecycles finish. `src/logging.rs`
-writes through a bounded non-lossy queue to daily UTC files, retains at most 15
-files, and mirrors `INFO` and higher events to stderr. stderr receives the
-original logging bytes; `src/logging.rs` does not normalize line endings.
+`crates/axssh-desktop/src/main.rs` creates one `LoggingGuard` before constructing
+the UI and holds it until the Slint and Tokio lifecycles finish.
+`crates/axssh-desktop/src/logging.rs` writes through a bounded non-lossy queue
+to daily UTC files, retains at most 15 files, and mirrors `INFO` and higher
+events to stderr with the original line endings.
 Dropping the guard writes the shutdown event, drains the queue, flushes the
 active file, and joins the writer thread.
 Operational fields may include session ID, host, port, and host fingerprint;
@@ -2850,8 +2850,9 @@ its references, so process RSS is not expected to fall immediately.
 `UiLanguage` is a config-owned policy storing `system` or a canonical bundled
 locale (such as `en`, `fr`, `zh-CN`, or `zh-TW`). Schema v36 is unchanged; legacy `english`,
 `simplified-chinese`, and `japanese` aliases still load, while unknown values
-normalize to System. `crates/axssh-config/build/languages.rs`, called by `build.rs`, discovers PO
-directories and validates their `language.json` metadata, then generates a
+normalize to System. The config build script uses
+`crates/axssh-config/build/languages.rs` to discover PO directories, validate
+their `language.json` metadata, and generate a
 static registry into `OUT_DIR`. English source has metadata without a PO.
 The config layer owns locale matching, and the application bridge maps registry
 names and transient indices to the Slint model; neither enumerates languages.
@@ -2896,9 +2897,9 @@ first public tag uses `YYYY-MM-DD`; a positive same-day revision suffix
 produces `YYYY-MM-DD-N`. The base date maps to Cargo/Debian
 `YYYY.M.D` and macOS build `YYYYMMDD`; a revision maps to Cargo `YYYY.M.D+N`,
 Debian `YYYY.M.D-N`, and macOS build `YYYYMMDD.N`, while macOS short version
-stays `YYYY.M.D`. `scripts/release_version.py sync` updates the lockfile and
-macOS bundle metadata before they are committed with the tag. A direct push
-matching the candidate `20*-*-*` pattern starts the single Release workflow. That workflow
+stays `YYYY.M.D`. `scripts/release_version.py sync` updates the desktop manifest,
+workspace lockfile, and macOS bundle metadata before the release commit.
+Pushing a tag matching `20*-*-*` starts the Release workflow. That workflow
 verifies the ref is an annotated tag and checks all version representations
 before building; `scripts/release_version.py` remains the strict date and
 metadata validator. There is no Create or Retry workflow, tag CI dispatch, or
@@ -3261,8 +3262,8 @@ The local backend patch blocks Windows edge resize while maximized or
 fullscreen, checking both cursor movement and the current native state on
 press. A blocked press clears the cached direction, restores the default cursor,
 and continues normal Slint pointer dispatch instead of entering native resize.
-Normal Windows resizing and non-Windows behavior are unchanged. The root Cargo
-integration test `tests/window_resize.rs` deliberately includes the backend's
+Normal Windows resizing and non-Windows behavior are unchanged. The desktop package's
+integration test `crates/axssh-desktop/tests/window_resize.rs` deliberately includes the backend's
 private resize source through the application's locked dependencies, without
 adding a public application API; existing native CI test steps
 run these regressions without the backend's standalone GUI test harness.

@@ -1,6 +1,6 @@
 ---
 name: ax-ssh-rust-slint
-description: Implement and review AxSSH changes using the repository's Rust 2024 module layout, Slint UI architecture, Tokio task boundary, and russh security contract. Use for work on Cargo/build files, Rust modules under src/ and crates/, Slint files under crates/axssh-app/ui/, UI-to-worker data flow, SSH sessions, architecture docs, or reviews of those changes.
+description: Implement and review AxSSH changes using the repository's Rust 2024 module layout, Slint UI architecture, Tokio task boundary, and russh security contract. Use for work on Cargo/build files, Rust modules under crates/, Slint files under crates/axssh-app/ui/, UI-to-worker data flow, SSH sessions, architecture docs, or reviews of those changes.
 ---
 
 # AxSSH Rust And Slint
@@ -30,8 +30,9 @@ project to its reference checkout.
 
 ## Architecture Decisions
 
-- Keep process setup in `src/main.rs` and reusable domain/transport code in
-  its owning workspace crate. Preserve the root library entry in `src/lib.rs`.
+- Keep process setup in `crates/axssh-desktop/src/main.rs` and reusable domain and
+  transport code in its owning workspace crate. Keep the `ax_ssh` library entry
+  in `crates/axssh-desktop/src/lib.rs`.
 - Keep application state and Slint integration in `crates/axssh-app/`.
   Declare generated types and compose callbacks in its `src/app.rs`.
 - Keep session and settings persistence in `crates/axssh-config/`.

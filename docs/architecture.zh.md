@@ -19,8 +19,8 @@ Serial 都发送有界的 `TerminalOutputChunk`，其中包含输出字节和 tr
 浏览器。Tab 状态只接受当前 request ID 的目录页或失败事件；首个浏览器目录页明确
 不关联导航请求。过期异步响应会被丢弃，避免快速导航时旧目录覆盖新目录。
 
-根 package `ax_ssh` 提供桌面可执行文件和日志。Cargo workspace 包含六个内部
-crate，生产依赖关系如下。
+`crates/axssh-desktop/` 下的 `ax_ssh` 包提供桌面可执行文件和日志，是虚拟 workspace
+的默认成员。七个 workspace 成员的生产依赖关系如下。
 
 ```text
 ax_ssh           -> axssh-app, axssh-core, axssh-config, axssh-media, axssh-terminal, axssh-transport
@@ -33,8 +33,8 @@ axssh-transport  -> axssh-core, axssh-config, axssh-media, axssh-terminal
 
 `axssh-app` 管理 Slint 源文件、应用状态和回调接线。它的构建脚本编译
 `crates/axssh-app/ui/app.slint`，`crates/axssh-app/src/app.rs` 引入生成类型。
-仓库根目录提供共用资源、翻译和打包输入。根 package 初始化进程和日志，并将
-可执行文件的版本号和构建修订号传给 `axssh-app`。`src/lib.rs` 重新导出现有库模块。
+仓库根目录提供共用资源、翻译和打包输入。桌面包初始化进程和日志，将可执行文件的
+版本号和构建修订号传给 `axssh-app`，并通过自身的 `src/lib.rs` 重新导出现有库模块。
 传输 crate 统一管理 SSH 和 SFTP 共用的已认证连接、通道池和 worker 关闭流程。
 
 ## 共同应用流程
@@ -103,8 +103,8 @@ axssh-transport  -> axssh-core, axssh-config, axssh-media, axssh-terminal
 | `crates/axssh-transport/src/sftp.rs`、`crates/axssh-transport/src/sftp/transfer.rs` 与 `crates/axssh-transport/src/sftp/transfer/cache.rs` | 有界 SFTP v3 packet 适配、目录浏览、worker 所有的分块下载/上传、文本编辑、重命名/删除和私有临时文件发布/清理 | Slint 类型、凭据、profile 持久化、detached opener 调用或 russh 信任决策 |
 | `crates/axssh-transport/src/telnet.rs` | 明文 TCP 生命周期、RFC 854 选项过滤、NAWS、有界输入输出、取消和关闭 | 凭据、SSH 信任、UI 状态或终端渲染 |
 | `crates/axssh-transport/src/serial.rs` | 不打开设备的端口发现、稳定 USB 身份匹配、串口参数映射和单设备有界 worker | 自动打开/探测设备、UI 状态或持久化 profile 修改 |
-| `src/logging.rs` | 全局 tracing subscriber、日志目录、按日滚动、保留和 flush guard | 凭据、功能状态、UI 或 SSH handle |
-| `src/main.rs` | 进程启动和日志 guard 生命周期 | 功能逻辑 |
+| `crates/axssh-desktop/src/logging.rs` | 全局 tracing subscriber、日志目录、按日滚动、保留和 flush guard | 凭据、功能状态、UI 或 SSH handle |
+| `crates/axssh-desktop/src/main.rs` | 进程启动和日志 guard 生命周期 | 功能逻辑 |
 
 SFTP facade 组合私有 `sftp_bridge/{navigation,files,drag,transfers}.rs`；本地上传扫描归于 `local_files/upload.rs`。terminal facade 按输入、原生事件、几何、输出、剪贴板、链接目标、pane 动作和本地 shell 监控组合子模块；`workspace/startup.rs` 负责 checkpoint 恢复与最近文件清理。生成 Slint 类型仍只在 `crates/axssh-app/src/app.rs` 声明。
 
@@ -1455,9 +1455,9 @@ CoreAnimation、Metal 和 macOS allocator cache 仍可能保留进程级内存�
 
 ## 日志生命周期
 
-`src/main.rs` 在创建 UI 前建立唯一的 `LoggingGuard`，并保持到 Slint 与 Tokio 生命周期
-结束之后。`src/logging.rs` 通过有界无损队列写入按 UTC 日期滚动的文件，最多保留
-15 个，同时把 `INFO` 及以上事件镜像到 stderr。stderr 接收原始日志字节；`src/logging.rs`
+`crates/axssh-desktop/src/main.rs` 在创建 UI 前建立唯一的 `LoggingGuard`，并保持到 Slint 与 Tokio 生命周期
+结束之后。`crates/axssh-desktop/src/logging.rs` 通过有界无损队列写入按 UTC 日期滚动的文件，最多保留
+15 个，同时把 `INFO` 及以上事件镜像到 stderr。stderr 接收原始日志字节；`crates/axssh-desktop/src/logging.rs`
 不规范化行结束符。guard 释放时先写退出事件，再排空队列、刷新当前文件并 join writer 线程。运行字段可以包含 session ID、host、port 和主机指纹；禁止记录
 凭据和终端内容。About 只接收 guard 已创建的日志目录 owned path，通过应用 bridge 打开它，
 不改变日志模块的所有权。
@@ -1568,7 +1568,7 @@ grid 的每个 run 都从视觉格列开始。该共享 cell 宽度和配置的�
 
 `UiLanguage` 是 config 拥有的策略，保存 `system` 或规范的内嵌 locale（如 `en`、`fr`、`zh-CN`、`zh-TW`）。
 schema v36 保持，旧 `english`、`simplified-chinese`、`japanese` 别名仍可读取，未知值规范化为
-跟随系统。`build.rs` 调用 `crates/axssh-config/build/languages.rs` 发现 PO 目录，校验各目录 `language.json`，并在
+跟随系统。配置 crate 的构建脚本调用 `crates/axssh-config/build/languages.rs` 发现 PO 目录，校验各目录 `language.json`，并在
 `OUT_DIR` 生成静态注册表。英文源语言只有元数据，无需 PO。config 拥有匹配策略，应用 bridge
 将注册表本名和临时索引映射到 Slint model；两层都不再枚举各语言。
 
@@ -1596,7 +1596,7 @@ Slint 只提交当前注册表内的临时选择索引；应用 bridge 在 block
 公开 tag 为 `YYYY-MM-DD`，正整数修订后缀形成 `YYYY-MM-DD-N`。基础日期映射为 Cargo/Debian 的
 `YYYY.M.D` 和 macOS build 的 `YYYYMMDD`；
 修订映射为 Cargo `YYYY.M.D+N`、Debian `YYYY.M.D-N` 和 macOS build `YYYYMMDD.N`，macOS short
-version 保持 `YYYY.M.D`。`scripts/release_version.py sync` 会在提交前更新锁文件和 macOS bundle 元数据。
+version 保持 `YYYY.M.D`。`scripts/release_version.py sync` 会在提交前更新桌面包 manifest、workspace 锁文件和 macOS bundle 元数据。
 匹配候选模式 `20*-*-*` 的直接 tag push 会启动唯一的 Release workflow。它先校验 ref 是 annotated tag，
 再由 `scripts/release_version.py` 严格校验日期和所有版本表示后构建。不存在 Create 或 Retry workflow、tag CI
 dispatch 或轮询链路；失败时可在 GitHub Actions 中重跑同一 tag 的 Release run，tag 不会被移动。
@@ -1799,7 +1799,7 @@ Windows 窗口重新获得键盘焦点时也会使 winit renderer 失效并请�
 退出通知会使进程内窗口拖动永久失效。本地 backend 补丁在 Windows 最大化与全屏时禁止边缘缩放，
 同时在 cursor-move 与 press 两侧复检；press 使用当前原生窗口状态，不盲信旧方向。阻断时清除缓存方向并
 恢复默认光标，继续分发普通 Slint 按下事件，而不是进入原生 resize。Windows 普通窗口与非 Windows 行为不变。
-根 Cargo 的 `tests/window_resize.rs` 刻意将 backend 私有缩放源码作为补丁测试接缝，通过应用锁定依赖编译，
+桌面包的 `crates/axssh-desktop/tests/window_resize.rs` 刻意将 backend 私有缩放源码作为补丁测试接缝，通过应用锁定依赖编译，
 不新增应用公共 API；现有各原生 CI 的 test 步骤自动
 运行回归，不依赖 backend 独立的 GUI 测试入口。守卫只预防这一已知触发路径，不能治愈标志已卡死的进程
 （需重启一次）；Windows 原生移动/缩放行为仍待实机验证。上游来源记录在 `docs/project-implementation-tracker/research.md`。

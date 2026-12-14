@@ -33,8 +33,8 @@ compiles the enabled Skia dependency.
 macOS microphone testing uses a packaged `.app` with the microphone usage
 description; device permissions and real audio behavior need native testing.
 
-The Cargo workspace contains the desktop package `ax_ssh` and six internal
-packages under `crates/`. Cargo defaults to the desktop package, so
+The seven workspace packages live under `crates/`. Cargo defaults to the
+`ax_ssh` desktop package in `crates/axssh-desktop/`, so
 `cargo run --locked` starts the app from the root. Use `--workspace` to run
 checks and tests for every member. Use `-p axssh-app` to select the Slint
 application crate or `-p axssh-terminal` to select the terminal crate.
@@ -478,10 +478,10 @@ the Maple runtime files. The cross-compiled binary still
 needs manual validation on Windows for ConPTY, native window behavior,
 credentials, and real SSH connections.
 
-On Windows, a normal Cargo build embeds the executable resource through
-`build.rs`. On Linux, `cargo deb` uses `[package.metadata.deb]` to install the
-desktop entry, executable, hicolor icon sizes, runtime fonts and their licenses,
-`LICENSE`, and `THIRD_PARTY_NOTICES.md`. Release CI uses the same metadata with
+On Windows, `crates/axssh-desktop/build.rs` embeds the executable resource.
+On Linux, `cargo deb --package ax_ssh` reads `[package.metadata.deb]` from the
+desktop manifest to install the desktop entry, executable, hicolor icons,
+runtime fonts and their licenses, `LICENSE`, and `THIRD_PARTY_NOTICES.md`. Release CI uses the same metadata with
 `cargo-deb` 3.7.0 and `--no-build --no-strip --target <target>` after the release
 build. Keep the asset source prefix `target/release/ax_ssh`: cargo-deb resolves
 it to the selected target directory. Runtime package dependencies are detected
@@ -502,7 +502,7 @@ release metadata, then create and push an annotated tag:
 
 ```bash
 python3 scripts/release_version.py sync --tag 2026-08-12
-git add Cargo.toml Cargo.lock packaging/macos/Info.plist
+git add crates/axssh-desktop/Cargo.toml Cargo.lock packaging/macos/Info.plist
 git commit -m "Release 2026-08-12"
 git tag -a 2026-08-12 -m "AxSSH 2026-08-12"
 git push
@@ -567,9 +567,9 @@ range behavior are covered by `scripts/test_generate_release_highlights.py` in C
 
 ## Runtime logs
 
-`src/main.rs` initializes one global tracing subscriber through
-`src/logging.rs`. The file writer rotates daily in UTC, keeps at most 15 files,
-and flushes when the process-owned guard is dropped. Logs live in the `logs`
+`crates/axssh-desktop/src/main.rs` initializes one global tracing subscriber through
+`crates/axssh-desktop/src/logging.rs`. The file writer rotates daily in UTC,
+keeps at most 15 files, and flushes when the process-owned guard is dropped. Logs live in the `logs`
 subdirectory of the platform-local AxSSH application data directory. The
 default filter is `ax_ssh=info,axssh_app=info,axssh_config=info,axssh_media=info,axssh_terminal=info,axssh_transport=info,russh=warn`; `RUST_LOG` overrides it.
 Startup records the executable, process ID, revision and debug/release mode.

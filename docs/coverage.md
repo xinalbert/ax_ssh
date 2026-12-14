@@ -38,7 +38,7 @@ into the final run.
 | `crates/axssh-transport/src/serial/worker_tests.rs` | Actual bounded serial worker | Injected port acquisition and duplex/error streams; paste integrity, timestamps, EOF, pressure and stalled-write shutdown |
 | `crates/axssh-media/src/audio/worker_tests.rs` | Actual capture controller, blocking worker and PCM converter | Injected permission/device source; readiness, errors, overflow, cancellation and device lease held until close |
 | `crates/axssh-config/src/credentials/behavior_tests.rs` | CredentialStore operations and encrypted vault | Per-instance memory keyring and temporary directories; namespaces, error context, backup/restore, ciphertext binding and malformed records; no real system credentials |
-| `src/logging/behavior_tests.rs` | Global logging initialization, flush guard and panic hook | Child process and temporary private log directory; durable report and escaped/bounded payload |
+| `crates/axssh-desktop/src/logging/behavior_tests.rs` | Global logging initialization, flush guard and panic hook | Child process and temporary private log directory; durable report and escaped/bounded payload |
 
 Injected boundaries remain private. Production constructors retain native
 device acquisition and system keyring behavior. SSH tests preserve
@@ -61,7 +61,7 @@ The baseline passed 770 tests; the final normal and instrumented runs passed
 | `src/serial.rs` | 32.09% | 73.61% |
 | `src/audio.rs` | 42.42% | 57.11% |
 | `src/credentials.rs` | 73.63% | 88.03% |
-| `src/logging.rs` | 59.52% | 91.55% |
+| `crates/axssh-desktop/src/logging.rs` | 59.52% | 91.55% |
 
 Normalize LLVM source aliases before grouping: `src/config/../../build/languages.rs`
 belongs to `build/`, outside the `src/` subtotal. Comparing identical runtime

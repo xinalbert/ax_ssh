@@ -44,7 +44,7 @@ git diff --check
 
 ## 证据文件
 
-- `Cargo.toml`、`Cargo.lock`、`build.rs`、`.github/workflows/ci.yml`、`AGENTS.md` 和本机 `rustup show` / `rustc -Vv` / `cargo -V` / `python3 --version`。
+- `Cargo.toml`、`Cargo.lock`、`crates/axssh-desktop/Cargo.toml`、`crates/axssh-desktop/build.rs`、`.github/workflows/ci.yml`、`AGENTS.md` 和本机 `rustup show` / `rustc -Vv` / `cargo -V` / `python3 --version`。
 
 ## 最后确认时间
 

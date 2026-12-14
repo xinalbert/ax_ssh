@@ -13,21 +13,22 @@
 ## Package And Target Layout
 
 ```text
-Cargo.toml                    desktop package, workspace, profiles, MSRV
-build.rs                      executable resources and revision metadata
-src/main.rs                   thin process and logging setup
-src/lib.rs                    library module re-exports and logging module
-crates/axssh-app/build.rs     Slint compilation and bundled translations
-crates/axssh-app/src/lib.rs   application startup API
-crates/axssh-app/src/app.rs   private Slint bridge and callback composition
-crates/axssh-app/src/app/     application state and feature wiring
-crates/axssh-app/ui/          Slint sources and component icons, with app.slint as the build entry
-crates/axssh-core/            shared bounded values and limits
-crates/axssh-config/          session domain, persistence, credentials
-crates/axssh-media/           audio and media preparation
-crates/axssh-terminal/        terminal emulation and input encoding
-crates/axssh-transport/       session workers and SSH trust boundary
-tests/                        cross-crate public behavior when needed
+Cargo.toml                       workspace, profiles, MSRV
+crates/axssh-desktop/Cargo.toml  default package ax_ssh, release and Debian metadata
+crates/axssh-desktop/build.rs    executable resources and revision metadata
+crates/axssh-desktop/src/main.rs thin process and logging setup
+crates/axssh-desktop/src/lib.rs  library re-exports and logging module
+crates/axssh-app/build.rs        Slint compilation and bundled translations
+crates/axssh-app/src/lib.rs      application startup API
+crates/axssh-app/src/app.rs      private Slint bridge and callback composition
+crates/axssh-app/src/app/        application state and feature wiring
+crates/axssh-app/ui/             Slint sources and component icons, with app.slint as the build entry
+crates/axssh-core/               shared bounded values and limits
+crates/axssh-config/             session domain, persistence, credentials
+crates/axssh-media/              audio and media preparation
+crates/axssh-terminal/           terminal emulation and input encoding
+crates/axssh-transport/          session workers and SSH trust boundary
+crates/<owner>/tests/            package integration tests where needed
 ```
 
 Keep unit tests beside private implementation. Add `tests/*.rs` only when a
@@ -49,7 +50,7 @@ benches only when they are maintained as real Cargo targets.
 
 - Keep items private by default. Use `pub(crate)` for internal cross-module
   contracts and `pub` only for intentional library consumers.
-- Keep re-exports explicit in `src/lib.rs`; do not use wildcard public exports.
+- Use explicit public re-exports in `crates/axssh-desktop/src/lib.rs`.
 - Prefer domain types over strings or framework types at module boundaries.
 - Keep `main` responsible for initialization and error reporting, not features.
 - Return recoverable errors and add context at I/O, parsing, network, and task

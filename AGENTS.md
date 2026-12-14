@@ -5,8 +5,8 @@
 - These instructions apply to the entire repository.
 - For Rust, Slint, application-boundary, or SSH changes, load
   `.agents/skills/ax-ssh-rust-slint/SKILL.md` and the references it selects.
-- Treat `Cargo.toml`, `Cargo.lock`, `build.rs`, and the checked-in source as the
-  executable truth. Treat `docs/architecture*.md` as the ownership contract.
+- Treat the Cargo manifests, `Cargo.lock`, build scripts, and checked-in
+  source as the executable truth. Treat `docs/architecture*.md` as the ownership contract.
 - Preserve Rust edition 2024 and the declared MSRV. Re-check upstream guidance
   when changing the Rust toolchain, Slint, Tokio, or russh versions.
 
@@ -24,7 +24,7 @@
 
 | Path | Owns | Must Not Own |
 | --- | --- | --- |
-| `src/main.rs` | logging and process startup | feature logic |
+| `crates/axssh-desktop/` | executable package `ax_ssh`, process startup, logging, release metadata and library re-exports | feature logic |
 | `crates/axssh-app/` | Slint build, application state, feature wiring and platform UI integration | russh protocol implementation or persistence schema |
 | `crates/axssh-app/src/app.rs` | generated Slint types, UI mapping, callbacks, UI dispatch | russh protocol details or persistence schema |
 | `crates/axssh-core/` | shared terminal size, I/O values and limits, audio format | UI types, runtime tasks, transport handles |
@@ -40,9 +40,10 @@ Tokio receivers, locks, or unbounded terminal buffers to Slint.
 
 ## Rust Layout And Code
 
-- Keep process startup in a thin `src/main.rs`, application integration in
-  `axssh-app`, and domain behavior in the owning workspace crate. Retain
-  existing library module paths through explicit re-exports in `src/lib.rs`.
+- Keep process startup in a thin `crates/axssh-desktop/src/main.rs`, application
+  integration in `axssh-app`, and domain behavior in the owning workspace crate.
+  Retain existing library module paths through explicit re-exports in
+  `crates/axssh-desktop/src/lib.rs`.
 - Use the modern module layout: `src/foo.rs` and `src/foo/bar.rs`. Do not add
   `mod.rs`, and declare each file module once in the module tree.
 - Default to private visibility. Use `pub(crate)` before `pub`; expose a public
@@ -144,7 +145,8 @@ Tokio receivers, locks, or unbounded terminal buffers to Slint.
   consumed and must not be moved, deleted, or reused; create the next revision.
 - Synchronize release metadata before tagging. Run
   `python3 scripts/release_version.py sync --tag <TAG>` and commit the resulting
-  updates to `Cargo.toml`, `Cargo.lock`, and `packaging/macos/Info.plist`.
+  updates to `crates/axssh-desktop/Cargo.toml`, `Cargo.lock`, and
+  `packaging/macos/Info.plist`.
 - Verify the exact tag metadata before creating the tag with
   `python3 scripts/release_version.py verify --tag <TAG>`. The commit named by
   the tag must contain the matching Cargo and macOS versions; never create a

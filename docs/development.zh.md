@@ -30,8 +30,8 @@ Cargo 回退到 Skia 源码编译时，Ubuntu 22.04 的默认 Clang 可能在 C+
 macOS 麦克风测试应运行含麦克风用途声明的打包 `.app`；
 设备权限和真实音频行为需在目标平台验收。
 
-Cargo workspace 包含桌面 package `ax_ssh` 和 `crates/` 下的六个内部 package。
-Cargo 默认选择桌面 package，从根目录执行 `cargo run --locked` 即可启动应用。
+七个 workspace package 均位于 `crates/` 下。Cargo 默认选择 `crates/axssh-desktop/`
+中的桌面包 `ax_ssh`，从根目录执行 `cargo run --locked` 即可启动应用。
 用 `--workspace` 检查和测试全部成员，也可以用 `-p axssh-app` 选择 Slint 应用层，
 或用 `-p axssh-terminal` 选择终端 crate。
 各 crate 之间的依赖见[架构说明](architecture.zh.md#边界)。
@@ -358,8 +358,8 @@ ditto -c -k --sequesterRsrc --keepParent "$stage" "$stage.zip"
 交叉编译的二进制仍需在
 Windows 上手工验收 ConPTY、原生窗口行为、凭据和真实 SSH 连接。
 
-Windows 的普通 Cargo 构建会经 `build.rs` 嵌入可执行文件资源。Linux 的 `cargo deb` 会读取
-`[package.metadata.deb]`，安装 desktop entry、可执行文件、各级 hicolor 图标、运行时字体及其许可证、
+Windows 由 `crates/axssh-desktop/build.rs` 嵌入可执行文件资源。Linux 用
+`cargo deb --package ax_ssh` 读取桌面包 manifest 的 `[package.metadata.deb]` 并安装 desktop entry、可执行文件、各级 hicolor 图标、运行时字体及其许可证、
 `LICENSE` 和 `THIRD_PARTY_NOTICES.md`。发布 CI 在 release build 后使用固定版本 `cargo-deb` 3.7.0
 和 `--no-build --no-strip --target <target>` 读取相同清单。资产源保留
 `target/release/ax_ssh` 前缀，cargo-deb 会解析为目标构建目录；运行库依赖在原生 Linux runner
@@ -376,7 +376,7 @@ Windows 的普通 Cargo 构建会经 `build.rs` 嵌入可执行文件资源。Li
 
 ```bash
 python3 scripts/release_version.py sync --tag 2026-08-12
-git add Cargo.toml Cargo.lock packaging/macos/Info.plist
+git add crates/axssh-desktop/Cargo.toml Cargo.lock packaging/macos/Info.plist
 git commit -m "Release 2026-08-12"
 git tag -a 2026-08-12 -m "AxSSH 2026-08-12"
 git push
@@ -422,7 +422,7 @@ GitHub 已于 2026 年 11 月 2 日退役 `macos-14`；继续使用该标签的 
 
 ## 运行日志
 
-`src/main.rs` 通过 `src/logging.rs` 初始化唯一的全局 tracing subscriber。文件
+`crates/axssh-desktop/src/main.rs` 通过 `crates/axssh-desktop/src/logging.rs` 初始化唯一的全局 tracing subscriber。文件
 writer 按 UTC 日期滚动，最多保留 15 个文件，并在进程持有的 guard 释放时刷新。
 日志位于平台本地 AxSSH 应用数据目录的 `logs` 子目录。默认过滤规则为
 `ax_ssh=info,axssh_app=info,axssh_config=info,axssh_media=info,axssh_terminal=info,axssh_transport=info,russh=warn`，可由 `RUST_LOG` 覆盖。
