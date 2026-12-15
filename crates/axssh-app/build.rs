@@ -1,4 +1,6 @@
+use std::collections::HashSet;
 use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 const UI_ENTRY: &str = "ui/app.slint";
@@ -30,15 +32,14 @@ fn main() {
 }
 
 fn prepare_translations(source: &Path, destination: &Path) {
-    if destination.exists() {
-        fs::remove_dir_all(destination).unwrap_or_else(|error| {
-            panic!(
-                "failed to clear generated Slint translations {}: {error}",
-                destination.display()
-            )
-        });
-    }
+    fs::create_dir_all(destination).unwrap_or_else(|error| {
+        panic!(
+            "failed to create generated Slint translations {}: {error}",
+            destination.display()
+        )
+    });
 
+    let mut bundled_locales = HashSet::new();
     for locale in fs::read_dir(source).unwrap_or_else(|error| {
         panic!(
             "failed to read Slint translation directory {}: {error}",
@@ -53,18 +54,69 @@ fn prepare_translations(source: &Path, destination: &Path) {
         }
 
         // Slint derives its bundled translation domain from the Cargo package name.
-        let messages = destination.join(locale.file_name()).join("LC_MESSAGES");
+        let locale_name = locale.file_name();
+        let messages = destination.join(&locale_name).join("LC_MESSAGES");
+        bundled_locales.insert(locale_name);
         let generated_catalog = messages.join(concat!(env!("CARGO_PKG_NAME"), ".po"));
+        let content = fs::read(&catalog).unwrap_or_else(|error| {
+            panic!(
+                "failed to read translation catalog {}: {error}",
+                catalog.display()
+            )
+        });
+        // Slint registers the bundle and its catalogs as Cargo inputs. Preserve
+        // their timestamps when the source translations have not changed.
+        match fs::read(&generated_catalog) {
+            Ok(existing) if existing == content => continue,
+            Ok(_) => {}
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => panic!(
+                "failed to read generated Slint translation catalog {}: {error}",
+                generated_catalog.display()
+            ),
+        }
         fs::create_dir_all(&messages).unwrap_or_else(|error| {
             panic!(
                 "failed to create Slint translation directory {}: {error}",
                 messages.display()
             )
         });
-        fs::copy(&catalog, &generated_catalog).unwrap_or_else(|error| {
+        fs::write(&generated_catalog, content).unwrap_or_else(|error| {
             panic!(
-                "failed to prepare Slint translation catalog {}: {error}",
-                catalog.display()
+                "failed to write generated Slint translation catalog {}: {error}",
+                generated_catalog.display()
+            )
+        });
+    }
+
+    for locale in fs::read_dir(destination).unwrap_or_else(|error| {
+        panic!(
+            "failed to read generated Slint translations {}: {error}",
+            destination.display()
+        )
+    }) {
+        let locale = locale.unwrap_or_else(|error| {
+            panic!("failed to read generated Slint translation locale: {error}")
+        });
+        if bundled_locales.contains(&locale.file_name()) {
+            continue;
+        }
+        let path = locale.path();
+        let kind = locale.file_type().unwrap_or_else(|error| {
+            panic!(
+                "failed to inspect generated Slint translation locale {}: {error}",
+                path.display()
+            )
+        });
+        let result = if kind.is_dir() {
+            fs::remove_dir_all(&path)
+        } else {
+            fs::remove_file(&path)
+        };
+        result.unwrap_or_else(|error| {
+            panic!(
+                "failed to remove obsolete Slint translation locale {}: {error}",
+                path.display()
             )
         });
     }
