@@ -59,6 +59,12 @@ clipboard behavior still require native platform verification.
 
 ## Commands
 
+For local builds and performance runs, use the external storage paths in
+[the repository instructions](../AGENTS.md#local-temporary-files-and-build-outputs).
+If `/Volumes/albert_xin/dev-data/` is absent, temporary work falls back to the
+Git-ignored `temp/` directory at the repository root. If the volume is unmounted,
+pause large builds and dependency installation.
+
 ```bash
 cargo run --locked
 cargo fmt --all -- --check

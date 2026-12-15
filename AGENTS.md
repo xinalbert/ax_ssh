@@ -89,6 +89,24 @@ Tokio receivers, locks, or unbounded terminal buffers to Slint.
   trigger `unused_imports`, `unused_variables`, or `unreachable_patterns` under
   `-D warnings`.
 
+## Local Temporary Files And Build Outputs
+
+- Use `/Volumes/albert_xin/dev-data/` for temporary projects, temporary clones,
+  performance runs, and local build outputs. Use its `tmp/` subdirectory for
+  temporary files. If `dev-data/` is absent, use `temp/` at the current
+  repository root and create it as needed.
+- For commands that write temporary files, set `TMPDIR` to the selected
+  temporary directory. Pass `mktemp` an explicit template under that directory.
+  Never direct large build outputs to `/tmp`, `/private/tmp`, or `/var/tmp`.
+- For Cargo, prefer the checkout's own `target/` directory when the checkout
+  is on an external volume. For a checkout on the internal drive, set an
+  absolute, checkout-specific `CARGO_TARGET_DIR` under the selected storage
+  root.
+- If `/Volumes/albert_xin` is unmounted, pause large builds and dependency
+  installation. Use the repository's `temp/` for other temporary work.
+- When a temporary build finishes, clean up only the reproducible outputs
+  created by that run. Keep pre-existing files and shared build caches.
+
 ## Slint Rules
 
 - Compile the single UI entry `crates/axssh-app/ui/app.slint` from `crates/axssh-app/build.rs`.

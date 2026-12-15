@@ -51,6 +51,10 @@ notify 8.2.2、russh 0.65.4、rubato 5.1.0、rand 0.10.4 和 base64 0.23.1。CPA
 
 ## 常用命令
 
+本地构建和性能测试使用[仓库约束](../AGENTS.md#local-temporary-files-and-build-outputs)指定的外接盘路径。
+如果 `/Volumes/albert_xin/dev-data/` 不存在，临时工作回退到仓库根目录下由 Git 忽略的
+`temp/`。外接盘未挂载时，暂停大型构建和依赖安装。
+
 ```bash
 cargo run --locked
 cargo fmt --all -- --check
