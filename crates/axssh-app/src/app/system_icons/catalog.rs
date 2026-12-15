@@ -6,10 +6,16 @@ pub(super) const PLATFORM_FAMILIES: &[(&str, &[&str])] = &[
 ];
 
 pub(super) const LINUX_DISTRIBUTIONS: &[(&str, &[&str])] = &[
+    (
+        "opensuse-tumbleweed-legacy",
+        &["opensuse tumbleweed legacy"],
+    ),
     ("hyperbola", &["hyperbola gnu linux libre", "hyperbola"]),
     ("parabola", &["parabola gnu linux libre", "parabola"]),
     ("rhel", &["red hat enterprise linux", "rhel"]),
     ("flatcar", &["flatcar container linux", "flatcar"]),
+    ("opensuse-leap-legacy", &["opensuse leap legacy"]),
+    ("ubuntu-studio-legacy", &["ubuntu studio legacy"]),
     ("opensuse-tumbleweed", &["opensuse tumbleweed"]),
     ("academix", &["academix gnu linux", "academix"]),
     ("opensuse-evergreen", &["opensuse evergreen"]),

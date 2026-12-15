@@ -16,6 +16,9 @@ dietpi: https://dietpi.com/images/
 bottlerocket: https://github.com/bottlerocket-os/bottlerocket/blob/develop/TRADEMARKS.md
 ubuntu-budgie: https://github.com/UbuntuBudgie/budgie-artwork
 ubuntu-studio: https://ubuntustudio.org/wiki/content/ubuntu-studio/UbuntuStudio/Artwork/
+opensuse-leap and opensuse-tumbleweed: openSUSE Project and contributors, https://github.com/openSUSE/distribution-logos
+The openSUSE distribution-logos RPMs declare CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).
+The fixed source revisions and package license declarations are listed in manifest.json.
 ipfire: https://www.ipfire.org/docs/press/branding
 vyos: https://vyos.io/
 libreelec: https://forum.libreelec.tv/

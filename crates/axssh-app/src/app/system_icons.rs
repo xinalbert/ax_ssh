@@ -127,6 +127,7 @@ fn platform_for_os_release(content: &str) -> &'static str {
     let mut id = None;
     let mut name = None;
     let mut pretty = None;
+    let mut version = None;
     for line in content.lines() {
         let Some((key, value)) = line.split_once('=') else {
             continue;
@@ -136,22 +137,29 @@ fn platform_for_os_release(content: &str) -> &'static str {
             "ID" if !value.is_empty() => id = Some(normalized(value)),
             "NAME" => name = Some(value),
             "PRETTY_NAME" => pretty = Some(value),
+            "VERSION_ID" if !value.is_empty() => version = Some(value),
             _ => {}
         }
     }
+    let label = pretty
+        .filter(|name| !name.is_empty())
+        .or(name)
+        .unwrap_or("");
     if let Some(id) = id {
-        return LINUX_DISTRIBUTIONS
+        let Some((platform, aliases)) = LINUX_DISTRIBUTIONS
             .iter()
             .find(|(_, aliases)| aliases.contains(&id.as_str()))
-            .map(|(platform, _)| *platform)
-            .unwrap_or("linux");
+        else {
+            return "linux";
+        };
+        let label = normalized(label);
+        let version = version.map(normalized);
+        let version = version
+            .as_deref()
+            .unwrap_or_else(|| linux_version_in_release(&label, aliases));
+        return linux_platform_for_version(platform, version);
     }
-    let platform = platform_for_release(
-        pretty
-            .filter(|name| !name.is_empty())
-            .or(name)
-            .unwrap_or(""),
-    );
+    let platform = platform_for_release(label);
     if LINUX_DISTRIBUTIONS.iter().any(|(key, _)| *key == platform) {
         platform
     } else {
@@ -163,11 +171,11 @@ pub(super) fn platform_for_release(release: &str) -> &'static str {
     let release = normalized(release);
     let words = format!(" {release} ");
     let contains = |alias: &str| words.contains(&format!(" {alias} "));
-    if let Some((platform, _)) = LINUX_DISTRIBUTIONS
+    if let Some((platform, aliases)) = LINUX_DISTRIBUTIONS
         .iter()
         .find(|(_, aliases)| aliases.iter().any(|alias| contains(alias)))
     {
-        return platform;
+        return linux_platform_for_version(platform, linux_version_in_release(&release, aliases));
     }
     // A Linux kernel label can contain "microsoft" under WSL.
     if !contains("linux") {
@@ -193,6 +201,31 @@ pub(super) fn platform_for_release(release: &str) -> &'static str {
         .unwrap_or("")
 }
 
+fn linux_version_in_release<'a>(release: &'a str, aliases: &[&str]) -> &'a str {
+    aliases
+        .iter()
+        .filter_map(|alias| release.strip_prefix(alias)?.strip_prefix(' '))
+        .find(|suffix| suffix.starts_with(|character: char| character.is_ascii_digit()))
+        .unwrap_or("")
+}
+
+fn linux_platform_for_version(platform: &'static str, version: &str) -> &'static str {
+    let mut parts = version.split_whitespace();
+    let major = parts.next().and_then(|part| part.parse::<u32>().ok());
+    let minor = parts.next().and_then(|part| part.parse::<u8>().ok());
+    match (platform, major, minor) {
+        ("opensuse-leap", Some(42), _) | ("opensuse-leap", Some(15), Some(0..=5)) => {
+            "opensuse-leap-legacy"
+        }
+        // Snapshot 20241024 first shipped the redesigned Tumbleweed logo.
+        ("opensuse-tumbleweed", Some(20_140_101..20_241_024), None) => "opensuse-tumbleweed-legacy",
+        ("ubuntu-studio", Some(1..=21), _) | ("ubuntu-studio", Some(22), Some(0..=3)) => {
+            "ubuntu-studio-legacy"
+        }
+        _ => platform,
+    }
+}
+
 fn macos_platform(product: &str) -> &'static str {
     let label = format!("macos {product}");
     versioned_platform("macos", |alias| {
@@ -213,12 +246,15 @@ fn versioned_platform(family: &str, matches_alias: impl Fn(&str) -> bool) -> Opt
         .map(|(id, _)| id)
 }
 
-// Older automatic caches can refine their family using the stored release.
+// Older automatic caches can refine their artwork using the stored release.
 pub(super) fn platform_for_detection(
     system: &ax_ssh::config::SystemDetection,
 ) -> Option<&'static str> {
     let icon = system.icon_id().and_then(ax_ssh::config::system_icon_id)?;
-    if matches!(icon, "windows" | "macos") {
+    if matches!(
+        icon,
+        "windows" | "macos" | "opensuse-leap" | "opensuse-tumbleweed" | "ubuntu-studio"
+    ) {
         let refined = platform_for_release(system.release());
         if refined
             .strip_prefix(icon)
@@ -265,6 +301,57 @@ mod tests {
             ("Microsoft Windows Server 2022", "windows-server"),
         ] {
             assert_eq!(platform_for_release(release), expected, "{release}");
+        }
+    }
+
+    #[test]
+    fn linux_versioned_artwork_uses_the_distribution_brand_cutovers() {
+        for (release, expected) in [
+            ("openSUSE Leap 42.3", "opensuse-leap-legacy"),
+            ("openSUSE Leap 15.5", "opensuse-leap-legacy"),
+            ("openSUSE Leap 15.6", "opensuse-leap"),
+            ("openSUSE Leap 16.1", "opensuse-leap"),
+            ("openSUSE Leap", "opensuse-leap"),
+            ("openSUSE Tumbleweed 20241023", "opensuse-tumbleweed-legacy"),
+            ("openSUSE Tumbleweed 20241024", "opensuse-tumbleweed"),
+            ("openSUSE Tumbleweed", "opensuse-tumbleweed"),
+            ("Ubuntu Studio 20.04.6 LTS", "ubuntu-studio-legacy"),
+            ("Ubuntu Studio 21.10", "ubuntu-studio-legacy"),
+            ("Ubuntu Studio 22.04 LTS", "ubuntu-studio"),
+            ("Ubuntu Studio 26.10", "ubuntu-studio"),
+            ("Ubuntu Studio", "ubuntu-studio"),
+        ] {
+            assert_eq!(platform_for_release(release), expected, "{release}");
+        }
+    }
+
+    #[test]
+    fn older_linux_icon_caches_refine_without_mutating_the_detection() {
+        use ax_ssh::config::{SessionProfile, SystemDetection};
+
+        let profile = SessionProfile::new("Server", "server.example", "alice");
+        for (release, icon, expected) in [
+            (
+                "openSUSE Leap 15.5",
+                "opensuse-leap",
+                "opensuse-leap-legacy",
+            ),
+            ("openSUSE Leap 15.6", "opensuse-leap", "opensuse-leap"),
+            (
+                "openSUSE Tumbleweed 20241023",
+                "opensuse-tumbleweed",
+                "opensuse-tumbleweed-legacy",
+            ),
+            (
+                "Ubuntu Studio 20.04",
+                "ubuntu-studio",
+                "ubuntu-studio-legacy",
+            ),
+            ("Ubuntu Studio 20.04", "ubuntu", "ubuntu"),
+        ] {
+            let cached = SystemDetection::new(&profile, release, icon).expect("known system");
+            assert_eq!(platform_for_detection(&cached), Some(expected), "{release}");
+            assert_eq!(cached.icon_id(), Some(icon));
         }
     }
 
@@ -385,6 +472,19 @@ mod tests {
             ("ID=arch\n", "arch-linux"),
             ("ID=linuxmint\n", "linux-mint"),
             ("ID=opensuse-tumbleweed\n", "opensuse-tumbleweed"),
+            (
+                "ID=opensuse-tumbleweed\nPRETTY_NAME=\"openSUSE Tumbleweed\"\nVERSION_ID=20241023",
+                "opensuse-tumbleweed-legacy",
+            ),
+            ("ID=opensuse-leap\nVERSION_ID=15.5", "opensuse-leap-legacy"),
+            (
+                "ID=opensuse-leap\nPRETTY_NAME=\"openSUSE Leap 15.5\"\nVERSION_ID=15.6",
+                "opensuse-leap",
+            ),
+            (
+                "ID=opensuse-leap\nPRETTY_NAME=\"openSUSE Leap 15.5\"",
+                "opensuse-leap-legacy",
+            ),
             (
                 "ID=custom\nID_LIKE=ubuntu\nPRETTY_NAME=\"Ubuntu derivative\"",
                 "linux",

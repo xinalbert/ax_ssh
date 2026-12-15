@@ -2,7 +2,7 @@
 
 [English](README.md) · [名称索引](names.zh.md) · [离线预览](preview.html) · [来源清单](manifest.json) · [检索覆盖/缺口](search-coverage.json) · [检查结果](validation.json)
 
-共 **339 个文件**（323 SVG、16 PNG），覆盖 **179 个系统/平台条目**。打开 `preview.html` 可离线比较图标在白色和深色背景下的显示。
+共 **343 个文件**（326 SVG、17 PNG），覆盖 **179 个系统/平台条目**。打开 `preview.html` 可离线比较图标在白色和深色背景下的显示。
 
 图标来源包括 [Iconify](https://icon-sets.iconify.design/?query=Linux)、项目官网/品牌页/官方仓库、[Papirus](https://github.com/PapirusDevelopmentTeam/papirus-icon-theme) 和 [Font Logos](https://github.com/lukas-w/font-logos)。优先符号，保留必要的字母徽记；只找到带完整名称的标志时，原样保留并标记。原生 SVG/PNG 字节未改动；Iconify 图形只添加 SVG 外壳，没有裁字或裁图。新增 Simple Icons 历史旗帜保留 currentColor 路径，SVG 外壳提供蓝色默认值；此前资源原色保持。
 
@@ -22,10 +22,14 @@
 
 `linux/generic/` 为 Tux；Windows 子目录保留 Windows Server、Windows 8/11 和旧版旗帜。`licenses/` 保存来源集合许可、官网品牌说明和政策。目录不代表所有条目都是发行版，准确类型见清单的 `kind`。
 
-[catalog.json](catalog.json) 统一定义应用使用的 138 个图标标识、显示名称、识别别名及资源路径，
-包括三类系统家族、113 个 Linux 条目、12 个 Windows 版本/世代选项及十个 macOS 版本。[名称索引](names.zh.md) 提供可检索表格和生成命令。
+[catalog.json](catalog.json) 统一定义应用使用的 141 个图标标识、显示名称、识别别名及资源路径，
+包括三类系统家族、116 个 Linux 条目、12 个 Windows 版本/世代选项及十个 macOS 版本。[名称索引](names.zh.md) 提供可检索表格和生成命令。
 Rust 识别表及侧栏/标签共用的 Slint 图标组件均由此目录生成；已识别发行版使用自己的图标，
 `linux` 使用 Tux 兜底。默认保留资源原色，既有 `system_icons_follow_theme` 配置可启用主题着色。
+
+openSUSE Leap 从 15.6 起使用新版图标，Tumbleweed 从快照 20241024 起换标，Ubuntu Studio 从
+22.04 起使用官方彩色方形图标。识别到更早的版本时使用旧图标。选择器可手动选择两代图标，
+自动模式仅识别到发行版而没有版本时使用新版。
 
 Windows 自动映射区分 XP、Vista、7、8、8.1、10、11 与 Server。XP/Vista/7 和 Server 2003/2008 共用历史旗帜轮廓；8/8.1/10 与现代 Server 使用透视窗格；11 使用方形窗格。Windows 95/98/Me/2000 保留更早的旗帜。同一图形世代共用资源，保留具体产品名。未知版本仍用 `windows`，不按内核 `10.0` 猜测桌面版本。本机 Windows 未探测版本时继续通用图标，可手动指定。自动检测的旧 `windows` 缓存按已存 release 细化展示，手动选择仍优先。
 
@@ -153,9 +157,9 @@ SVG 的 XML、viewBox 或明确尺寸、文件哈希、内部引用和无脚本/
 | openSUSE | distribution-brand | [selfhst-opensuse.svg](linux/opensuse/selfhst-opensuse.svg) | color, light, dark | symbol |
 | openSUSE ALP | distribution-brand | [selfhst-opensuse-alp.svg](linux/opensuse-alp/selfhst-opensuse-alp.svg) | color, light, dark | symbol |
 | openSUSE Evergreen | distribution-brand | [selfhst-opensuse-evergreen.svg](linux/opensuse-evergreen/selfhst-opensuse-evergreen.svg) | color, light, dark | symbol |
-| openSUSE Leap | distribution-brand | [selfhst-opensuse-leap.svg](linux/opensuse-leap/selfhst-opensuse-leap.svg) | color, light, dark | symbol |
+| openSUSE Leap | distribution-brand | [official-leap.svg](linux/opensuse-leap/official-leap.svg) | color, light, dark | symbol |
 | openSUSE Step | distribution-brand | [selfhst-opensuse-step.svg](linux/opensuse-step/selfhst-opensuse-step.svg) | color, light, dark | symbol |
-| openSUSE Tumbleweed | distribution-brand | [selfhst-opensuse-tumbleweed.svg](linux/opensuse-tumbleweed/selfhst-opensuse-tumbleweed.svg) | original, light, dark | symbol |
+| openSUSE Tumbleweed | distribution-brand | [official-tumbleweed.svg](linux/opensuse-tumbleweed/official-tumbleweed.svg) | color, original, light, dark | symbol |
 | Oracle Linux | distribution | [official-oracle-linux.png](linux/oracle-linux/official-oracle-linux.png) | color | wordmark |
 | Parabola GNU/Linux-libre | distribution | [fontlogos-parabola.svg](linux/parabola/fontlogos-parabola.svg) | original | lettermark |
 | Parrot OS | distribution-brand | [thesvg-color-parrot-security.svg](linux/parrot-os/thesvg-color-parrot-security.svg) | color | symbol |
@@ -186,7 +190,7 @@ SVG 的 XML、viewBox 或明确尺寸、文件哈希、内部引用和无脚本/
 | Ubuntu | distribution-brand | [selfhst-ubuntu.svg](linux/ubuntu/selfhst-ubuntu.svg) | color, light, dark, light (badge), dark (badge) | symbol |
 | Ubuntu Budgie | distribution | [papirus-ubuntu-budgie.svg](linux/ubuntu-budgie/papirus-ubuntu-budgie.svg) | color, light | symbol |
 | Ubuntu MATE | distribution-brand | [thesvg-color-ubuntu-mate.svg](linux/ubuntu-mate/thesvg-color-ubuntu-mate.svg) | color | symbol |
-| Ubuntu Studio | distribution | [papirus-ubuntu-studio.svg](linux/ubuntu-studio/papirus-ubuntu-studio.svg) | color, light | symbol |
+| Ubuntu Studio | distribution | [official-studio-2022-square.png](linux/ubuntu-studio/official-studio-2022-square.png) | color, light | symbol |
 | Ultimate Edition | distribution | [papirus-ultimate-edition.svg](linux/ultimate-edition/papirus-ultimate-edition.svg) | color | lettermark |
 | UnionTech UOS | distribution | [official-uos.png](linux/uos/official-uos.png) | color | wordmark |
 | Vanilla OS | distribution | [papirus-vanilla-os.svg](linux/vanilla-os/papirus-vanilla-os.svg) | color | symbol |

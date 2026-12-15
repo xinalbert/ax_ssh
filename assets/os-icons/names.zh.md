@@ -88,9 +88,11 @@ python3 scripts/generate_system_icons.py --check
 | `opensuse` | openSUSE | linux | `opensuse` | [linux/opensuse/selfhst-opensuse.svg](linux/opensuse/selfhst-opensuse.svg) |
 | `opensuse-alp` | openSUSE ALP | linux | `opensuse alp` | [linux/opensuse-alp/selfhst-opensuse-alp.svg](linux/opensuse-alp/selfhst-opensuse-alp.svg) |
 | `opensuse-evergreen` | openSUSE Evergreen | linux | `opensuse evergreen` | [linux/opensuse-evergreen/selfhst-opensuse-evergreen.svg](linux/opensuse-evergreen/selfhst-opensuse-evergreen.svg) |
-| `opensuse-leap` | openSUSE Leap | linux | `opensuse leap` | [linux/opensuse-leap/selfhst-opensuse-leap.svg](linux/opensuse-leap/selfhst-opensuse-leap.svg) |
+| `opensuse-leap` | openSUSE Leap | linux | `opensuse leap` | [linux/opensuse-leap/official-leap.svg](linux/opensuse-leap/official-leap.svg) |
+| `opensuse-leap-legacy` | openSUSE Leap (42.x / 15.0-15.5) | linux | `opensuse leap legacy` | [linux/opensuse-leap/selfhst-opensuse-leap.svg](linux/opensuse-leap/selfhst-opensuse-leap.svg) |
 | `opensuse-step` | openSUSE Step | linux | `opensuse step` | [linux/opensuse-step/selfhst-opensuse-step.svg](linux/opensuse-step/selfhst-opensuse-step.svg) |
-| `opensuse-tumbleweed` | openSUSE Tumbleweed | linux | `opensuse tumbleweed` | [linux/opensuse-tumbleweed/selfhst-opensuse-tumbleweed.svg](linux/opensuse-tumbleweed/selfhst-opensuse-tumbleweed.svg) |
+| `opensuse-tumbleweed` | openSUSE Tumbleweed | linux | `opensuse tumbleweed` | [linux/opensuse-tumbleweed/official-tumbleweed.svg](linux/opensuse-tumbleweed/official-tumbleweed.svg) |
+| `opensuse-tumbleweed-legacy` | openSUSE Tumbleweed (before 20241024) | linux | `opensuse tumbleweed legacy` | [linux/opensuse-tumbleweed/official-tumbleweed-legacy.svg](linux/opensuse-tumbleweed/official-tumbleweed-legacy.svg) |
 | `oracle-linux` | Oracle Linux | linux | `oracle linux`, `oraclelinux`, `ol` | [linux/oracle-linux/official-oracle-linux.png](linux/oracle-linux/official-oracle-linux.png) |
 | `parabola` | Parabola GNU/Linux-libre | linux | `parabola gnu linux libre`, `parabola` | [linux/parabola/fontlogos-parabola.svg](linux/parabola/fontlogos-parabola.svg) |
 | `parrot-os` | Parrot OS | linux | `parrot security`, `parrot os`, `parrot` | [linux/parrot-os/thesvg-color-parrot-security.svg](linux/parrot-os/thesvg-color-parrot-security.svg) |
@@ -121,7 +123,8 @@ python3 scripts/generate_system_icons.py --check
 | `ubuntu` | Ubuntu | linux | `ubuntu` | [linux/ubuntu/selfhst-ubuntu.svg](linux/ubuntu/selfhst-ubuntu.svg) |
 | `ubuntu-budgie` | Ubuntu Budgie | linux | `ubuntu budgie` | [linux/ubuntu-budgie/papirus-ubuntu-budgie.svg](linux/ubuntu-budgie/papirus-ubuntu-budgie.svg) |
 | `ubuntu-mate` | Ubuntu MATE | linux | `ubuntu mate` | [linux/ubuntu-mate/thesvg-color-ubuntu-mate.svg](linux/ubuntu-mate/thesvg-color-ubuntu-mate.svg) |
-| `ubuntu-studio` | Ubuntu Studio | linux | `ubuntu studio` | [linux/ubuntu-studio/papirus-ubuntu-studio.svg](linux/ubuntu-studio/papirus-ubuntu-studio.svg) |
+| `ubuntu-studio` | Ubuntu Studio | linux | `ubuntu studio` | [linux/ubuntu-studio/official-studio-2022-square.png](linux/ubuntu-studio/official-studio-2022-square.png) |
+| `ubuntu-studio-legacy` | Ubuntu Studio (before 22.04) | linux | `ubuntu studio legacy` | [linux/ubuntu-studio/papirus-ubuntu-studio.svg](linux/ubuntu-studio/papirus-ubuntu-studio.svg) |
 | `ultimate-edition` | Ultimate Edition | linux | `ultimate edition` | [linux/ultimate-edition/papirus-ultimate-edition.svg](linux/ultimate-edition/papirus-ultimate-edition.svg) |
 | `uos` | UnionTech UOS | linux | `uniontech uos`, `uniontech os`, `uos` | [linux/uos/official-uos.png](linux/uos/official-uos.png) |
 | `vanilla-os` | Vanilla OS | linux | `vanilla os`, `vanilla` | [linux/vanilla-os/papirus-vanilla-os.svg](linux/vanilla-os/papirus-vanilla-os.svg) |

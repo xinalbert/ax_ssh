@@ -496,6 +496,12 @@ focuses the search field for immediate typing. Groups use
 folder icons, and servers use their detected system's icon. Linux distributions
 such as Ubuntu, Debian, Fedora, Rocky Linux and openSUSE use their own artwork;
 Tux is the fallback for Linux with no recognized dedicated mark.
+Automatic selection uses the current artwork for openSUSE Leap from 15.6,
+Tumbleweed from snapshot 20241024, and Ubuntu Studio from 22.04. Earlier
+identified releases use the legacy artwork. When a release has no version,
+the current artwork is used. Ubuntu Studio must be named in the release
+information, which can identify an Ubuntu flavor simply as Ubuntu. Both
+artwork generations can also be selected manually.
 The Local Shell entry and its tabs use the host operating system's icon,
 regardless of the chosen shell or tab title; unsupported systems use a terminal
 icon. Hover for names and connection details;

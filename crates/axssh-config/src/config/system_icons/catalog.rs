@@ -440,6 +440,12 @@ pub(super) const SYSTEM_ICONS: &[SystemIconChoice] = &[
         aliases: &["opensuse leap"],
     },
     SystemIconChoice {
+        id: "opensuse-leap-legacy",
+        name: "openSUSE Leap (42.x / 15.0-15.5)",
+        family: "linux",
+        aliases: &["opensuse leap legacy"],
+    },
+    SystemIconChoice {
         id: "opensuse-step",
         name: "openSUSE Step",
         family: "linux",
@@ -450,6 +456,12 @@ pub(super) const SYSTEM_ICONS: &[SystemIconChoice] = &[
         name: "openSUSE Tumbleweed",
         family: "linux",
         aliases: &["opensuse tumbleweed"],
+    },
+    SystemIconChoice {
+        id: "opensuse-tumbleweed-legacy",
+        name: "openSUSE Tumbleweed (before 20241024)",
+        family: "linux",
+        aliases: &["opensuse tumbleweed legacy"],
     },
     SystemIconChoice {
         id: "oracle-linux",
@@ -636,6 +648,12 @@ pub(super) const SYSTEM_ICONS: &[SystemIconChoice] = &[
         name: "Ubuntu Studio",
         family: "linux",
         aliases: &["ubuntu studio"],
+    },
+    SystemIconChoice {
+        id: "ubuntu-studio-legacy",
+        name: "Ubuntu Studio (before 22.04)",
+        family: "linux",
+        aliases: &["ubuntu studio legacy"],
     },
     SystemIconChoice {
         id: "ultimate-edition",

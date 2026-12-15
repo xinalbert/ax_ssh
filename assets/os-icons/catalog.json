@@ -858,6 +858,15 @@
       "aliases": [
         "opensuse leap"
       ],
+      "icon": "linux/opensuse-leap/official-leap.svg"
+    },
+    {
+      "id": "opensuse-leap-legacy",
+      "name": "openSUSE Leap (42.x / 15.0-15.5)",
+      "family": "linux",
+      "aliases": [
+        "opensuse leap legacy"
+      ],
       "icon": "linux/opensuse-leap/selfhst-opensuse-leap.svg"
     },
     {
@@ -876,7 +885,16 @@
       "aliases": [
         "opensuse tumbleweed"
       ],
-      "icon": "linux/opensuse-tumbleweed/selfhst-opensuse-tumbleweed.svg"
+      "icon": "linux/opensuse-tumbleweed/official-tumbleweed.svg"
+    },
+    {
+      "id": "opensuse-tumbleweed-legacy",
+      "name": "openSUSE Tumbleweed (before 20241024)",
+      "family": "linux",
+      "aliases": [
+        "opensuse tumbleweed legacy"
+      ],
+      "icon": "linux/opensuse-tumbleweed/official-tumbleweed-legacy.svg"
     },
     {
       "id": "oracle-linux",
@@ -1175,6 +1193,15 @@
       "family": "linux",
       "aliases": [
         "ubuntu studio"
+      ],
+      "icon": "linux/ubuntu-studio/official-studio-2022-square.png"
+    },
+    {
+      "id": "ubuntu-studio-legacy",
+      "name": "Ubuntu Studio (before 22.04)",
+      "family": "linux",
+      "aliases": [
+        "ubuntu studio legacy"
       ],
       "icon": "linux/ubuntu-studio/papirus-ubuntu-studio.svg"
     },

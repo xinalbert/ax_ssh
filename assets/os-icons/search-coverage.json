@@ -3,14 +3,14 @@
   "retrieved_at": "2026-10-09T02:10:00+00:00",
   "scope": "Historical upstream-source audit covering operating systems, BSD, appliances, platforms and desktop environments. Counts exclude subsequent original AxSSH artwork.",
   "original_asset_count": 135,
-  "new_asset_count": 194,
+  "new_asset_count": 198,
   "new_system_count": 123,
   "counts": {
     "systems": 179,
-    "assets": 329,
+    "assets": 333,
     "formats": {
-      "svg": 313,
-      "png": 16
+      "svg": 316,
+      "png": 17
     },
     "platforms": {
       "linux": 114,
@@ -24,7 +24,7 @@
       "desktop": 11
     },
     "variants": {
-      "color": 152,
+      "color": 156,
       "light": 74,
       "dark": 71,
       "original": 30,
@@ -2888,19 +2888,21 @@
       ],
       "source_urls": [
         "https://github.com/PapirusDevelopmentTeam/papirus-icon-theme/blob/bf539287ef5dc18529424a02cccee76175920a6f/Papirus/64x64/apps/distributor-logo-ubuntu-studio.svg",
-        "https://ubuntustudio.org/wiki/content/ubuntu-studio/UbuntuStudio/Artwork/"
+        "https://ubuntustudio.org/wiki/content/ubuntu-studio/UbuntuStudio/Artwork/",
+        "https://ubuntustudio.org/wiki/content/ubuntu-studio/ubuntustudio/artwork/NewBrand/"
       ],
       "assets": [
         "linux/ubuntu-studio/papirus-ubuntu-studio.svg",
-        "linux/ubuntu-studio/official-studio-icon-2022_RGB.png"
+        "linux/ubuntu-studio/official-studio-icon-2022_RGB.png",
+        "linux/ubuntu-studio/official-studio-2022-square.png"
       ],
-      "preferred_asset": "linux/ubuntu-studio/papirus-ubuntu-studio.svg",
+      "preferred_asset": "linux/ubuntu-studio/official-studio-2022-square.png",
       "native_variants": [
         "color",
         "light"
       ],
-      "notes_en": "Colored Papirus mark and official 2022 white standalone symbol.",
-      "notes_zh": "保留 Papirus 彩色徽记和官方 2022 白色独立符号。"
+      "notes_en": "The legacy Papirus mark and the 2022 official white and color square artwork.",
+      "notes_zh": "保留 Papirus 旧版、2022 官方白色符号和彩色方形图标。"
     },
     {
       "id": "ultimate-edition",
@@ -3402,6 +3404,71 @@
       ],
       "notes_en": "A dedicated Iconify Windows Server entry was not found. The Microsoft Corporation wordmark is preserved from the Wikimedia Commons file page, which records the 2017 artwork as public domain. The Wikimedia page labels Windows Server 2025 as unofficial, so that candidate was excluded.",
       "notes_zh": "未找到 Iconify 专用 Windows Server 条目。保留 Wikimedia Commons 文件页中的 Microsoft Corporation 名称标志；该页将 2017 图形标为公共领域。Commons 页面将 Windows Server 2025 标为非官方，因此排除该候选。"
+    },
+    {
+      "id": "opensuse-leap",
+      "name": "openSUSE Leap",
+      "kind": "distribution-brand",
+      "status": "collected",
+      "queries": [
+        "openSUSE Leap release artwork and distribution-logos package"
+      ],
+      "source_classes": [
+        "iconify",
+        "official-brand"
+      ],
+      "source_urls": [
+        "https://news.opensuse.org/2024/06/12/leap-unveils-choices-for-users/",
+        "https://github.com/openSUSE/distribution-logos/blob/5ec3cf8bfb9e55ce9fe4b922dc9b414b5f7fb960/Leap/square-hicolor.svg"
+      ],
+      "assets": [
+        "linux/opensuse-leap/selfhst-opensuse-leap.svg",
+        "linux/opensuse-leap/selfhst-opensuse-leap-light.svg",
+        "linux/opensuse-leap/selfhst-opensuse-leap-dark.svg",
+        "linux/opensuse-leap/official-leap.svg"
+      ],
+      "preferred_asset": "linux/opensuse-leap/official-leap.svg",
+      "native_variants": [
+        "color",
+        "light",
+        "dark"
+      ],
+      "notes_en": "Preserves artwork from both sides of the branding change.",
+      "notes_zh": "保留换标前后的图标。"
+    },
+    {
+      "id": "opensuse-tumbleweed",
+      "name": "openSUSE Tumbleweed",
+      "kind": "distribution-brand",
+      "status": "collected",
+      "queries": [
+        "openSUSE Tumbleweed release artwork and distribution-logos package"
+      ],
+      "source_classes": [
+        "iconify",
+        "official-brand"
+      ],
+      "source_urls": [
+        "https://cdn.opensuse.org/tumbleweed/iso/Changes.2024/Changes.20241024.txt",
+        "https://github.com/openSUSE/distribution-logos/blob/e775f1db62c7f06cbf20db84910ec3a03f69fb22/Tumbleweed/square-hicolor.svg",
+        "https://github.com/openSUSE/distribution-logos/blob/7c534b427599427e91f46f56bcdaf923b96aa317/Tumbleweed/square-hicolor.svg"
+      ],
+      "assets": [
+        "linux/opensuse-tumbleweed/selfhst-opensuse-tumbleweed.svg",
+        "linux/opensuse-tumbleweed/selfhst-opensuse-tumbleweed-light.svg",
+        "linux/opensuse-tumbleweed/selfhst-opensuse-tumbleweed-dark.svg",
+        "linux/opensuse-tumbleweed/official-tumbleweed.svg",
+        "linux/opensuse-tumbleweed/official-tumbleweed-legacy.svg"
+      ],
+      "preferred_asset": "linux/opensuse-tumbleweed/official-tumbleweed.svg",
+      "native_variants": [
+        "original",
+        "light",
+        "dark",
+        "color"
+      ],
+      "notes_en": "Preserves artwork from both sides of the branding change.",
+      "notes_zh": "保留换标前后的图标。"
     }
   ],
   "exclusions": [
@@ -3419,5 +3486,5 @@
     }
   ],
   "variant_policy": "Save available native artwork; absence means no matching native variant was identified in the inspected source. Do not manufacture recolored copies.",
-  "updated_at": "2026-11-16T02:41:00+00:00"
+  "updated_at": "2026-12-15T07:25:54+00:00"
 }

@@ -1,13 +1,13 @@
 {
   "schema_version": 2,
-  "checked_at": "2026-11-20T04:07:00+00:00",
+  "checked_at": "2026-12-15T07:25:54+00:00",
   "status": "passed",
   "counts": {
     "systems": 179,
-    "assets": 339,
+    "assets": 343,
     "formats": {
-      "svg": 323,
-      "png": 16
+      "svg": 326,
+      "png": 17
     },
     "platforms": {
       "linux": 114,
@@ -21,7 +21,7 @@
       "desktop": 11
     },
     "variants": {
-      "color": 162,
+      "color": 166,
       "light": 74,
       "dark": 71,
       "original": 30,
@@ -30,7 +30,7 @@
     }
   },
   "original_assets_unchanged": 135,
-  "checked_assets": 339,
+  "checked_assets": 343,
   "checks": [
     {
       "path": "linux/generic/selfhst-linux.svg",
@@ -4094,6 +4094,54 @@
         "no-script-text-font-or-embedded-raster"
       ],
       "render_check": "passed: ImageMagick 16x16 and 64x64, alpha_max=1; Slint intrinsic 24x24 decode regression"
+    },
+    {
+      "path": "linux/opensuse-leap/official-leap.svg",
+      "format": "svg",
+      "sha256": "passed",
+      "source_artwork": "unmodified-publisher-original",
+      "structural_checks": [
+        "xml",
+        "positive-viewport",
+        "local-rendering-references",
+        "no-script-text-font-or-embedded-raster"
+      ]
+    },
+    {
+      "path": "linux/opensuse-tumbleweed/official-tumbleweed.svg",
+      "format": "svg",
+      "sha256": "passed",
+      "source_artwork": "unmodified-publisher-original",
+      "structural_checks": [
+        "xml",
+        "positive-viewport",
+        "local-rendering-references",
+        "no-script-text-font-or-embedded-raster"
+      ]
+    },
+    {
+      "path": "linux/opensuse-tumbleweed/official-tumbleweed-legacy.svg",
+      "format": "svg",
+      "sha256": "passed",
+      "source_artwork": "unmodified-publisher-original",
+      "structural_checks": [
+        "xml",
+        "positive-viewport",
+        "local-rendering-references",
+        "no-script-text-font-or-embedded-raster"
+      ]
+    },
+    {
+      "path": "linux/ubuntu-studio/official-studio-2022-square.png",
+      "format": "png",
+      "sha256": "passed",
+      "source_artwork": "unmodified-publisher-original",
+      "structural_checks": [
+        "png-signature",
+        "positive-dimensions",
+        "chunk-crc",
+        "complete-iend"
+      ]
     }
   ],
   "rendering": {
@@ -4101,11 +4149,11 @@
       16,
       64
     ],
-    "successful_renders": 678,
-    "nonempty_renders": 678,
+    "successful_renders": 686,
+    "nonempty_renders": 686,
     "tool": "ImageMagick",
     "source_artwork_unmodified": false,
-    "source_artwork_note": "Existing files unchanged; classic Simple Icons currentColor path/viewBox unchanged with a blue wrapper default."
+    "source_artwork_note": "Existing files unchanged; classic Simple Icons currentColor path/viewBox unchanged with a blue wrapper default. Four official version assets were added as publisher-original bytes and rendered at 16 and 64 px."
   },
   "visual_review": {
     "new_asset_count": 193,
@@ -4132,11 +4180,11 @@
     "official_assets_have_explicit_publisher_status": true
   },
   "observed_svg_tags": {
-    "svg": 323,
-    "path": 1176,
+    "svg": 326,
+    "path": 1179,
     "g": 88,
     "rect": 43,
-    "defs": 47,
+    "defs": 48,
     "clipPath": 41,
     "linearGradient": 66,
     "stop": 326,
@@ -4146,11 +4194,11 @@
     "feGaussianBlur": 13,
     "ellipse": 7,
     "title": 9,
-    "metadata": 6,
-    "RDF": 6,
-    "Work": 6,
-    "format": 6,
-    "type": 6,
+    "metadata": 7,
+    "RDF": 7,
+    "Work": 7,
+    "format": 7,
+    "type": 7,
     "creator": 1,
     "Agent": 3,
     "license": 1,
@@ -4160,7 +4208,7 @@
     "description": 1,
     "License": 1,
     "permits": 3,
-    "namedview": 1,
+    "namedview": 2,
     "style": 4,
     "polygon": 4,
     "use": 2

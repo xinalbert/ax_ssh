@@ -859,14 +859,18 @@ callback 竞争。按 Tab 归属的 terminal connection notice 刻意继续保�
     `kern.osproductversion` 有界读取本机产品版本。本机 Linux 发行版按
     `ID` 识别，不按 `ID_LIKE` 继承母发行版图标。远端 release 中可识别的发行版/版本名
     优先选择自己的图标，已知 Linux 但无法识别专用图标时才使用 Tux。
-    `assets/os-icons/catalog.json` 统一保存三类系统家族、113 个 Linux 条目和 12 个 Windows
+    openSUSE Leap、openSUSE Tumbleweed 和 Ubuntu Studio 依据本机 `VERSION_ID` 或远端及缓存
+    release 选择图标。SSH 解析在 `PRETTY_NAME` 等于无版本的产品名称时保留数字 `VERSION_ID`。
+    应用层以 Leap 15.6、Tumbleweed 快照 20241024 和 Ubuntu Studio 22.04 为新图标的起点，
+    版本不可用时使用新版图标。
+    `assets/os-icons/catalog.json` 统一保存三类系统家族、116 个 Linux 条目和 12 个 Windows
     版本/世代选项及十个 macOS 版本的规范标识、显示名称、识别别名及图标路径。macOS 自动模式按
     本机或已认证 SSH 返回的产品版本选择 High Sierra、Mojave、Catalina、Big Sur、Monterey、
     Ventura、Sonoma、Sequoia、Tahoe 或 Golden Gate。未知版本和只有 Darwin 内核版本时显示
     通用 macOS 图标。Windows 根据明确产品名区分
     XP、Vista、7、8、8.1、10、11 与 Server；Server 2003/2008 使用经典旗帜。
     同一图形世代共用资源并保留具体 release。未知版本和本机尚未探测版本时使用通用标识，
-    不根据内核 `10.0` 猜测桌面版本，Linux/WSL 身份优先。自动检测的旧 `windows` 和 `macos` 缓存按
+    不根据内核 `10.0` 猜测桌面版本，Linux/WSL 身份优先。支持区分版本的 Windows、macOS 和 Linux 旧缓存按
     已保存 release 细化侧栏、标签、聚焦会话摘要和编辑器预览，手动选择仍优先，不改写缓存。
     离线 `scripts/generate_system_icons.py` 生成私有 Rust
     识别常量、config 校验与有界可搜索选择器共用的领域选择表、侧栏/标签共用的 `SystemPlatformIcon`

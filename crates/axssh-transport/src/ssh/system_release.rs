@@ -21,6 +21,21 @@ pub(super) fn parse(output: &[u8]) -> Option<String> {
     }
     let candidate = pretty
         .filter(|value| !value.is_empty())
+        .map(|pretty| {
+            // Some distros use their unversioned product name as PRETTY_NAME.
+            if let Some(version) = version.as_deref().filter(|version| {
+                name.as_deref() == Some(pretty.as_str())
+                    && !version.is_empty()
+                    && version
+                        .bytes()
+                        .all(|byte| byte.is_ascii_digit() || byte == b'.')
+                    && !pretty.split_whitespace().any(|word| word == *version)
+            }) {
+                format!("{pretty} {version}")
+            } else {
+                pretty
+            }
+        })
         .or_else(|| match (name, version) {
             (Some(name), Some(version)) if !name.is_empty() && !version.is_empty() => {
                 Some(format!("{name} {version}"))
@@ -55,6 +70,21 @@ mod tests {
         assert_eq!(
             parse(b"NAME=\"Ubuntu\"\nVERSION_ID=\"24.04\"\nPRETTY_NAME=\"Ubuntu 24.04 LTS\"\n"),
             Some("Ubuntu 24.04 LTS".to_owned())
+        );
+    }
+
+    #[test]
+    fn retains_the_numeric_version_of_an_unversioned_pretty_name() {
+        assert_eq!(
+            parse(
+                b"NAME=\"openSUSE Tumbleweed\"\nPRETTY_NAME=\"openSUSE Tumbleweed\"\nVERSION_ID=\"20241023\"\n"
+            )
+            .as_deref(),
+            Some("openSUSE Tumbleweed 20241023")
+        );
+        assert_eq!(
+            parse(b"NAME=\"Example 2\"\nPRETTY_NAME=\"Example 2\"\nVERSION_ID=2").as_deref(),
+            Some("Example 2")
         );
     }
 

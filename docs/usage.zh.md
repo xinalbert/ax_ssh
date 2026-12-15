@@ -290,7 +290,11 @@ Tab 与 pane/window 布局，并通过正常的信任与认证流程启动新 wo
 **View > Toggle Session Sidebar** 可在展开侧栏和图标窄栏之间切换。用侧栏按钮、菜单或快捷键
 展开时，搜索框会自动聚焦，可以直接输入。Group 使用文件夹图标，已识别的
 服务器使用识别到的系统图标。Ubuntu、Debian、Fedora、Rocky Linux、openSUSE 等 Linux
-发行版优先使用自己的图标；Linux 未识别到专用图标时才使用 Tux。Local Shell 入口和标签使用本机操作系统图标，
+发行版优先使用自己的图标；Linux 未识别到专用图标时才使用 Tux。自动模式从 openSUSE Leap 15.6、
+Tumbleweed 快照 20241024 和 Ubuntu Studio 22.04 起使用新版图标，识别到更早的版本时使用旧版。
+缺少版本时显示新版。Ubuntu Studio 的版本规则以 release 明确报告该发行版为前提，只报告 Ubuntu
+的安装使用 Ubuntu 图标。两代图标也都可以手动选择。
+Local Shell 入口和标签使用本机操作系统图标，
 不受所选 shell 或标签名称影响；不支持的系统回退为终端图标。悬停可查看名称
 和连接详情；键盘焦点和无障碍标签保留各操作身份。窄栏仍支持 Group 展开和相同行右键
 菜单；两种侧栏形态中文件夹与右侧展开箭头均保留 8px 间隔。Settings 移除旧的收起组名文字选项，

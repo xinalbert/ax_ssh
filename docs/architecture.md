@@ -1465,8 +1465,14 @@ tab-local terminal connection notice deliberately remains non-blocking.
     `ID` and does not inherit an `ID_LIKE` parent icon. Known distribution
     names/editions in remote release labels select their own artwork; known Linux
     without a recognized dedicated mark uses Tux.
+    AxSSH uses local `VERSION_ID` or the cached/remote release label to choose
+    artwork for openSUSE Leap, openSUSE Tumbleweed and Ubuntu Studio. The SSH
+    release parser preserves a numeric `VERSION_ID` when `PRETTY_NAME` equals
+    the unversioned product name. The app owns the artwork cutovers (Leap 15.6,
+    Tumbleweed snapshot 20241024 and Ubuntu Studio 22.04) and uses current artwork
+    when the version is unavailable.
     `assets/os-icons/catalog.json` owns canonical IDs, display names, aliases and
-    icon paths for the three families, 113 Linux entries and 12 Windows version/
+    icon paths for the three families, 116 Linux entries and 12 Windows version/
     generation choices, plus ten macOS release icons. macOS automatic mode
     maps the local or authenticated SSH product version to High Sierra, Mojave,
     Catalina, Big Sur, Monterey, Ventura, Sonoma, Sequoia, Tahoe or Golden Gate.
@@ -1476,7 +1482,7 @@ tab-local terminal connection notice deliberately remains non-blocking.
     Within each artwork generation, products share a symbol and retain their
     release labels. Unknown versions and undetected local Windows use the generic
     mark; kernel `10.0` alone never selects a desktop version. Linux/WSL identity
-    takes priority. Old automatic `windows` and `macos` caches are refined from their stored
+    takes priority. Old automatic Windows, macOS and versioned Linux caches are refined from their stored
     release in sidebar, tabs, focused-session summaries and editor previews;
     manual choices still win and the stored detection is unchanged. The offline
     `scripts/generate_system_icons.py` generates private Rust recognition constants,

@@ -809,9 +809,10 @@
       "assets": [
         "linux/opensuse-leap/selfhst-opensuse-leap.svg",
         "linux/opensuse-leap/selfhst-opensuse-leap-light.svg",
-        "linux/opensuse-leap/selfhst-opensuse-leap-dark.svg"
+        "linux/opensuse-leap/selfhst-opensuse-leap-dark.svg",
+        "linux/opensuse-leap/official-leap.svg"
       ],
-      "preferred_asset": "linux/opensuse-leap/selfhst-opensuse-leap.svg",
+      "preferred_asset": "linux/opensuse-leap/official-leap.svg",
       "kind": "distribution-brand",
       "saved_text_kinds": [
         "symbol"
@@ -847,9 +848,11 @@
       "assets": [
         "linux/opensuse-tumbleweed/selfhst-opensuse-tumbleweed.svg",
         "linux/opensuse-tumbleweed/selfhst-opensuse-tumbleweed-light.svg",
-        "linux/opensuse-tumbleweed/selfhst-opensuse-tumbleweed-dark.svg"
+        "linux/opensuse-tumbleweed/selfhst-opensuse-tumbleweed-dark.svg",
+        "linux/opensuse-tumbleweed/official-tumbleweed.svg",
+        "linux/opensuse-tumbleweed/official-tumbleweed-legacy.svg"
       ],
-      "preferred_asset": "linux/opensuse-tumbleweed/selfhst-opensuse-tumbleweed.svg",
+      "preferred_asset": "linux/opensuse-tumbleweed/official-tumbleweed.svg",
       "kind": "distribution-brand",
       "saved_text_kinds": [
         "symbol"
@@ -2668,13 +2671,14 @@
       "kind": "distribution",
       "directory": "linux/ubuntu-studio",
       "text_kind": "symbol",
-      "notes_en": "Colored Papirus mark and official 2022 white standalone symbol.",
-      "notes_zh": "保留 Papirus 彩色徽记和官方 2022 白色独立符号。",
+      "notes_en": "The legacy Papirus mark and the 2022 official white and color square artwork.",
+      "notes_zh": "保留 Papirus 旧版、2022 官方白色符号和彩色方形图标。",
       "assets": [
         "linux/ubuntu-studio/papirus-ubuntu-studio.svg",
-        "linux/ubuntu-studio/official-studio-icon-2022_RGB.png"
+        "linux/ubuntu-studio/official-studio-icon-2022_RGB.png",
+        "linux/ubuntu-studio/official-studio-2022-square.png"
       ],
-      "preferred_asset": "linux/ubuntu-studio/papirus-ubuntu-studio.svg",
+      "preferred_asset": "linux/ubuntu-studio/official-studio-2022-square.png",
       "saved_text_kinds": [
         "symbol"
       ]
@@ -10012,9 +10016,96 @@
       "source_class": "iconify",
       "format": "svg",
       "wrapper_color": "#00adef"
+    },
+    {
+      "path": "linux/opensuse-leap/official-leap.svg",
+      "system_id": "opensuse-leap",
+      "collection": "official-branding",
+      "variant": "color",
+      "presentation": "mark",
+      "text_kind": "symbol",
+      "format": "svg",
+      "source_class": "official-brand",
+      "source_url": "https://github.com/openSUSE/distribution-logos/blob/5ec3cf8bfb9e55ce9fe4b922dc9b414b5f7fb960/Leap/square-hicolor.svg",
+      "download_url": "https://raw.githubusercontent.com/openSUSE/distribution-logos/5ec3cf8bfb9e55ce9fe4b922dc9b414b5f7fb960/Leap/square-hicolor.svg",
+      "width": 128.0,
+      "height": 128.0,
+      "sha256": "7f75a6bd8ad68021dceaadff1ebb54943858a8832e140721680b53aca0935f9c",
+      "upstream_hidden": false,
+      "transformation": "none",
+      "revision": "5ec3cf8bfb9e55ce9fe4b922dc9b414b5f7fb960",
+      "source_artifact_name": "square-hicolor.svg",
+      "branding_terms_url": "https://www.rpmfind.net/linux/RPM/opensuse/15.6/noarch/distribution-logos-openSUSE-Leap-20240404-lp156.3.2.noarch.html",
+      "asset_license_status": "CC-BY-SA-4.0",
+      "copyright_holder": "openSUSE Project and contributors"
+    },
+    {
+      "path": "linux/opensuse-tumbleweed/official-tumbleweed.svg",
+      "system_id": "opensuse-tumbleweed",
+      "collection": "official-branding",
+      "variant": "color",
+      "presentation": "mark",
+      "text_kind": "symbol",
+      "format": "svg",
+      "source_class": "official-brand",
+      "source_url": "https://github.com/openSUSE/distribution-logos/blob/e775f1db62c7f06cbf20db84910ec3a03f69fb22/Tumbleweed/square-hicolor.svg",
+      "download_url": "https://raw.githubusercontent.com/openSUSE/distribution-logos/e775f1db62c7f06cbf20db84910ec3a03f69fb22/Tumbleweed/square-hicolor.svg",
+      "width": 128.0,
+      "height": 128.0,
+      "sha256": "7ddf32c120e675c7865c4f021d3e379be615da044dc7ca997b3f1bd4fd61b06e",
+      "upstream_hidden": false,
+      "transformation": "none",
+      "revision": "e775f1db62c7f06cbf20db84910ec3a03f69fb22",
+      "source_artifact_name": "square-hicolor.svg",
+      "branding_terms_url": "https://fr2.rpmfind.net/linux/RPM/opensuse/tumbleweed/noarch/distribution-logos-openSUSE-Tumbleweed-20250203-2.2.noarch.html",
+      "asset_license_status": "CC-BY-SA-4.0",
+      "copyright_holder": "openSUSE Project and contributors"
+    },
+    {
+      "path": "linux/opensuse-tumbleweed/official-tumbleweed-legacy.svg",
+      "system_id": "opensuse-tumbleweed",
+      "collection": "official-branding",
+      "variant": "color",
+      "presentation": "mark",
+      "text_kind": "symbol",
+      "format": "svg",
+      "source_class": "official-brand",
+      "source_url": "https://github.com/openSUSE/distribution-logos/blob/7c534b427599427e91f46f56bcdaf923b96aa317/Tumbleweed/square-hicolor.svg",
+      "download_url": "https://raw.githubusercontent.com/openSUSE/distribution-logos/7c534b427599427e91f46f56bcdaf923b96aa317/Tumbleweed/square-hicolor.svg",
+      "width": 128.0,
+      "height": 128.0,
+      "sha256": "eb4e93e98270ba8d9436d101bfe9c486278a2258db6536238193d8d4942f3a49",
+      "upstream_hidden": false,
+      "transformation": "none",
+      "revision": "7c534b427599427e91f46f56bcdaf923b96aa317",
+      "source_artifact_name": "square-hicolor.svg",
+      "branding_terms_url": "https://fr2.rpmfind.net/linux/RPM/opensuse/tumbleweed/noarch/distribution-logos-openSUSE-Tumbleweed-20250203-2.2.noarch.html",
+      "asset_license_status": "CC-BY-SA-4.0",
+      "copyright_holder": "openSUSE Project and contributors"
+    },
+    {
+      "path": "linux/ubuntu-studio/official-studio-2022-square.png",
+      "system_id": "ubuntu-studio",
+      "collection": "official-branding",
+      "variant": "color",
+      "presentation": "mark",
+      "text_kind": "symbol",
+      "format": "png",
+      "source_class": "official-brand",
+      "source_url": "https://ubuntustudio.org/wiki/content/ubuntu-studio/ubuntustudio/artwork/NewBrand/",
+      "download_url": "https://raw.githubusercontent.com/UbuntuStudio-Official/ubuntustudio-website/main/wiki/content/_assets/ubuntustudio_org/branding/UbuntuStudio-logo-2022_square.png",
+      "width": 512,
+      "height": 512,
+      "sha256": "be2b0a8fc6c5e8f1dc0f29aa3d79c9b0925857c2aa36cc7bc9752a7aa99f4680",
+      "upstream_hidden": false,
+      "transformation": "none",
+      "source_artifact_name": "UbuntuStudio-logo-2022_square.png",
+      "branding_terms_url": "https://ubuntustudio.org/wiki/content/ubuntu-studio/ubuntustudio/artwork/NewBrand/",
+      "asset_license_status": "not-explicitly-stated",
+      "copyright_holder": "Ubuntu Studio project / brand owner"
     }
   ],
-  "updated_at": "2026-11-16T02:41:00+00:00",
+  "updated_at": "2026-12-15T07:25:54+00:00",
   "search_urls": [
     "https://icon-sets.iconify.design/?query=Linux",
     "https://icon-sets.iconify.design/?query=macOS",
@@ -10024,10 +10115,10 @@
   "coverage_report": "search-coverage.json",
   "counts": {
     "systems": 179,
-    "assets": 339,
+    "assets": 343,
     "formats": {
-      "svg": 323,
-      "png": 16
+      "svg": 326,
+      "png": 17
     },
     "platforms": {
       "linux": 114,
@@ -10041,7 +10132,7 @@
       "desktop": 11
     },
     "variants": {
-      "color": 162,
+      "color": 166,
       "light": 74,
       "dark": 71,
       "original": 30,

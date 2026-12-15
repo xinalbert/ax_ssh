@@ -2,7 +2,7 @@
 
 [中文说明](README.zh.md) · [Name index](names.md) · [Offline preview](preview.html) · [Source manifest](manifest.json) · [Search coverage / gaps](search-coverage.json) · [Checks](validation.json)
 
-**339 files** (323 SVG, 16 PNG) cover **179 system/platform entries**. Open `preview.html` locally to compare the icons on white and dark backgrounds.
+**343 files** (326 SVG, 17 PNG) cover **179 system/platform entries**. Open `preview.html` locally to compare the icons on white and dark backgrounds.
 
 Sources include [Iconify](https://icon-sets.iconify.design/?query=Linux), project websites/brand pages/official repositories, [Papirus](https://github.com/PapirusDevelopmentTeam/papirus-icon-theme), and [Font Logos](https://github.com/lukas-w/font-logos). Symbols are preferred, with native letter emblems retained. Full-name exceptions are explicitly marked. Native SVG/PNG bytes are unchanged; Iconify bodies only receive an SVG wrapper. No logo was cropped. The new historical Simple Icons flag retains its currentColor path with a blue SVG wrapper default; the previous source-colored artwork is unchanged.
 
@@ -22,14 +22,20 @@ Sources include [Iconify](https://icon-sets.iconify.design/?query=Linux), projec
 
 `linux/generic/` contains Tux; Windows subdirectories preserve Windows Server, Windows 8/11 and the legacy flag. `licenses/` contains collection licenses and publisher notices/policies. Entries are not all distributions; the manifest `kind` records their actual category.
 
-[catalog.json](catalog.json) defines 138 application icon IDs, display names,
-recognition aliases and asset paths covering three system families, 113 Linux entries,
+[catalog.json](catalog.json) defines 141 application icon IDs, display names,
+recognition aliases and asset paths covering three system families, 116 Linux entries,
 12 Windows version/generation choices, and ten macOS release icons.
 The [name index](names.md) provides a searchable table and generation commands.
 Rust recognition and the shared Slint icon component are generated from this
 catalog. Known Linux distributions use their own artwork; `linux` uses Tux as
 the fallback. Default display preserves source colors, while the existing
 `system_icons_follow_theme` configuration enables theme tinting.
+
+openSUSE Leap uses its new artwork from 15.6 and Tumbleweed from snapshot
+20241024. Ubuntu Studio uses its official square mark from 22.04. Earlier
+identified releases use the corresponding classic artwork. The picker includes
+both generations, and automatic selection uses the current mark when it knows
+the distribution but lacks a version.
 
 Windows automatic mapping distinguishes XP, Vista, 7, 8, 8.1, 10, 11 and Server. XP/Vista/7 and Server 2003/2008 use a shared historical flag silhouette; 8/8.1/10 and modern Server use the perspective window; 11 uses square panes. Windows 95/98/Me/2000 retain the older flag. Versions within an artwork generation share art and keep their product names. Unknown versions retain `windows`; no desktop version is inferred from kernel `10.0`. Local Windows stays generic unless manually selected. Existing automatic `windows` caches are refined from their stored release for display; manual choices retain priority.
 
@@ -158,9 +164,9 @@ SVG XML, viewBoxes or explicit dimensions, hashes, internal references and absen
 | openSUSE | distribution-brand | [selfhst-opensuse.svg](linux/opensuse/selfhst-opensuse.svg) | color, light, dark | symbol |
 | openSUSE ALP | distribution-brand | [selfhst-opensuse-alp.svg](linux/opensuse-alp/selfhst-opensuse-alp.svg) | color, light, dark | symbol |
 | openSUSE Evergreen | distribution-brand | [selfhst-opensuse-evergreen.svg](linux/opensuse-evergreen/selfhst-opensuse-evergreen.svg) | color, light, dark | symbol |
-| openSUSE Leap | distribution-brand | [selfhst-opensuse-leap.svg](linux/opensuse-leap/selfhst-opensuse-leap.svg) | color, light, dark | symbol |
+| openSUSE Leap | distribution-brand | [official-leap.svg](linux/opensuse-leap/official-leap.svg) | color, light, dark | symbol |
 | openSUSE Step | distribution-brand | [selfhst-opensuse-step.svg](linux/opensuse-step/selfhst-opensuse-step.svg) | color, light, dark | symbol |
-| openSUSE Tumbleweed | distribution-brand | [selfhst-opensuse-tumbleweed.svg](linux/opensuse-tumbleweed/selfhst-opensuse-tumbleweed.svg) | original, light, dark | symbol |
+| openSUSE Tumbleweed | distribution-brand | [official-tumbleweed.svg](linux/opensuse-tumbleweed/official-tumbleweed.svg) | color, original, light, dark | symbol |
 | Oracle Linux | distribution | [official-oracle-linux.png](linux/oracle-linux/official-oracle-linux.png) | color | wordmark |
 | Parabola GNU/Linux-libre | distribution | [fontlogos-parabola.svg](linux/parabola/fontlogos-parabola.svg) | original | lettermark |
 | Parrot OS | distribution-brand | [thesvg-color-parrot-security.svg](linux/parrot-os/thesvg-color-parrot-security.svg) | color | symbol |
@@ -191,7 +197,7 @@ SVG XML, viewBoxes or explicit dimensions, hashes, internal references and absen
 | Ubuntu | distribution-brand | [selfhst-ubuntu.svg](linux/ubuntu/selfhst-ubuntu.svg) | color, light, dark, light (badge), dark (badge) | symbol |
 | Ubuntu Budgie | distribution | [papirus-ubuntu-budgie.svg](linux/ubuntu-budgie/papirus-ubuntu-budgie.svg) | color, light | symbol |
 | Ubuntu MATE | distribution-brand | [thesvg-color-ubuntu-mate.svg](linux/ubuntu-mate/thesvg-color-ubuntu-mate.svg) | color | symbol |
-| Ubuntu Studio | distribution | [papirus-ubuntu-studio.svg](linux/ubuntu-studio/papirus-ubuntu-studio.svg) | color, light | symbol |
+| Ubuntu Studio | distribution | [official-studio-2022-square.png](linux/ubuntu-studio/official-studio-2022-square.png) | color, light | symbol |
 | Ultimate Edition | distribution | [papirus-ultimate-edition.svg](linux/ultimate-edition/papirus-ultimate-edition.svg) | color | lettermark |
 | UnionTech UOS | distribution | [official-uos.png](linux/uos/official-uos.png) | color | wordmark |
 | Vanilla OS | distribution | [papirus-vanilla-os.svg](linux/vanilla-os/papirus-vanilla-os.svg) | color | symbol |
