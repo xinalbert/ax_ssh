@@ -109,7 +109,9 @@ fn schedule_pending_ui_refresh(
                 .find(|tab| tab.kind == "settings")
                 .map(|tab| tab.id.to_string())
                 .unwrap_or_default();
-            apply_workspace_tab_rows(&ui, visible_workspace_tab_rows(view.tabs));
+            if apply_workspace_tab_rows(&ui, visible_workspace_tab_rows(view.tabs)) {
+                refresh_session_navigation(&ui, &state_for_ui);
+            }
             let forwarding_profile_indices = view
                 .forwarding_profiles
                 .iter()
@@ -160,7 +162,9 @@ fn schedule_pending_ui_refresh(
         }
         for (weak, tabs) in tab_views {
             if let Some(ui) = weak.upgrade() {
-                apply_workspace_tab_rows(&ui, visible_workspace_tab_rows(tabs));
+                if apply_workspace_tab_rows(&ui, visible_workspace_tab_rows(tabs)) {
+                    refresh_session_navigation(&ui, &state_for_ui);
+                }
                 applied_view_count = applied_view_count.saturating_add(1);
             }
         }
@@ -235,6 +239,11 @@ pub(in crate::app) fn visible_workspace_tab_rows(
                 ("", "")
             };
             WorkspaceTabRow {
+                profile_id: tab
+                    .profile_id
+                    .map(|id| id.to_string())
+                    .unwrap_or_default()
+                    .into(),
                 id: tab.id.to_string().into(),
                 title_spinner: spinner.into(),
                 title_without_spinner: title_without_spinner.into(),
@@ -298,12 +307,20 @@ pub(super) fn system_platform(release: &str) -> &'static str {
     system_icons::platform_for_release(release)
 }
 
-pub(super) fn apply_workspace_tab_rows(ui: &AppWindow, tabs: Vec<WorkspaceTabRow>) {
-    if let Some(model) =
-        refresh_workspace_rows(ui.get_workspace_tabs(), tabs, |old, new| old.id == new.id)
-    {
+pub(super) fn apply_workspace_tab_rows(ui: &AppWindow, tabs: Vec<WorkspaceTabRow>) -> bool {
+    let current = ui.get_workspace_tabs();
+    let navigation_changed = !ui.get_detached_window()
+        && (current.row_count() != tabs.len()
+            || current.iter().zip(&tabs).any(|(old, new)| {
+                old.id != new.id
+                    || old.profile_id != new.profile_id
+                    || (!new.profile_id.is_empty()
+                        && sidebar_tab_title(&old) != sidebar_tab_title(new))
+            }));
+    if let Some(model) = refresh_workspace_rows(current, tabs, |old, new| old.id == new.id) {
         ui.set_workspace_tabs(model);
     }
+    navigation_changed
 }
 
 pub(super) fn apply_forwarding_manager_rows(ui: &AppWindow, rows: Vec<ForwardingManagerRow>) {

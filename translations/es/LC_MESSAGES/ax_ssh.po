@@ -955,6 +955,9 @@ msgstr "No hay conexiones guardadas"
 msgid "No saved password"
 msgstr "No hay contraseña guardada"
 
+msgid "Open connections for {0}"
+msgstr "Conexiones abiertas de {0}"
+
 msgid "No saved servers"
 msgstr "No hay servidores guardados"
 

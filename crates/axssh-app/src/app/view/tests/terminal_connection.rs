@@ -118,6 +118,7 @@ fn sidebar_connection_moves_focus_before_login_and_does_not_buffer_enter() {
                 name: "Servers".into(),
                 group_name: "Servers".into(),
                 profiles: ModelRc::new(VecModel::from(vec![SessionProfileRow {
+                    links: ModelRc::default(),
                     id: "server".into(),
                     name: "Server".into(),
                     ..Default::default()

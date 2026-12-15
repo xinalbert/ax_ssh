@@ -613,6 +613,7 @@ pub(super) enum TerminalConnectionId {
 }
 
 pub(super) struct WorkspaceTabSummary {
+    pub(super) profile_id: Option<Uuid>,
     pub(super) id: Uuid,
     pub(super) title: String,
     pub(super) kind: &'static str,

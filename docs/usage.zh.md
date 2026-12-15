@@ -13,6 +13,8 @@ cargo run --locked
 
 ## 创建并连接会话
 
+展开侧边栏后，点击服务器行左侧的箭头，可展开或收起这台服务器已打开的连接。点击服务器名称或地址可新建连接，点击下方的连接子项可切换到对应标签页。侧边栏搜索也匹配已打开的连接标题，并展开匹配项所在的服务器。
+
 1. 选择 **File > New Server**，在 macOS 按 `Cmd+N`、Windows/Linux 按 `Ctrl+N`，
    或右击侧栏列表空白区域并选择 **New Server**。可在 **Settings > Shortcuts** 修改该快捷键。
 2. 选择 **SSH**、**Telnet** 或 **Serial**，再填写对应字段。SSH 使用 host、port、

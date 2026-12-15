@@ -955,6 +955,9 @@ msgstr "Aucune connexion enregistrée"
 msgid "No saved password"
 msgstr "Aucun mot de passe enregistré"
 
+msgid "Open connections for {0}"
+msgstr "Connexions ouvertes pour {0}"
+
 msgid "No saved servers"
 msgstr "Aucun serveur enregistré"
 

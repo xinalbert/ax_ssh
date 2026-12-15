@@ -955,6 +955,9 @@ msgstr "Нет сохранённых подключений"
 msgid "No saved password"
 msgstr "Нет сохранённого пароля"
 
+msgid "Open connections for {0}"
+msgstr "Открытые подключения к {0}"
+
 msgid "No saved servers"
 msgstr "Нет сохранённых серверов"
 

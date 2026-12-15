@@ -7,6 +7,10 @@ impl AppState {
         self.tabs
             .iter()
             .map(|tab| WorkspaceTabSummary {
+                profile_id: match &tab.kind {
+                    WorkspaceTabKind::Terminal(terminal) => terminal.profile_id(),
+                    _ => None,
+                },
                 id: tab.id,
                 title: match &tab.kind {
                     WorkspaceTabKind::Terminal(t) if t.connected => {
@@ -543,6 +547,10 @@ impl AppState {
             .iter()
             .filter(|tab| allowed.contains(&tab.id))
             .map(|tab| WorkspaceTabSummary {
+                profile_id: match &tab.kind {
+                    WorkspaceTabKind::Terminal(terminal) => terminal.profile_id(),
+                    _ => None,
+                },
                 id: tab.id,
                 title: tab.title.clone(),
                 kind: tab.kind.name(),

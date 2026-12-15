@@ -13,6 +13,8 @@ cargo run --locked
 
 ## Create and connect to a session
 
+In the expanded sidebar, use the arrow at the left of a server row to expand or collapse its open connections. Click the server name or address to open a new connection, or choose a child row to switch to its tab. The sidebar search also matches open connection titles and expands matching results under their server.
+
 1. Choose **File > New Server**, press `Cmd+N` on macOS or `Ctrl+N` on Windows
    and Linux, or right-click blank sidebar list space and choose **New Server**.
    Change this shortcut in **Settings > Shortcuts**.

@@ -955,6 +955,9 @@ msgstr "저장된 연결 없음"
 msgid "No saved password"
 msgstr "저장된 비밀번호 없음"
 
+msgid "Open connections for {0}"
+msgstr "{0}의 열린 연결"
+
 msgid "No saved servers"
 msgstr "저장된 서버 없음"
 

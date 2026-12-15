@@ -1028,6 +1028,11 @@ export component WorkspaceShell inherits Rectangle {
             background: Theme.panel;
 
             session-navigation := SessionNavigation {
+                active-tab-id: root.view.active_tab_id;
+                activate-tab(id) => {
+                    root.connection-picker-open = false;
+                    root.activate-tab(id);
+                }
                 y: root.apple-platform ? Theme.tab-height : 0px;
                 height: parent.height - self.y;
                 sessions: root.view.sessions;

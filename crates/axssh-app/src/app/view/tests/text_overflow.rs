@@ -1010,6 +1010,7 @@ fn tab_title_braille_spinner_keeps_the_same_font_and_position_across_focus_chang
         for frame in ['⠋', '⠙', '⠹'] {
             let title = format!("{frame} 转换中");
             let row = |id, title| WorkspaceTabSummary {
+                profile_id: None,
                 id,
                 title,
                 kind: "terminal",

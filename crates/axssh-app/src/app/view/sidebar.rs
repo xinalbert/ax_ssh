@@ -13,7 +13,36 @@ pub(in crate::app) fn session_group_rows(
     filter: &str,
     profile_releases: &HashMap<Uuid, String>,
 ) -> Vec<SessionGroupRow> {
+    session_group_rows_with_tabs(sessions, filter, profile_releases, std::iter::empty())
+}
+
+pub(super) fn sidebar_tab_title(tab: &WorkspaceTabRow) -> &str {
+    if tab.title_spinner.is_empty() {
+        tab.title.as_str()
+    } else {
+        tab.title_without_spinner.as_str()
+    }
+}
+
+pub(super) fn session_group_rows_with_tabs(
+    sessions: &SessionStore,
+    filter: &str,
+    profile_releases: &HashMap<Uuid, String>,
+    tabs: impl Iterator<Item = WorkspaceTabRow>,
+) -> Vec<SessionGroupRow> {
     let filter = filter.trim().to_lowercase();
+    let mut links_by_profile = HashMap::<SharedString, Vec<(OpenSessionRow, bool)>>::new();
+    for (index, tab) in tabs.enumerate() {
+        if !tab.profile_id.is_empty() {
+            let title = sidebar_tab_title(&tab);
+            let matches = filter.is_empty() || title.to_lowercase().contains(&filter);
+            let label = format!("#{}  {title}", index + 1).into();
+            links_by_profile
+                .entry(tab.profile_id)
+                .or_default()
+                .push((OpenSessionRow { id: tab.id, label }, matches));
+        }
+    }
     session_groups(sessions)
         .into_iter()
         .filter_map(|group| {
@@ -27,31 +56,40 @@ pub(in crate::app) fn session_group_rows(
             let profiles = group
                 .profiles
                 .into_iter()
-                .filter(|profile| {
-                    filter.is_empty() || group_matches || {
-                        profile.name.to_lowercase().contains(&filter)
-                            || profile_sidebar_details(profile)
-                                .to_lowercase()
-                                .contains(&filter)
-                            || profile_sidebar_endpoint(
-                                profile,
-                                &sessions.settings.workspace.session_mask_character,
-                            )
-                            .to_lowercase()
-                            .contains(&filter)
-                    }
-                })
-                .map(|profile| SessionProfileRow {
-                    id: profile.id.to_string().into(),
-                    name: profile.name.clone().into(),
-                    details: profile_sidebar_details(profile).into(),
-                    endpoint: profile_sidebar_endpoint(
+                .filter_map(|profile| {
+                    let id: SharedString = profile.id.to_string().into();
+                    let details = profile_sidebar_details(profile);
+                    let endpoint = profile_sidebar_endpoint(
                         profile,
                         &sessions.settings.workspace.session_mask_character,
-                    )
-                    .into(),
-                    system_platform: profile_system_platform(profile, profile_releases).into(),
-                    sftp_enabled: profile.ssh().is_some(),
+                    );
+                    let profile_matches = filter.is_empty()
+                        || group_matches
+                        || profile.name.to_lowercase().contains(&filter)
+                        || details.to_lowercase().contains(&filter)
+                        || endpoint.to_lowercase().contains(&filter);
+                    let links = links_by_profile
+                        .remove(&id)
+                        .unwrap_or_default()
+                        .into_iter()
+                        .filter_map(|(link, matches)| (profile_matches || matches).then_some(link))
+                        .collect::<Vec<_>>();
+                    if !profile_matches && links.is_empty() {
+                        return None;
+                    }
+                    Some(SessionProfileRow {
+                        links: if links.is_empty() {
+                            ModelRc::default()
+                        } else {
+                            ModelRc::new(VecModel::from(links))
+                        },
+                        id,
+                        name: profile.name.clone().into(),
+                        details: details.into(),
+                        endpoint: endpoint.into(),
+                        system_platform: profile_system_platform(profile, profile_releases).into(),
+                        sftp_enabled: profile.ssh().is_some(),
+                    })
                 })
                 .collect::<Vec<_>>();
             if !filter.is_empty() && !group_matches && profiles.is_empty() {
@@ -202,7 +240,12 @@ pub(in crate::app) fn refresh_session_models(
             Ok(app) => {
                 let profile_releases = app.profile_system_releases();
                 (
-                    session_group_rows(&app.sessions, &app.session_filter, &profile_releases),
+                    session_group_rows_with_tabs(
+                        &app.sessions,
+                        &app.session_filter,
+                        &profile_releases,
+                        ui.get_workspace_tabs().iter(),
+                    ),
                     group_option_rows(&app.sessions),
                     connection_option_rows(&app.sessions, &profile_releases),
                     app.session_filter.clone(),
@@ -213,14 +256,33 @@ pub(in crate::app) fn refresh_session_models(
                 return;
             }
         };
-        let current = ui.get_sessions();
-        if !update_session_group_model(&current, &rows) {
-            ui.set_sessions(ModelRc::new(VecModel::from(rows)));
-        }
+        apply_session_group_rows(ui, rows);
         ui.set_session_filter(filter.into());
         ui.set_group_options(ModelRc::new(VecModel::from(groups)));
         ui.set_connection_options(ModelRc::new(VecModel::from(options)));
     });
+}
+
+pub(super) fn refresh_session_navigation(ui: &AppWindow, state: &Mutex<AppState>) {
+    let rows = match state.lock() {
+        Ok(app) => session_group_rows_with_tabs(
+            &app.sessions,
+            &app.session_filter,
+            &app.profile_system_releases(),
+            ui.get_workspace_tabs().iter(),
+        ),
+        Err(_) => {
+            ui.set_status("State lock poisoned".into());
+            return;
+        }
+    };
+    apply_session_group_rows(ui, rows);
+}
+
+pub(super) fn apply_session_group_rows(ui: &AppWindow, rows: Vec<SessionGroupRow>) {
+    if !update_session_group_model(&ui.get_sessions(), &rows) {
+        ui.set_sessions(ModelRc::new(VecModel::from(rows)));
+    }
 }
 
 pub(super) fn update_session_group_model(
@@ -242,7 +304,19 @@ pub(super) fn update_session_group_model(
     // disclosure state when only profile data (such as a system icon) changes.
     for (index, row) in rows.iter().enumerate() {
         if current.row_data(index).is_none_or(|previous| {
-            previous.name != row.name || !previous.profiles.iter().eq(row.profiles.iter())
+            previous.name != row.name
+                || previous.profiles.row_count() != row.profiles.row_count()
+                || previous
+                    .profiles
+                    .iter()
+                    .zip(row.profiles.iter())
+                    .any(|(mut old, new)| {
+                        if !old.links.iter().eq(new.links.iter()) {
+                            return true;
+                        }
+                        old.links = new.links.clone();
+                        old != new
+                    })
         }) {
             model.set_row_data(index, row.clone());
         }
