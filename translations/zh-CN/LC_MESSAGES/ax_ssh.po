@@ -955,9 +955,6 @@ msgstr "没有已保存的连接"
 msgid "No saved password"
 msgstr "未保存密码"
 
-msgid "Open connections for {0}"
-msgstr "{0} 的已打开连接"
-
 msgid "No saved servers"
 msgstr "没有已保存的服务器"
 
@@ -1005,6 +1002,9 @@ msgstr "打开新的本地 Shell 标签页"
 
 msgid "Open a saved session or create a new tab."
 msgstr "打开已保存的会话或新建标签页。"
+
+msgid "Open connections for {0}"
+msgstr "{0} 的已打开连接"
 
 msgid "Open directory in SFTP"
 msgstr "在 SFTP 中打开目录"

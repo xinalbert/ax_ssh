@@ -955,9 +955,6 @@ msgstr "No hay conexiones guardadas"
 msgid "No saved password"
 msgstr "No hay contraseña guardada"
 
-msgid "Open connections for {0}"
-msgstr "Conexiones abiertas de {0}"
-
 msgid "No saved servers"
 msgstr "No hay servidores guardados"
 
@@ -1005,6 +1002,9 @@ msgstr "Abrir una nueva pestaña de shell local"
 
 msgid "Open a saved session or create a new tab."
 msgstr "Abra una sesión guardada o cree una pestaña nueva."
+
+msgid "Open connections for {0}"
+msgstr "Conexiones abiertas de {0}"
 
 msgid "Open directory in SFTP"
 msgstr "Abrir directorio en SFTP"

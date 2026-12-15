@@ -955,9 +955,6 @@ msgstr "Немає збережених з’єднань"
 msgid "No saved password"
 msgstr "Немає збереженого пароля"
 
-msgid "Open connections for {0}"
-msgstr "Відкриті підключення до {0}"
-
 msgid "No saved servers"
 msgstr "Немає збережених серверів"
 
@@ -1005,6 +1002,9 @@ msgstr "Відкрити нову вкладку локальної оболон
 
 msgid "Open a saved session or create a new tab."
 msgstr "Відкрийте збережений сеанс або створіть нову вкладку."
+
+msgid "Open connections for {0}"
+msgstr "Відкриті підключення до {0}"
 
 msgid "Open directory in SFTP"
 msgstr "Відкрити каталог у SFTP"

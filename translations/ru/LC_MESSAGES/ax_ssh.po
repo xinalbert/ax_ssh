@@ -955,9 +955,6 @@ msgstr "Нет сохранённых подключений"
 msgid "No saved password"
 msgstr "Нет сохранённого пароля"
 
-msgid "Open connections for {0}"
-msgstr "Открытые подключения к {0}"
-
 msgid "No saved servers"
 msgstr "Нет сохранённых серверов"
 
@@ -1005,6 +1002,9 @@ msgstr "Открыть новую вкладку локальной оболоч
 
 msgid "Open a saved session or create a new tab."
 msgstr "Откройте сохранённый сеанс или создайте новую вкладку."
+
+msgid "Open connections for {0}"
+msgstr "Открытые подключения к {0}"
 
 msgid "Open directory in SFTP"
 msgstr "Открыть каталог в SFTP"

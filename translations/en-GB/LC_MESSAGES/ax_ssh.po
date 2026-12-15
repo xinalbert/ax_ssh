@@ -955,9 +955,6 @@ msgstr "No saved connections"
 msgid "No saved password"
 msgstr "No saved password"
 
-msgid "Open connections for {0}"
-msgstr "Open connections for {0}"
-
 msgid "No saved servers"
 msgstr "No saved servers"
 
@@ -1005,6 +1002,9 @@ msgstr "Open a new local shell tab"
 
 msgid "Open a saved session or create a new tab."
 msgstr "Open a saved session or create a new tab."
+
+msgid "Open connections for {0}"
+msgstr "Open connections for {0}"
 
 msgid "Open directory in SFTP"
 msgstr "Open directory in SFTP"

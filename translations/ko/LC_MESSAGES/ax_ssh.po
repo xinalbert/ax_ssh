@@ -955,9 +955,6 @@ msgstr "저장된 연결 없음"
 msgid "No saved password"
 msgstr "저장된 비밀번호 없음"
 
-msgid "Open connections for {0}"
-msgstr "{0}의 열린 연결"
-
 msgid "No saved servers"
 msgstr "저장된 서버 없음"
 
@@ -1005,6 +1002,9 @@ msgstr "새 로컬 셸 탭 열기"
 
 msgid "Open a saved session or create a new tab."
 msgstr "저장된 세션을 열거나 새 탭을 만드세요."
+
+msgid "Open connections for {0}"
+msgstr "{0}의 열린 연결"
 
 msgid "Open directory in SFTP"
 msgstr "SFTP에서 디렉터리 열기"
