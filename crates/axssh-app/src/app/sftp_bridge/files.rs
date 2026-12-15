@@ -80,7 +80,7 @@ pub(super) fn wire_files(
                         },
                     )?;
                 }
-                terminal.sftp.selected.clear();
+                terminal.sftp.selected = Arc::default();
                 Ok(())
             },
         );

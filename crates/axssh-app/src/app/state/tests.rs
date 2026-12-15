@@ -1425,7 +1425,7 @@ fn sftp_snapshots_require_connected_sftp_tabs_and_remain_isolated() {
     let first_sftp = &mut first_terminal.sftp;
     first_sftp.open = true;
     first_sftp.path = "/home/alice".to_owned();
-    first_sftp.entries.push(SftpEntry {
+    Arc::make_mut(&mut first_sftp.entries).push(SftpEntry {
         name: "notes.txt".to_owned(),
         path: "/home/alice/notes.txt".to_owned(),
         is_dir: false,
@@ -2888,7 +2888,7 @@ fn local_refresh_keeps_visible_selection_available_for_upload() {
 #[test]
 fn sftp_selection_tracks_rows_and_select_all() {
     let mut sftp = SftpBrowserState {
-        entries: vec![
+        entries: Arc::new(vec![
             SftpEntry {
                 name: "one.txt".to_owned(),
                 path: "/home/alice/one.txt".to_owned(),
@@ -2905,7 +2905,7 @@ fn sftp_selection_tracks_rows_and_select_all() {
                 size: 2,
                 modified: None,
             },
-        ],
+        ]),
         ..SftpBrowserState::default()
     };
 
@@ -2917,6 +2917,53 @@ fn sftp_selection_tracks_rows_and_select_all() {
     sftp.select_all(false);
     assert_eq!(sftp.selected_count(), 0);
     assert!(!sftp.toggle_selection("/home/alice/missing.txt", true));
+}
+
+#[test]
+fn sftp_append_matches_full_sort_and_preserves_previous_snapshots() {
+    let entries: Vec<_> = ["a", "Z", "A", "é", "É", "abc", "10", "中"]
+        .into_iter()
+        .enumerate()
+        .map(|(i, name)| SftpEntry {
+            name: name.into(),
+            path: format!("/{name}"),
+            is_dir: false,
+            is_symlink: false,
+            size: (i % 3) as u64,
+            modified: (i % 2 == 0).then_some(i as u32),
+        })
+        .collect();
+    for column in [
+        SftpSortColumn::Name,
+        SftpSortColumn::Size,
+        SftpSortColumn::Modified,
+    ] {
+        for descending in [true, false] {
+            let sort = SftpSortState { column, descending };
+            let mut browser = SftpBrowserState {
+                sort,
+                ..Default::default()
+            };
+            browser.apply_entries(entries[..3].to_vec(), false);
+            browser.select_all(true);
+            let before = browser.snapshot(true);
+            assert!(Arc::ptr_eq(&before.entries, &browser.entries));
+            browser.apply_entries(entries[3..].to_vec(), true);
+            assert_eq!(before.entries.len(), 3);
+            assert!(Arc::ptr_eq(&before.selected, &browser.selected));
+            assert_eq!(browser.selected_count(), 3);
+            assert!(!browser.all_selected());
+            let mut full = SftpBrowserState {
+                sort,
+                ..Default::default()
+            };
+            full.apply_entries(entries.clone(), false);
+            assert_eq!(browser.entries, full.entries);
+            browser.apply_entries(entries[2..].to_vec(), false);
+            assert_eq!(before.selected.len(), 3);
+            assert_eq!(*browser.selected, HashSet::from(["/A".to_owned()]));
+        }
+    }
 }
 
 #[test]
@@ -2980,7 +3027,7 @@ fn local_directory_refresh_retains_selection_in_complete_snapshot() {
         listing.truncated,
         listing.skipped_entries,
     );
-    local.selected.insert(pending_path.clone());
+    assert!(local.toggle_selection(&pending_path, true));
 
     let refreshed = crate::app::local_files::read_local_directory(&directory.display().to_string())
         .expect("test directory should be relisted");

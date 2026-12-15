@@ -85,7 +85,7 @@ impl SftpBrowserState {
         if !self.sort.toggle_column(column) {
             return false;
         }
-        sort_remote_entries(&mut self.entries, self.sort);
+        sort_remote_entries(Arc::make_mut(&mut self.entries).as_mut_slice(), self.sort);
         true
     }
 
@@ -1282,10 +1282,10 @@ impl SftpBrowserState {
     pub(in crate::app) fn reset_navigation(&mut self) {
         self.request_id = self.request_id.wrapping_add(1).max(1);
         self.path.clear();
-        self.entries.clear();
+        self.entries = Arc::default();
         self.has_more = false;
         self.truncated = false;
-        self.selected.clear();
+        self.selected = Arc::default();
         self.external_edits = super::super::remote_edit::RemoteEdits::default();
         self.rename_name.clear();
         self.back_history.clear();
@@ -1305,8 +1305,33 @@ impl SftpBrowserState {
         self.path = path;
     }
 
-    pub(in crate::app) fn sort_remote_entries(&mut self) {
-        sort_remote_entries(&mut self.entries, self.sort);
+    pub(in crate::app) fn apply_entries(&mut self, mut entries: Vec<SftpEntry>, append: bool) {
+        sort_remote_entries(&mut entries, self.sort);
+        if append && !self.entries.is_empty() {
+            if entries.is_empty() {
+                return;
+            }
+            let previous = Arc::unwrap_or_clone(std::mem::take(&mut self.entries));
+            let mut merged = Vec::with_capacity(previous.len() + entries.len());
+            let names = FoldedNames::new(previous.iter().chain(&entries).map(|e| e.name.as_str()));
+            let mut incoming = entries.into_iter().peekable();
+            for entry in previous {
+                while let Some(next) =
+                    incoming.next_if(|next| remote_order(next, &entry, self.sort, &names).is_lt())
+                {
+                    merged.push(next);
+                }
+                merged.push(entry);
+            }
+            merged.extend(incoming);
+            entries = merged;
+        } else {
+            retain_selection(
+                &mut self.selected,
+                entries.iter().map(|entry| entry.path.as_str()),
+            );
+        }
+        self.entries = Arc::new(entries);
     }
 
     pub(in crate::app) fn toggle_selection(&mut self, path: &str, selected: bool) -> bool {
@@ -1314,9 +1339,9 @@ impl SftpBrowserState {
             return false;
         }
         if selected {
-            self.selected.insert(path.to_owned());
+            Arc::make_mut(&mut self.selected).insert(path.to_owned());
         } else {
-            self.selected.remove(path);
+            Arc::make_mut(&mut self.selected).remove(path);
         }
         self.rename_name = if self.selected_count() == 1 {
             self.entries
@@ -1332,10 +1357,14 @@ impl SftpBrowserState {
 
     pub(in crate::app) fn select_all(&mut self, selected: bool) {
         if selected {
-            self.selected
-                .extend(self.entries.iter().map(|entry| entry.path.clone()));
+            self.selected = Arc::new(
+                self.entries
+                    .iter()
+                    .map(|entry| entry.path.clone())
+                    .collect(),
+            );
         } else {
-            self.selected.clear();
+            self.selected = Arc::default();
         }
         self.rename_name = if self.selected_count() == 1 {
             self.entries
@@ -1348,10 +1377,7 @@ impl SftpBrowserState {
     }
 
     pub(in crate::app) fn selected_count(&self) -> usize {
-        self.selected
-            .iter()
-            .filter(|path| self.entries.iter().any(|entry| &entry.path == *path))
-            .count()
+        self.selected.len()
     }
 
     pub(in crate::app) fn all_selected(&self) -> bool {
@@ -1548,35 +1574,32 @@ impl LocalDirectoryState {
             &mut self.forward_history,
         );
         if self.path != path {
-            self.selected.clear();
+            self.selected = Arc::default();
         }
         self.loading = false;
         self.loaded = true;
         self.path = path;
-        self.entries.clear();
-        self.pending_entries = entries.into();
+        self.entries = Arc::new(entries);
+        self.pending_entries.clear();
         self.truncated = truncated;
         self.skipped_entries = skipped_entries;
         self.resort();
-        self.selected.retain(|selected| {
-            self.entries.iter().any(|entry| &entry.path == selected)
-                || self
-                    .pending_entries
-                    .iter()
-                    .any(|entry| &entry.path == selected)
-        });
-        self.update_status();
+        retain_selection(
+            &mut self.selected,
+            self.entries.iter().map(|entry| entry.path.as_str()),
+        );
     }
 
     pub(in crate::app) fn load_more(&mut self) -> bool {
         if self.loading || self.pending_entries.is_empty() {
             return false;
         }
+        let entries = Arc::make_mut(&mut self.entries);
         for _ in 0..LOCAL_DIRECTORY_PAGE_SIZE {
             let Some(entry) = self.pending_entries.pop_front() else {
                 break;
             };
-            self.entries.push(entry);
+            entries.push(entry);
         }
         self.has_more = !self.pending_entries.is_empty();
         self.update_status();
@@ -1584,11 +1607,9 @@ impl LocalDirectoryState {
     }
 
     fn resort(&mut self) {
-        let mut entries = std::mem::take(&mut self.entries);
+        let entries = Arc::make_mut(&mut self.entries);
         entries.extend(self.pending_entries.drain(..));
-        sort_local_entries(&mut entries, self.sort);
-        self.entries = entries;
-        self.pending_entries.clear();
+        sort_local_entries(entries, self.sort);
         self.has_more = false;
         self.update_status();
     }
@@ -1634,27 +1655,28 @@ impl LocalDirectoryState {
             return false;
         }
         if selected {
-            self.selected.insert(path.to_owned());
+            Arc::make_mut(&mut self.selected).insert(path.to_owned());
         } else {
-            self.selected.remove(path);
+            Arc::make_mut(&mut self.selected).remove(path);
         }
         true
     }
 
     pub(in crate::app) fn select_all(&mut self, selected: bool) {
         if selected {
-            self.selected
-                .extend(self.entries.iter().map(|entry| entry.path.clone()));
+            self.selected = Arc::new(
+                self.entries
+                    .iter()
+                    .map(|entry| entry.path.clone())
+                    .collect(),
+            );
         } else {
-            self.selected.clear();
+            self.selected = Arc::default();
         }
     }
 
     fn selected_count(&self) -> usize {
-        self.selected
-            .iter()
-            .filter(|path| self.entries.iter().any(|entry| &entry.path == *path))
-            .count()
+        self.selected.len()
     }
 
     fn all_selected(&self) -> bool {
@@ -1682,42 +1704,83 @@ impl LocalDirectoryState {
     }
 }
 
+// Toggle and select-all only add listed paths. Reconcile once on replacement.
+fn retain_selection<'a>(selected: &mut Arc<HashSet<String>>, paths: impl Iterator<Item = &'a str>) {
+    if !selected.is_empty() {
+        let present: HashSet<_> = paths.collect();
+        if !selected.iter().all(|path| present.contains(path.as_str())) {
+            Arc::make_mut(selected).retain(|path| present.contains(path.as_str()));
+        }
+    }
+}
+
 fn sort_remote_entries(entries: &mut [SftpEntry], sort: SftpSortState) {
-    entries.sort_by(|left, right| {
-        let ordering = match sort.column {
-            SftpSortColumn::Name => compare_text(&left.name, &right.name, sort.descending),
-            SftpSortColumn::Size => compare_numeric(left.size, right.size, sort.descending),
-            SftpSortColumn::Modified => {
-                compare_optional_numeric(left.modified, right.modified, sort.descending)
-            }
-        };
-        ordering
-            .then_with(|| left.name.to_lowercase().cmp(&right.name.to_lowercase()))
-            .then_with(|| left.path.cmp(&right.path))
-    });
+    let names = FoldedNames::new(entries.iter().map(|e| e.name.as_str()));
+    entries.sort_by(|left, right| remote_order(left, right, sort, &names));
+}
+
+fn remote_order(
+    left: &SftpEntry,
+    right: &SftpEntry,
+    sort: SftpSortState,
+    names: &FoldedNames,
+) -> std::cmp::Ordering {
+    let ordering = match sort.column {
+        SftpSortColumn::Name => names.compare(&left.name, &right.name, sort.descending),
+        SftpSortColumn::Size => compare_numeric(left.size, right.size, sort.descending),
+        SftpSortColumn::Modified => {
+            compare_optional_numeric(left.modified, right.modified, sort.descending)
+        }
+    };
+    ordering
+        .then_with(|| names.compare(&left.name, &right.name, false))
+        .then_with(|| left.path.cmp(&right.path))
 }
 
 fn sort_local_entries(entries: &mut [LocalDirectoryEntry], sort: SftpSortState) {
+    let names = FoldedNames::new(entries.iter().map(|e| e.name.as_str()));
     entries.sort_by(|left, right| {
         let ordering = match sort.column {
-            SftpSortColumn::Name => compare_text(&left.name, &right.name, sort.descending),
+            SftpSortColumn::Name => names.compare(&left.name, &right.name, sort.descending),
             SftpSortColumn::Size => compare_numeric(left.size, right.size, sort.descending),
             SftpSortColumn::Modified => {
                 compare_optional_time(left.modified, right.modified, sort.descending)
             }
         };
         ordering
-            .then_with(|| left.name.to_lowercase().cmp(&right.name.to_lowercase()))
+            .then_with(|| names.compare(&left.name, &right.name, false))
             .then_with(|| left.path.cmp(&right.path))
     });
 }
 
-fn compare_text(left: &str, right: &str, descending: bool) -> std::cmp::Ordering {
-    let ordering = left.to_lowercase().cmp(&right.to_lowercase());
-    if descending {
-        ordering.reverse()
-    } else {
-        ordering
+struct FoldedNames(HashMap<String, String>);
+impl FoldedNames {
+    fn new<'a>(names: impl Iterator<Item = &'a str>) -> Self {
+        Self(
+            names
+                .filter(|name| !name.is_ascii())
+                .map(|name| (name.to_owned(), name.to_lowercase()))
+                .collect(),
+        )
+    }
+    fn key<'a>(&'a self, name: &'a str) -> &'a str {
+        if name.is_ascii() {
+            name
+        } else {
+            self.0.get(name).map_or(name, String::as_str)
+        }
+    }
+    fn compare(&self, left: &str, right: &str, descending: bool) -> std::cmp::Ordering {
+        let ordering = self
+            .key(left)
+            .bytes()
+            .map(|b| b.to_ascii_lowercase())
+            .cmp(self.key(right).bytes().map(|b| b.to_ascii_lowercase()));
+        if descending {
+            ordering.reverse()
+        } else {
+            ordering
+        }
     }
 }
 

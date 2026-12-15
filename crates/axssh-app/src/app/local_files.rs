@@ -272,12 +272,7 @@ pub(super) fn read_local_directory(path: &str) -> Result<LocalDirectoryListing> 
         });
     }
 
-    listed.sort_by(|left, right| {
-        right
-            .is_dir
-            .cmp(&left.is_dir)
-            .then_with(|| left.name.to_lowercase().cmp(&right.name.to_lowercase()))
-    });
+    listed.sort_by_cached_key(|entry| (!entry.is_dir, entry.name.to_lowercase()));
     Ok(LocalDirectoryListing {
         path: resolved.display().to_string(),
         entries: listed,

@@ -343,7 +343,7 @@ fn callbacks_select_and_sort_sftp_rows_and_reject_stale_rename_and_workerless_na
                 terminal.connected = true;
                 terminal.sftp.open = true;
                 terminal.sftp.path = "/remote".into();
-                terminal.sftp.entries = vec![
+                terminal.sftp.entries = Arc::new(vec![
                     SftpEntry {
                         name: "b.txt".into(),
                         path: "/remote/b.txt".into(),
@@ -360,7 +360,7 @@ fn callbacks_select_and_sort_sftp_rows_and_reject_stale_rename_and_workerless_na
                         size: 1,
                         modified: None,
                     },
-                ];
+                ]);
                 harness.router.activate_tab(MAIN_WINDOW_ID, id, &mut app);
                 id
             };
@@ -1454,14 +1454,14 @@ fn shell_menu_and_sftp_click_use_the_original_output_directory() {
                 tab.ssh_peer = Some(peer);
                 tab.sftp.open = true;
                 tab.sftp.path = "/srv/a".into();
-                tab.sftp.entries = vec![ax_ssh::sftp::SftpEntry {
+                tab.sftp.entries = Arc::new(vec![ax_ssh::sftp::SftpEntry {
                     name: "error.log".into(),
                     path: "/srv/a/error.log".into(),
                     is_dir: false,
                     is_symlink: false,
                     size: 5,
                     modified: None,
-                }];
+                }]);
                 assert!(harness.router.activate_tab(MAIN_WINDOW_ID, id, &mut app));
                 assert!(
                     app.tab_summaries()
@@ -1527,14 +1527,14 @@ fn osc8_file_link_opens_the_ssh_companion_without_using_the_label_as_a_path() {
                 browser.ssh_peer = Some(peer);
                 browser.sftp.open = true;
                 browser.sftp.path = "/srv".into();
-                browser.sftp.entries = vec![SftpEntry {
+                browser.sftp.entries = Arc::new(vec![SftpEntry {
                     name: "my report.md".into(),
                     path: "/srv/my report.md".into(),
                     is_dir: false,
                     is_symlink: false,
                     size: 5,
                     modified: None,
-                }];
+                }]);
                 assert!(harness.router.activate_tab(MAIN_WINDOW_ID, ssh, &mut app));
                 (ssh.to_string(), sftp)
             };

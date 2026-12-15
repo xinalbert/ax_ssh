@@ -14,8 +14,9 @@ thread_local! {
 }
 
 struct FileRowSource<E> {
-    entries: Vec<E>,
-    selected: HashSet<String>,
+    entries: Arc<Vec<E>>,
+    selected: Arc<HashSet<String>>,
+    indices: std::collections::HashMap<String, Vec<usize>>,
     icon_revision: u64,
 }
 
@@ -43,25 +44,53 @@ impl<E: 'static> slint::Model for FileRowModel<E> {
     }
 }
 
-pub(super) fn update_file_rows<E: Clone + PartialEq + 'static>(
+pub(super) fn update_file_rows<E: PartialEq + 'static>(
     current: ModelRc<SftpEntryRow>,
-    entries: Vec<E>,
-    selected: &HashSet<String>,
+    entries: Arc<Vec<E>>,
+    selected: &Arc<HashSet<String>>,
     icon_revision: u64,
-    build: impl FnOnce(Vec<E>, &HashSet<String>) -> Vec<SftpEntryRow>,
+    build: impl FnOnce(&[E], &HashSet<String>) -> Vec<SftpEntryRow>,
 ) -> ModelRc<SftpEntryRow> {
     let existing = current.as_any().downcast_ref::<FileRowModel<E>>();
     if let Some(model) = existing {
         let source = model.source.borrow();
-        if source.entries == entries
-            && source.selected == *selected
-            && source.icon_revision == icon_revision
+        if source.icon_revision == icon_revision
+            && (Arc::ptr_eq(&source.entries, &entries) || source.entries == entries)
         {
+            if !Arc::ptr_eq(&source.selected, selected) {
+                // Remote batches can contain multiple rows for the same path.
+                let changes: Vec<_> = source
+                    .selected
+                    .symmetric_difference(selected)
+                    .filter_map(|path| {
+                        source
+                            .indices
+                            .get(path)
+                            .map(|indices| (indices, selected.contains(path)))
+                    })
+                    .flat_map(|(indices, checked)| {
+                        indices.iter().map(move |&index| (index, checked))
+                    })
+                    .collect();
+                drop(source);
+                model.source.borrow_mut().selected = selected.clone();
+                for (index, checked) in changes {
+                    if let Some(mut row) = model.rows.row_data(index) {
+                        row.selected = checked;
+                        model.rows.set_row_data(index, row);
+                    }
+                }
+            }
             return current.clone();
         }
     }
-    let rows = build(entries.clone(), selected);
+    let rows = build(&entries, selected);
+    let mut indices = std::collections::HashMap::<String, Vec<usize>>::with_capacity(rows.len());
+    for (index, row) in rows.iter().enumerate() {
+        indices.entry(row.path.to_string()).or_default().push(index);
+    }
     let source = FileRowSource {
+        indices,
         entries,
         selected: selected.clone(),
         icon_revision,
@@ -121,11 +150,11 @@ pub(super) fn update_sftp_rows<T: Clone + PartialEq + 'static>(
 }
 
 pub(super) fn sftp_entry_rows(
-    entries: Vec<SftpEntry>,
+    entries: &[SftpEntry],
     selected: &std::collections::HashSet<String>,
 ) -> Vec<SftpEntryRow> {
     entries
-        .into_iter()
+        .iter()
         .map(|entry| {
             let hidden = entry.name.starts_with('.');
             let is_selected = selected.contains(&entry.path);
@@ -133,8 +162,8 @@ pub(super) fn sftp_entry_rows(
             SftpEntryRow {
                 icon: slint_icon(&icon_key),
                 has_icon: true,
-                name: entry.name.into(),
-                path: entry.path.into(),
+                name: entry.name.as_str().into(),
+                path: entry.path.as_str().into(),
                 kind: if entry.is_dir {
                     "folder"
                 } else if entry.is_symlink {
@@ -157,11 +186,11 @@ pub(super) fn sftp_entry_rows(
 }
 
 pub(super) fn local_entry_rows(
-    entries: Vec<LocalDirectoryEntry>,
+    entries: &[LocalDirectoryEntry],
     selected: &std::collections::HashSet<String>,
 ) -> Vec<SftpEntryRow> {
     entries
-        .into_iter()
+        .iter()
         .map(|entry| {
             let hidden = entry.name.starts_with('.');
             let is_selected = selected.contains(&entry.path);
@@ -169,8 +198,8 @@ pub(super) fn local_entry_rows(
             SftpEntryRow {
                 icon: slint_icon(&icon_key),
                 has_icon: true,
-                name: entry.name.into(),
-                path: entry.path.into(),
+                name: entry.name.as_str().into(),
+                path: entry.path.as_str().into(),
                 kind: if entry.is_dir {
                     "folder"
                 } else if entry.is_symlink {

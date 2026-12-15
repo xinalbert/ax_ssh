@@ -1098,15 +1098,7 @@ fn apply_sftp_event(state: &mut super::state::SftpBrowserState, event: SftpBrows
             } else {
                 state.path = path;
             }
-            if append {
-                state.entries.extend(entries);
-            } else {
-                state.entries = entries;
-            }
-            state.sort_remote_entries();
-            state
-                .selected
-                .retain(|selected| state.entries.iter().any(|entry| &entry.path == selected));
+            state.apply_entries(entries, append);
             state.has_more = has_more;
             state.truncated = truncated;
             state.status = if truncated {

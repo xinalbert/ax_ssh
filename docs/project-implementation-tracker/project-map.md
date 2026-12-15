@@ -2,6 +2,8 @@
 
 ## 项目概览
 
+- 2026-12-15：`axssh-app` 的 `state/sftp.rs` 在目录替换时核对选区，追加时合并有序条目。`view/sftp.rs` 与状态共享目录快照，单独勾选只修改选中状态。保留本地完整目录和远端原有加载方式。`window_router.rs` 从工作区快照复用标签 ID。第二轮共享选区快照，通过路径索引更新勾选，缓存 Unicode 排序键，自动保存空闲采样间隔为一秒。
+
 - 用途：基于 Slint/Tokio 的跨平台桌面终端工作区，支持 SSH、Telnet、Serial、本地 shell，以及带平台文件图标、递归下载和三状态传输页的独立 SFTP Tab。
 - 主要入口：`crates/axssh-desktop/src/main.rs`、`crates/axssh-app/src/lib.rs` 和 `crates/axssh-app/ui/app.slint`。
 

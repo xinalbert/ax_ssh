@@ -79,15 +79,15 @@ fn sftp_rename_revalidates_selection_visibility_and_directory_readiness() {
     let terminal = app.terminal_mut(tab_id).expect("SFTP tab");
     terminal.connected = true;
     terminal.sftp.open = true;
-    terminal.sftp.entries = vec![ax_ssh::sftp::SftpEntry {
+    terminal.sftp.entries = Arc::new(vec![ax_ssh::sftp::SftpEntry {
         name: "file.txt".to_owned(),
         path: "/file.txt".to_owned(),
         is_dir: false,
         is_symlink: false,
         size: 1,
         modified: None,
-    }];
-    terminal.sftp.selected = HashSet::from(["/file.txt".to_owned()]);
+    }]);
+    terminal.sftp.selected = Arc::new(HashSet::from(["/file.txt".to_owned()]));
     let state = Arc::new(Mutex::new(app));
     let rename_target = || {
         with_window_sftp_rename_target(
@@ -114,7 +114,7 @@ fn sftp_rename_revalidates_selection_visibility_and_directory_readiness() {
             .terminal_mut(tab_id)
             .expect("SFTP tab")
             .sftp
-            .selected = selected;
+            .selected = Arc::new(selected);
         assert!(
             rename_target().is_err(),
             "changed selection must reject rename"
@@ -123,7 +123,7 @@ fn sftp_rename_revalidates_selection_visibility_and_directory_readiness() {
     {
         let mut app = state.lock().expect("state lock");
         let sftp = &mut app.terminal_mut(tab_id).expect("SFTP tab").sftp;
-        sftp.selected = HashSet::from(["/file.txt".to_owned()]);
+        sftp.selected = Arc::new(HashSet::from(["/file.txt".to_owned()]));
         sftp.loading = true;
     }
     assert!(
@@ -134,7 +134,7 @@ fn sftp_rename_revalidates_selection_visibility_and_directory_readiness() {
         let mut app = state.lock().expect("state lock");
         let sftp = &mut app.terminal_mut(tab_id).expect("SFTP tab").sftp;
         sftp.loading = false;
-        sftp.entries.clear();
+        sftp.entries = Arc::default();
     }
     assert!(
         rename_target().is_err(),

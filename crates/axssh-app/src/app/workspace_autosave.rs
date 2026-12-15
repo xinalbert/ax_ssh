@@ -72,7 +72,13 @@ impl WorkspaceAutosave {
         let sender_for_timer = sender.clone();
         let schedule = std::cell::RefCell::new(CheckpointSchedule::default());
         let timer = slint::Timer::default();
+        let mut skip_idle_tick = false;
         timer.start(slint::TimerMode::Repeated, POLL_INTERVAL, move || {
+            // Sample clean layouts once a second; keep the debounce cadence while dirty.
+            if skip_idle_tick {
+                skip_idle_tick = false;
+                return;
+            }
             router.capture_placements();
             if let Ok(app) = state.lock()
                 && schedule
@@ -82,6 +88,7 @@ impl WorkspaceAutosave {
                 // Only one pending snapshot is retained while disk I/O is in flight.
                 sender_for_timer.send_replace(Some(router.snapshot(&app)));
             }
+            skip_idle_tick = schedule.borrow().dirty_since.is_none();
         });
         Ok(Self {
             timer,

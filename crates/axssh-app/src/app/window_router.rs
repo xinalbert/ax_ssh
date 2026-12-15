@@ -156,7 +156,7 @@ impl WindowRouter {
                 .transfer
                 .as_ref()
                 .map(|transfer| transfer.tab_ids.clone())
-                .unwrap_or_else(|| app.tab_summaries().into_iter().map(|tab| tab.id).collect());
+                .unwrap_or_else(|| snapshot.tabs.iter().map(|tab| tab.id).collect());
             let mut trees = route.pane_trees.iter().collect::<Vec<_>>();
             trees.sort_by_key(|(id, _)| **id);
             let panes = trees

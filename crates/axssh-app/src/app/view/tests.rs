@@ -53,10 +53,10 @@ fn bundled_ui_languages_select_on_a_headless_component() {
 #[test]
 fn sftp_unchanged_sources_skip_row_formatting_and_icons() {
     let builds = std::cell::Cell::new(0);
-    let build = |entries: Vec<u8>, _: &HashSet<String>| {
+    let build = |entries: &[u8], _: &HashSet<String>| {
         builds.set(builds.get() + 1);
         entries
-            .into_iter()
+            .iter()
             .map(|size| SftpEntryRow {
                 path: "/file".into(),
                 size: size.to_string().into(),
@@ -64,19 +64,27 @@ fn sftp_unchanged_sources_skip_row_formatting_and_icons() {
             })
             .collect()
     };
-    let selection = HashSet::new();
-    let current = update_file_rows(ModelRc::default(), vec![1], &selection, 0, build);
-    let unchanged = update_file_rows(current.clone(), vec![1], &selection, 0, build);
+    let selection = Arc::new(HashSet::new());
+    let entries = Arc::new(vec![1]);
+    let current = update_file_rows(ModelRc::default(), entries.clone(), &selection, 0, build);
+    let unchanged = update_file_rows(current.clone(), entries.clone(), &selection, 0, build);
     assert_eq!(
         builds.get(),
         1,
         "progress must skip file formatting and icon conversion"
     );
     assert!(current == unchanged);
-    let changed_icon = update_file_rows(unchanged, vec![1], &selection, 1, build);
+    let checked = Arc::new(HashSet::from(["/file".to_owned()]));
+    let changed = update_file_rows(unchanged, entries.clone(), &checked, 0, build);
+    assert!(changed == current);
+    assert!(changed.row_data(0).expect("row").selected);
+    let unchanged = update_file_rows(changed, entries.clone(), &selection, 0, build);
+    assert!(!unchanged.row_data(0).expect("row").selected);
+    assert_eq!(builds.get(), 1);
+    let changed_icon = update_file_rows(unchanged, entries, &selection, 1, build);
     assert_eq!(builds.get(), 2);
     assert!(current == changed_icon);
-    let changed_entry = update_file_rows(changed_icon, vec![2], &selection, 1, build);
+    let changed_entry = update_file_rows(changed_icon, Arc::new(vec![2]), &selection, 1, build);
     assert_eq!(builds.get(), 3);
     assert!(current == changed_entry);
     assert_eq!(changed_entry.row_data(0).expect("row").size.as_str(), "2");
@@ -92,17 +100,17 @@ fn sftp_progress_keeps_file_and_transfer_models_stable() {
         size: 42,
         modified: Some(1234),
     }];
-    let rows = sftp_entry_rows(entries.clone(), &HashSet::new());
+    let rows = sftp_entry_rows(&entries, &HashSet::new());
     let current = ModelRc::new(VecModel::from(rows.clone()));
     let refreshed = update_sftp_rows(
         current.clone(),
-        sftp_entry_rows(entries.clone(), &HashSet::new()),
+        sftp_entry_rows(&entries, &HashSet::new()),
         |a, b| a.path == b.path,
     );
     assert!(current == refreshed);
     assert_eq!(rows, refreshed.iter().collect::<Vec<_>>());
     let selected = HashSet::from(["/file.txt".to_owned()]);
-    let refreshed = update_sftp_rows(refreshed, sftp_entry_rows(entries, &selected), |a, b| {
+    let refreshed = update_sftp_rows(refreshed, sftp_entry_rows(&entries, &selected), |a, b| {
         a.path == b.path
     });
     assert!(current == refreshed);
