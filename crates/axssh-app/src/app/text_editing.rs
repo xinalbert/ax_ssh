@@ -1,12 +1,14 @@
 //! Version-scoped adapter for the shared Slint text inputs.
 //!
-//! Only key intent crosses this boundary. The focused TextInput remains the
+//! Only editing intent crosses this boundary. The focused TextInput remains the
 //! sole owner of text, grapheme movement, selection, IME, scrolling, and undo.
 
 use i_slint_core::input::InternalKeyEvent;
-use i_slint_core::items::{EventResult, InputType, KeyEvent, TextInput};
-use i_slint_core::window::{PopupWindowLocation, WindowInner};
+use i_slint_core::item_tree::{ItemRc, ParentItemTraversalMode};
+use i_slint_core::items::{AccessibleRole, EventResult, InputType, KeyEvent, TextInput};
+use i_slint_core::window::{PopupWindowLocation, WindowAdapter, WindowInner};
 use slint::platform::Key;
+use std::rc::Rc;
 
 #[derive(Clone, Copy)]
 struct EditPolicy {
@@ -81,7 +83,60 @@ pub(super) fn handle_key(window: &slint::Window, event: &KeyEvent) -> EventResul
     }
 }
 
-fn editing_window(window: &slint::Window) -> std::rc::Rc<dyn i_slint_core::window::WindowAdapter> {
+pub(super) fn editor_focused(window: &slint::Window) -> bool {
+    // Observe the window's reactive focus flag even when no editor has focus.
+    // Slint toggles it when switching between TextInput items as well.
+    WindowInner::from_pub(window).text_input_focused();
+    focused_editor(&editing_window(window)).is_some()
+}
+
+pub(super) fn handle_menu_action(window: &slint::Window, action: &str) -> bool {
+    let adapter = editing_window(window);
+    let Some(focused) = focused_editor(&adapter) else {
+        return false;
+    };
+    let Some(input) = focused.downcast::<TextInput>() else {
+        return false;
+    };
+    if !focused.is_visible() {
+        return true;
+    }
+    let input = input.as_pin_ref();
+    let secret = input.input_type() == InputType::Password;
+    match action {
+        "copy" if !secret => input.copy(&adapter, &focused),
+        "paste" if !input.read_only() => input.paste(&adapter, &focused),
+        "select-all" if !secret => input.select_all(&adapter, &focused),
+        _ => {}
+    }
+    // An empty selection or a protected field still owns the command.
+    true
+}
+
+fn focused_editor(adapter: &Rc<dyn WindowAdapter>) -> Option<ItemRc> {
+    let inner = WindowInner::from_pub(adapter.window());
+    if !inner.text_input_focused() {
+        return None;
+    }
+    let focused = inner.focus_item.borrow().upgrade()?;
+    let input = focused.downcast::<TextInput>()?;
+    let input = input.as_pin_ref();
+    if !input.enabled() || !input.has_focus() {
+        return None;
+    }
+    // Shared text fields expose this role on their wrapper. The terminal's
+    // transparent IME proxy does not have a text field in its ancestry.
+    let mut item = Some(focused.clone());
+    while let Some(current) = item {
+        if current.accessible_role() == AccessibleRole::TextInput {
+            return Some(focused);
+        }
+        item = current.parent_item(ParentItemTraversalMode::StopAtPopups);
+    }
+    None
+}
+
+fn editing_window(window: &slint::Window) -> Rc<dyn WindowAdapter> {
     let mut adapter = WindowInner::from_pub(window).window_adapter();
     // Popup search fields may have a separate native window. Embedded popups
     // already share the current adapter; tooltips never have a focused item.
@@ -105,7 +160,7 @@ fn editing_window(window: &slint::Window) -> std::rc::Rc<dyn i_slint_core::windo
         let Some(next) = next else {
             break;
         };
-        if std::rc::Rc::ptr_eq(&adapter, &next) {
+        if Rc::ptr_eq(&adapter, &next) {
             break;
         }
         adapter = next;

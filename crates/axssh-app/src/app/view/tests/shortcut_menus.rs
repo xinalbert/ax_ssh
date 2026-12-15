@@ -3,6 +3,109 @@ use slint::platform::{Key, WindowEvent};
 use std::cell::RefCell;
 use std::rc::Rc;
 
+#[test]
+fn sidebar_search_owns_edit_shortcuts_with_an_active_terminal() {
+    std::thread::spawn(|| {
+        use i_slint_core::accessibility::AccessibleStringProperty;
+        use i_slint_core::item_tree::ItemRc;
+        use i_slint_core::items::{FocusReason, TextInput};
+        use i_slint_core::window::WindowInner;
+        use std::ops::ControlFlow;
+
+        let harness = LayoutTestHarness::new();
+        let ui = &harness.ui;
+        configure_terminal(ui, Uuid::from_u128(1), false);
+        ui.on_terminal_selection_text(|_, _, _, _, _| "terminal contents".into());
+        let writes = Rc::new(RefCell::new(Vec::new()));
+        let terminal_writes = writes.clone();
+        ui.on_write_clipboard(move |text| terminal_writes.borrow_mut().push(text));
+        let query = Rc::new(RefCell::new(SharedString::default()));
+        let received = query.clone();
+        ui.on_session_filter_changed(move |text| *received.borrow_mut() = text);
+        let terminal_commands = Rc::new(RefCell::new(Vec::new()));
+        let commands = terminal_commands.clone();
+        ui.on_terminal_pane_command(move |_, command| {
+            commands.borrow_mut().push(command);
+            true
+        });
+        ui.show().expect("headless window");
+        ui.window().set_size(slint::PhysicalSize::new(900, 600));
+        harness.settle();
+
+        let root = ItemRc::new_root(WindowInner::from_pub(ui.window()).component());
+        let search = root
+            .visit_descendants(|item| {
+                if item.is_visible()
+                    && item
+                        .accessible_string_property(AccessibleStringProperty::Label)
+                        .as_deref()
+                        == Some("Search connections")
+                {
+                    return ControlFlow::Break(item.clone());
+                }
+                ControlFlow::Continue(())
+            })
+            .expect("sidebar search");
+        let window = ui.window();
+        let input = search
+            .visit_descendants(|item| {
+                if item.downcast::<TextInput>().is_some() {
+                    return ControlFlow::Break(item.clone());
+                }
+                ControlFlow::Continue(())
+            })
+            .expect("sidebar editor");
+        let inner = WindowInner::from_pub(window);
+        inner.set_focus_item(&input, true, FocusReason::TabNavigation);
+        assert_eq!(inner.focus_item.borrow().upgrade(), Some(input));
+        window.dispatch_event(WindowEvent::KeyPressed { text: "web".into() });
+        window.dispatch_event(WindowEvent::KeyReleased { text: "web".into() });
+        harness.settle();
+        assert_eq!(query.borrow().as_str(), "web");
+
+        chord(ui, "c", false);
+        harness.settle();
+        assert!(harness.clipboard.borrow()[0].is_none(), "empty selection");
+        chord(ui, "a", false);
+        harness.settle();
+        chord(ui, "c", false);
+        harness.settle();
+        assert_eq!(harness.clipboard.borrow()[0].as_deref(), Some("web"));
+
+        window.dispatch_event(WindowEvent::WindowActiveChanged(false));
+        ui.set_window_active(false);
+        harness.settle();
+        window.dispatch_event(WindowEvent::WindowActiveChanged(true));
+        ui.set_window_active(true);
+        harness.settle();
+        chord(ui, "v", false);
+        harness.settle();
+        assert_eq!(
+            query.borrow().as_str(),
+            "web",
+            "paste replaces the selection"
+        );
+
+        harness.clipboard.borrow_mut()[0] = Some("database".into());
+        ui.invoke_execute_menu_command("select-all-terminal".into(), "".into());
+        ui.invoke_execute_menu_command("paste-terminal".into(), "".into());
+        assert_eq!(
+            query.borrow().as_str(),
+            "database",
+            "direct menu activation"
+        );
+        ui.invoke_execute_menu_command("copy-terminal".into(), "".into());
+        assert_eq!(harness.clipboard.borrow()[0].as_deref(), Some("database"));
+
+        harness.settle();
+        assert!(writes.borrow().is_empty());
+        assert!(terminal_commands.borrow().is_empty());
+        ui.hide().expect("hide headless window");
+    })
+    .join()
+    .expect("sidebar editing shortcut routing");
+}
+
 fn chord(ui: &AppWindow, text: &str, shift: bool) {
     let window = ui.window();
     window.dispatch_event(WindowEvent::KeyPressed {

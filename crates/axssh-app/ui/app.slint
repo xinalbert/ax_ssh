@@ -3,6 +3,7 @@ export { ActionMenuItem, MenuActions } from "components/flat-action-menu.slint";
 export { TerminalShell } from "components/terminal-grid.slint";
 export { TerminalKeyboard } from "components/keyboard-input.slint";
 export { TextEditing } from "components/editing-text-input.slint";
+import { TextEditing } from "components/editing-text-input.slint";
 export { ForwardingForm } from "components/forwarding-fields.slint";
 import { SystemIconChoiceRow } from "components/system-icon-picker.slint";
 import { SystemPlatformIcon } from "components/system-platform-icon.slint";
@@ -348,6 +349,10 @@ export component AppWindow inherits Window {
         && !root.modal-open;
     private property <bool> main-window-menu-enabled:
         root.menu-shortcuts-enabled && !root.detached-window;
+    private property <bool> text-editor-focused: TextEditing.editor-focused();
+    private property <bool> edit-menu-enabled: root.menu-shortcuts-enabled
+        && (root.text-editor-focused || root.menu-terminal-active);
+    private property <keys> no-edit-shortcut;
     private property <WorkspaceViewState> workspace-view: {
         sessions: root.sessions,
         session_filter: root.session-filter,
@@ -720,6 +725,13 @@ export component AppWindow inherits Window {
         root.terminal-appearance-refresh-pending = true;
     }
 
+    function execute-edit-command(command: string) {
+        if root.menu-shortcuts-enabled && !TextEditing.handle-menu-action(command)
+            && root.menu-terminal-active {
+            workspace-shell.terminal-edit-action(command);
+        }
+    }
+
     public function execute-menu-command(action: string, path: string) {
         root.menu-action(action);
         if action == "new-session" {
@@ -743,11 +755,11 @@ export component AppWindow inherits Window {
         } else if action == "export-selected" {
             workspace-shell.export-selected-session-config();
         } else if action == "copy-terminal" {
-            workspace-shell.terminal-edit-action("copy");
+            root.execute-edit-command("copy");
         } else if action == "paste-terminal" {
-            workspace-shell.terminal-edit-action("paste");
+            root.execute-edit-command("paste");
         } else if action == "select-all-terminal" {
-            workspace-shell.terminal-edit-action("select-all");
+            root.execute-edit-command("select-all");
         } else if action == "open-settings" {
             root.request-settings-section("General");
             root.open-settings();
@@ -868,21 +880,21 @@ export component AppWindow inherits Window {
             title: @tr("Edit");
             MenuItem {
                 title: @tr("Copy");
-                enabled: root.menu-shortcuts-enabled && root.menu-terminal-active;
-                shortcut: root.copy-selection-menu-shortcut;
+                enabled: root.edit-menu-enabled;
+                shortcut: root.text-editor-focused ? root.no-edit-shortcut : root.copy-selection-menu-shortcut;
                 activated => { root.execute-menu-command("copy-terminal", ""); }
             }
             MenuItem {
                 title: @tr("Paste");
-                enabled: root.menu-shortcuts-enabled && root.menu-terminal-active;
-                shortcut: root.paste-menu-shortcut;
+                enabled: root.edit-menu-enabled;
+                shortcut: root.text-editor-focused ? root.no-edit-shortcut : root.paste-menu-shortcut;
                 activated => { root.execute-menu-command("paste-terminal", ""); }
             }
             MenuSeparator { }
             MenuItem {
                 title: @tr("Select All");
-                enabled: root.menu-shortcuts-enabled && root.menu-terminal-active;
-                shortcut: root.select-all-menu-shortcut;
+                enabled: root.edit-menu-enabled;
+                shortcut: root.text-editor-focused ? root.no-edit-shortcut : root.select-all-menu-shortcut;
                 activated => { root.execute-menu-command("select-all-terminal", ""); }
             }
             if !root.apple-platform : MenuSeparator { }
@@ -1002,6 +1014,7 @@ export component AppWindow inherits Window {
         system-platform: root.active-tab-system-platform;
         system-release: root.active-tab-system-release;
         actions-enabled: root.menu-shortcuts-enabled;
+        edit-actions-enabled: root.edit-menu-enabled;
         forwarding-manager-shortcut: root.open-forwarding-manager-shortcut;
         terminal-active: root.menu-terminal-active;
         multiple-tabs: root.menu-has-multiple-tabs;

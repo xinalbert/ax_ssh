@@ -6,11 +6,12 @@ import { SidebarPlatformGlyph } from "sidebar-controls.slint";
 component MenuTitleButton inherits FocusScope {
     in property <string> label;
     in property <bool> active;
+    in property <bool> focus-on-pointer: true;
     callback activated();
 
     width: Theme.desktop-menu-button-width;
     height: Theme.desktop-titlebar-height;
-    focus-on-click: true;
+    focus-on-click: root.focus-on-pointer;
     focus-on-tab-navigation: true;
     accessible-role: button;
     accessible-label: root.label;
@@ -137,6 +138,7 @@ export component DesktopMenuTitlebar inherits Rectangle {
     in property <string> system-platform;
     in property <string> system-release;
     in property <bool> actions-enabled;
+    in property <bool> edit-actions-enabled;
     in property <string> forwarding-manager-shortcut;
     in property <bool> terminal-active;
     in property <bool> multiple-tabs;
@@ -192,20 +194,28 @@ export component DesktopMenuTitlebar inherits Rectangle {
         }
         if root.main-window : Rectangle {
             width: Theme.desktop-menu-button-width;
+            property <bool> edit-target-at-open;
             MenuTitleButton {
                 label: @tr("Edit");
                 active: edit-menu.is-open;
+                // The popup restores the focus that was present when it opened.
+                focus-on-pointer: false;
                 activated => {
                     if edit-menu.is-open { edit-menu.close(); }
-                    else { edit-menu.show-at({ x: 0px, y: root.height }); }
+                    else {
+                        parent.edit-target-at-open = root.edit-actions-enabled;
+                        edit-menu.show-at({ x: 0px, y: root.height });
+                    }
                 }
             }
             edit-menu := FlatActionMenu {
+                property <bool> can-edit: root.actions-enabled
+                    && (self.is-open ? parent.edit-target-at-open : root.edit-actions-enabled);
                 actions: [
-                    MenuActions.item("copy-terminal", @tr("Copy"), root.actions-enabled && root.terminal-active),
-                    MenuActions.item("paste-terminal", @tr("Paste"), root.actions-enabled && root.terminal-active),
+                    MenuActions.item("copy-terminal", @tr("Copy"), self.can-edit),
+                    MenuActions.item("paste-terminal", @tr("Paste"), self.can-edit),
                     MenuActions.separator(),
-                    MenuActions.item("select-all-terminal", @tr("Select All"), root.actions-enabled && root.terminal-active),
+                    MenuActions.item("select-all-terminal", @tr("Select All"), self.can-edit),
                     MenuActions.separator(),
                     MenuActions.item("open-settings", @tr("Settings..."), root.actions-enabled),
                 ];

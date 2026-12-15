@@ -877,7 +877,7 @@ export component TerminalPane inherits Rectangle {
         }
     }
     changed edit-command-revision => {
-        if root.focused {
+        if root.focused && (ime-input.has-focus || waiting-input.has-focus) {
             if root.edit-command == "copy" {
                 root.copy-selection();
             } else if root.edit-command == "paste" {

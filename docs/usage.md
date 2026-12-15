@@ -913,16 +913,19 @@ context menu keeps a stable selection long enough to use **Copy**. While reporti
 `Shift` + right-click for that local menu; Local selection priority uses an
 ordinary right-click, while `Alt`/`Option` + right-click remains remote.
 Home and End follow application-cursor mode in full-screen programs. Plain
-`Ctrl+C` is sent to the active terminal as an interrupt. With a Terminal Tab
-active, **Edit > Copy**, **Paste**, and **Select All** affect only the focused
-terminal pane. Default Copy/Paste shortcuts are `Cmd+C` / `Cmd+V` on macOS and
+`Ctrl+C` sends an interrupt when the terminal has keyboard focus.
+**Edit > Copy**, **Paste**, and **Select All** follow keyboard focus. With the
+sidebar search, saved connection search or another text field focused, use the
+system text shortcuts, including `Cmd+A/C/V` on macOS and `Ctrl+A/C/V` on
+Windows and Linux. With the terminal pane focused, its shortcut settings
+apply. Default terminal Copy/Paste shortcuts are `Cmd+C` / `Cmd+V` on macOS and
 `Ctrl+Shift+C` / `Ctrl+Shift+V` on Windows and Linux; these can be changed in
 Settings. Select All is fixed to `Cmd+A` on macOS and `Ctrl+Shift+A` elsewhere.
 Plain `Ctrl+A`, `Ctrl+C`, and `Ctrl+V` remain terminal input on Windows/Linux.
 The same keyboard shortcuts work in a detached Terminal window. On macOS, the
-screen menu follows the active window, so Copy/Paste/Select All act on that
-window's focused pane. Switching between main and detached windows keeps each
-command with its window, for both newly detached and restored workspaces.
+screen menu follows the active window. Switching between main and detached
+windows keeps each command with its window, for both newly detached and
+restored workspaces.
 Main-window management actions are disabled in a detached window; the macOS
 application menu's Settings/About commands open their pages in the main window.
 Blocking dialogs disable terminal menu actions. Non-secret text fields retain

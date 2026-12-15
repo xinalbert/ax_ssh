@@ -1,6 +1,8 @@
 // Shared keyboard adapter. TextInput retains text, selection, IME, and undo.
 export global TextEditing {
     callback handle-key(KeyEvent) -> EventResult;
+    pure callback editor-focused() -> bool;
+    callback handle-menu-action(string) -> bool;
 }
 
 export component EditingTextInput inherits TextInput {

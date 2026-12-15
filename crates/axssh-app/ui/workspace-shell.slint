@@ -1,6 +1,7 @@
 import { SystemIconChoiceRow } from "components/system-icon-picker.slint";
 import { ForwardingManagerPage, ForwardingManagerRow } from "components/forwarding-manager-page.slint";
 import { Theme } from "theme.slint";
+import { TextEditing } from "components/editing-text-input.slint";
 import { SessionEditorPane, SessionEditorViewState } from "session-editor.slint";
 import { SettingsPane, SettingsSearchEntry, SettingsViewState } from "settings.slint";
 import {
@@ -863,7 +864,7 @@ export component WorkspaceShell inherits Rectangle {
         triggered => {
             root.terminal-focus-consumed-revision = root.terminal-focus-pending-revision;
             if root.window-active && !root.input-blocked && !root.connection-picker-open
-                && root.view.active_tab_kind == "terminal" {
+                && root.view.active_tab_kind == "terminal" && !TextEditing.editor-focused() {
                 root.terminal-focus-revision = root.terminal-focus-revision == 2147483647
                     ? 1 : root.terminal-focus-revision + 1;
             }

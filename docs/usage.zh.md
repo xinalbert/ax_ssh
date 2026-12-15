@@ -516,13 +516,13 @@ SGR、UTF-8 或传统格式发送。左键点击可识别的 URL、Unix 路径�
 屏幕输出刷新只更新网格，不取消选区；**Copy** 会按保持不变的选区坐标读取最新 cell。终端上下文菜单会保留选区至
 **Copy** 动作完成。reporting 开启时，
 标准模式使用 `Shift` + 右键打开本地菜单；本地选区优先模式使用普通右键，`Alt`/`Option` + 右键仍转发远端。
-`Ctrl+C` 会作为中断信号发送给活动终端。Terminal Tab 活动时，**Edit > Copy**、**Paste**、
-**Select All** 只作用于 focused terminal pane。Copy/Paste 默认快捷键在 macOS 上为
+`Ctrl+C` 会向获得键盘焦点的终端发送中断信号。**Edit > Copy**、**Paste** 和 **Select All** 跟随键盘焦点。
+焦点在侧栏搜索、已保存连接搜索或其他文本框内时，使用系统文本快捷键，macOS 为 `Cmd+A/C/V`，
+Windows 和 Linux 为 `Ctrl+A/C/V`。终端窗格获得焦点时使用终端快捷键。终端 Copy/Paste 默认快捷键在 macOS 上为
 `Cmd+C` / `Cmd+V`，在 Windows 和 Linux 上为 `Ctrl+Shift+C` / `Ctrl+Shift+V`，并可在
 Settings 中修改；Select All 固定为 macOS `Cmd+A`、其它平台 `Ctrl+Shift+A`。
 Windows/Linux 中普通 `Ctrl+A`、`Ctrl+C`、`Ctrl+V` 继续作为终端输入。独立 Terminal
-窗口使用相同快捷键；macOS 屏幕菜单跟随当前活动窗口，Copy/Paste/Select All 只操作该窗口的
-聚焦 pane。主/子窗口来回激活、新分离与 Workspace 恢复均保留各自的命令归属。
+窗口使用相同快捷键。macOS 屏幕菜单跟随当前活动窗口。主/子窗口来回激活、新分离与 Workspace 恢复均保留各自的命令归属。
 仅适用于主页面的管理动作在独立窗口中禁用，macOS 应用菜单的 Settings/About 由主窗口承接。
 阻塞弹窗期间终端菜单动作禁用。普通非秘密文本字段继续使用原生编辑快捷键和右键菜单；
 秘密字段可粘贴但仍不可复制。

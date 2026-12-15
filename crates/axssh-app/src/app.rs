@@ -511,6 +511,19 @@ fn wire_text_editing(ui: &AppWindow) {
                 text_editing::handle_key(ui.window(), &event)
             })
     });
+    let adapter = i_slint_core::window::WindowInner::from_pub(ui.window()).window_adapter();
+    let weak_adapter = Rc::downgrade(&adapter);
+    ui.global::<TextEditing>().on_editor_focused(move || {
+        weak_adapter
+            .upgrade()
+            .is_some_and(|adapter| text_editing::editor_focused(adapter.window()))
+    });
+    let weak = ui.as_weak();
+    ui.global::<TextEditing>()
+        .on_handle_menu_action(move |action| {
+            weak.upgrade()
+                .is_some_and(|ui| text_editing::handle_menu_action(ui.window(), action.as_str()))
+        });
 }
 
 fn wire_menu_helpers(ui: &AppWindow) {
