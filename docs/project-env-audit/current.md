@@ -8,7 +8,7 @@
 ## 运行环境
 
 - MSRV 为 Rust 1.92.0，edition 2024；Cargo.lock 是可复现依赖来源。
-- 锁定 Slint 1.18.1、Tokio 1.54.1、russh 0.65.4、RSA 0.10.0、curve25519-dalek 5.1.0、russh-sftp 3.0.1、notify 8.2.2、rubato 5.1.0、rand 0.10.4 和 uuid 1.29.3。CPAL 0.17.3 支持 macOS 11。
+- 锁定 Slint 1.18.1、Tokio 1.54.2、russh 0.66.2、RSA 0.10.0、curve25519-dalek 5.1.0、russh-sftp 4.0.0、notify 9.0.0、rubato 5.1.1、rand 0.10.5 和 uuid 1.29.3。CPAL 0.17.3 支持 macOS 11。
 - Alacritty 0.26.0 和 VTE 0.15.0 经 `[patch.crates-io]` 解析到 `vendor/alacritty_terminal/` 与 `vendor/vte/`，Unicode 宽度库锁定 0.2.3。
 - 终端双向布局直接使用锁文件中已有的 `unicode-bidi 0.3.18` 与 `icu_properties 2.4.0`，后者启用 `unicode_bidi` 适配并提供 Unicode 18 数据。
 - `crates/axssh-app/build.rs` 编译 `crates/axssh-app/ui/app.slint`，生成类型只在 `crates/axssh-app/src/app.rs` 声明。

@@ -84,7 +84,7 @@ pub(super) async fn download_initialized_local(
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn download_open_local_handle(
     session: &SftpSession,
-    handle: &str,
+    handle: &SftpHandle,
     request: &SftpDownloadRequest,
     initial: RemoteFileMetadata,
     cancellation: &TransferCancellation,
@@ -322,7 +322,7 @@ pub(super) async fn download_initialized(
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn download_open_handle(
     session: &SftpSession,
-    handle: &str,
+    handle: &SftpHandle,
     request: &SftpDownloadRequest,
     initial: RemoteFileMetadata,
     cancellation: &TransferCancellation,
@@ -424,7 +424,7 @@ pub(super) async fn download_open_handle(
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn stream_remote_file(
     session: &SftpSession,
-    handle: &str,
+    handle: &SftpHandle,
     remote_path: &str,
     transfer_id: Uuid,
     expected: RemoteFileMetadata,
@@ -543,7 +543,7 @@ pub(super) async fn stream_remote_file(
 
 pub(super) async fn read_remote_chunk(
     session: &RawSftpSession,
-    handle: &str,
+    handle: &SftpHandle,
     offset: u64,
     length: u32,
     total_bytes: u64,
@@ -611,7 +611,7 @@ pub(super) async fn lstat_regular_file(
     validate_regular_metadata(&attrs.attrs)
 }
 
-pub(super) async fn close_remote_handle(session: &SftpSession, handle: String) {
+pub(super) async fn close_remote_handle(session: &SftpSession, handle: SftpHandle) {
     match timeout(REQUEST_TIMEOUT, session.close(handle)).await {
         Ok(Ok(_)) => {}
         Ok(Err(error)) => {

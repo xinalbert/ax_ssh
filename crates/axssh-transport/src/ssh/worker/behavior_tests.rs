@@ -5,7 +5,8 @@ use crate::ssh::{ClientHandler, FingerprintObservation, client_config, known_hos
 use rand::{SeedableRng, rngs::StdRng};
 use russh::{Channel, ChannelId, keys::PrivateKey, server};
 use russh_sftp::protocol::{
-    Attrs, Data, File, FileAttributes, Handle as FileHandle, Name, OpenFlags, Status, StatusCode,
+    Attrs, Data, File, FileAttributes, Handle as FileHandle, Name, OpenFlags, SftpHandle, Status,
+    StatusCode,
 };
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -264,9 +265,12 @@ impl russh_sftp::server::Handler for FilePeer {
             return Err(StatusCode::PermissionDenied);
         }
         self.listed = false;
-        Ok(FileHandle { id, handle: path })
+        Ok(FileHandle {
+            id,
+            handle: path.into(),
+        })
     }
-    async fn readdir(&mut self, id: u32, _: String) -> Result<Name, StatusCode> {
+    async fn readdir(&mut self, id: u32, _: SftpHandle) -> Result<Name, StatusCode> {
         if self.listed {
             return Err(StatusCode::Eof);
         }
@@ -301,8 +305,12 @@ impl russh_sftp::server::Handler for FilePeer {
     async fn stat(&mut self, id: u32, path: String) -> Result<Attrs, StatusCode> {
         self.lstat(id, path).await
     }
-    async fn fstat(&mut self, id: u32, handle: String) -> Result<Attrs, StatusCode> {
-        self.lstat(id, handle).await
+    async fn fstat(&mut self, id: u32, handle: SftpHandle) -> Result<Attrs, StatusCode> {
+        self.lstat(
+            id,
+            String::from_utf8(handle.into_bytes()).map_err(|_| StatusCode::BadMessage)?,
+        )
+        .await
     }
     async fn open(
         &mut self,
@@ -319,12 +327,15 @@ impl russh_sftp::server::Handler for FilePeer {
         if flags.contains(OpenFlags::TRUNCATE) {
             bytes.clear();
         }
-        Ok(FileHandle { id, handle: path })
+        Ok(FileHandle {
+            id,
+            handle: path.into(),
+        })
     }
     async fn read(
         &mut self,
         id: u32,
-        handle: String,
+        handle: SftpHandle,
         offset: u64,
         len: u32,
     ) -> Result<Data, StatusCode> {
@@ -341,7 +352,7 @@ impl russh_sftp::server::Handler for FilePeer {
                 .expect("close failed file channel");
             return Err(StatusCode::Failure);
         }
-        if handle.ends_with("slow.bin") {
+        if handle.as_bytes().ends_with(b"slow.bin") {
             self.files.read_started.notify_one();
             self.files
                 .read_gate
@@ -351,7 +362,9 @@ impl russh_sftp::server::Handler for FilePeer {
                 .forget();
         }
         let files = self.files.files.lock().expect("fixture files");
-        let bytes = files.get(&handle).ok_or(StatusCode::NoSuchFile)?;
+        let bytes = files
+            .get(std::str::from_utf8(handle.as_bytes()).map_err(|_| StatusCode::BadMessage)?)
+            .ok_or(StatusCode::NoSuchFile)?;
         let start = offset as usize;
         if start >= bytes.len() {
             return Err(StatusCode::Eof);
@@ -364,7 +377,7 @@ impl russh_sftp::server::Handler for FilePeer {
     async fn write(
         &mut self,
         id: u32,
-        handle: String,
+        handle: SftpHandle,
         offset: u64,
         data: Vec<u8>,
     ) -> Result<Status, StatusCode> {
@@ -392,7 +405,9 @@ impl russh_sftp::server::Handler for FilePeer {
         }
         self.files.completed_writes.fetch_add(1, Ordering::AcqRel);
         let mut files = self.files.files.lock().expect("fixture files");
-        let bytes = files.get_mut(&handle).ok_or(StatusCode::NoSuchFile)?;
+        let bytes = files
+            .get_mut(std::str::from_utf8(handle.as_bytes()).map_err(|_| StatusCode::BadMessage)?)
+            .ok_or(StatusCode::NoSuchFile)?;
         let start = offset as usize;
         bytes.resize(bytes.len().max(start + data.len()), 0);
         bytes[start..start + data.len()].copy_from_slice(&data);
@@ -401,12 +416,12 @@ impl russh_sftp::server::Handler for FilePeer {
     async fn fsetstat(
         &mut self,
         id: u32,
-        _: String,
+        _: SftpHandle,
         _: FileAttributes,
     ) -> Result<Status, StatusCode> {
         Ok(success(id))
     }
-    async fn close(&mut self, id: u32, _: String) -> Result<Status, StatusCode> {
+    async fn close(&mut self, id: u32, _: SftpHandle) -> Result<Status, StatusCode> {
         Ok(success(id))
     }
     async fn rename(&mut self, id: u32, old: String, new: String) -> Result<Status, StatusCode> {

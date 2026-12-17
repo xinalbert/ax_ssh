@@ -3,7 +3,7 @@ fn default_edit_limit() -> u64 {
 }
 
 use super::*;
-use russh_sftp::protocol::{Attrs, Data, Handle, Status};
+use russh_sftp::protocol::{Attrs, Data, Handle, SftpHandle, Status};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -74,13 +74,17 @@ impl russh_sftp::server::Handler for Server {
         })
     }
 
-    async fn fstat(&mut self, id: u32, handle: String) -> std::result::Result<Attrs, Self::Error> {
+    async fn fstat(
+        &mut self,
+        id: u32,
+        handle: SftpHandle,
+    ) -> std::result::Result<Attrs, Self::Error> {
         self.fstats += 1;
         let file = self
             .files
             .lock()
             .map_err(|_| StatusCode::Failure)?
-            .get(&handle)
+            .get(std::str::from_utf8(handle.as_bytes()).map_err(|_| StatusCode::BadMessage)?)
             .cloned()
             .ok_or(StatusCode::NoSuchFile)?;
         Ok(Attrs {
@@ -127,19 +131,21 @@ impl russh_sftp::server::Handler for Server {
         }
         Ok(Handle {
             id,
-            handle: filename,
+            handle: filename.into(),
         })
     }
 
     async fn read(
         &mut self,
         id: u32,
-        handle: String,
+        handle: SftpHandle,
         offset: u64,
         len: u32,
     ) -> std::result::Result<Data, Self::Error> {
         let files = self.files.lock().map_err(|_| StatusCode::Failure)?;
-        let file = files.get(&handle).ok_or(StatusCode::NoSuchFile)?;
+        let file = files
+            .get(std::str::from_utf8(handle.as_bytes()).map_err(|_| StatusCode::BadMessage)?)
+            .ok_or(StatusCode::NoSuchFile)?;
         let end = if self.truncate {
             file.data.len() / 2
         } else {
@@ -159,7 +165,7 @@ impl russh_sftp::server::Handler for Server {
     async fn write(
         &mut self,
         id: u32,
-        handle: String,
+        handle: SftpHandle,
         offset: u64,
         data: Vec<u8>,
     ) -> std::result::Result<Status, Self::Error> {
@@ -167,7 +173,9 @@ impl russh_sftp::server::Handler for Server {
             return Err(StatusCode::PermissionDenied);
         }
         let mut files = self.files.lock().map_err(|_| StatusCode::Failure)?;
-        let file = files.get_mut(&handle).ok_or(StatusCode::NoSuchFile)?;
+        let file = files
+            .get_mut(std::str::from_utf8(handle.as_bytes()).map_err(|_| StatusCode::BadMessage)?)
+            .ok_or(StatusCode::NoSuchFile)?;
         let start = offset as usize;
         file.data.resize(file.data.len().max(start + data.len()), 0);
         file.data[start..start + data.len()].copy_from_slice(&data);
@@ -177,19 +185,19 @@ impl russh_sftp::server::Handler for Server {
     async fn fsetstat(
         &mut self,
         id: u32,
-        handle: String,
+        handle: SftpHandle,
         attrs: FileAttributes,
     ) -> std::result::Result<Status, Self::Error> {
         self.files
             .lock()
             .map_err(|_| StatusCode::Failure)?
-            .get_mut(&handle)
+            .get_mut(std::str::from_utf8(handle.as_bytes()).map_err(|_| StatusCode::BadMessage)?)
             .ok_or(StatusCode::NoSuchFile)?
             .permissions = 0o100000 | attrs.permissions.ok_or(StatusCode::BadMessage)?;
         Ok(ok(id))
     }
 
-    async fn close(&mut self, id: u32, _: String) -> std::result::Result<Status, Self::Error> {
+    async fn close(&mut self, id: u32, _: SftpHandle) -> std::result::Result<Status, Self::Error> {
         Ok(ok(id))
     }
 

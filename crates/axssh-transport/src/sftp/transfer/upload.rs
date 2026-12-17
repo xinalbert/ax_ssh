@@ -259,7 +259,7 @@ where
     let result = async {
         let mut requests = RequestWindow::new();
         let remote = &session;
-        let remote_handle = handle.as_str();
+        let remote_handle = &handle;
         while offset < request.total_bytes {
             cancellation.wait_until_running().await?;
             while requests.len() < REQUEST_WINDOW && next_offset < request.total_bytes {

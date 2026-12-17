@@ -21,7 +21,7 @@ fontdb = "0.24.0"
 icu_properties.workspace = true
 image.workspace = true
 i-slint-core = "=1.18.1"
-notify = "=8.2.2"
+notify = "=9.0.0"
 regex.workspace = true
 sha1.workspace = true
 open = "5.3.6"
@@ -41,7 +41,7 @@ zeroize.workspace = true
 notify-rust = "=4.19.0"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2.186"
@@ -52,7 +52,7 @@ mime_guess = { version = "2.0.5", default-features = false }
 x11-dl = "2.21.0"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-mac-notification-sys = "=0.6.15"
+mac-notification-sys = "=0.6.16"
 softbuffer = { path = "../../vendor/softbuffer" }
 objc2 = "0.6.4"
 block2 = "0.6.2"

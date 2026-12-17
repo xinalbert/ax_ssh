@@ -346,7 +346,7 @@ fn record_discovery_issue(summary: &mut SftpDiscoverySummary, error: impl std::f
 struct DownloadDirectoryFrame {
     remote_directory: String,
     local_components: Vec<String>,
-    handle: String,
+    handle: SftpHandle,
     entries: std::collections::VecDeque<File>,
 }
 

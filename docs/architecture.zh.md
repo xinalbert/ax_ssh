@@ -1039,8 +1039,8 @@ Alt 组合，因此不支持的方向或已达 pane 上限时，普通终端 Met
 
 ## SSH 安全契约
 
-`russh::client::Handler::check_server_key` 是信任边界。应用锁定 `russh 0.65.4`，为兼容
-现有服务器启用其可选 RSA feature。锁定的 RSA 0.10.0 已修复 `RUSTSEC-2023-0071`，
+`russh::client::Handler::check_server_key` 是信任边界。应用锁定 `russh 0.66.2`，显式启用
+既有的 RSA、密钥加密、密码算法和密钥交换支持。锁定的 RSA 0.10.0 已修复 `RUSTSEC-2023-0071`，
 因此 CI 和 Release 对锁文件执行无豁免审计。
 应用对 `PublicKeyOrCertificate` 回调只接受具体的 `PublicKey` 变体。服务端证书会被拒绝，
 因为当前 profile/known_hosts 契约尚未实现证书颁发机构校验。未知和不匹配的主机密钥都在
@@ -1260,7 +1260,8 @@ SFTP worker。
 并带超时；入站 SFTP frame 在进入 `russh-sftp` parser 前拒绝超过 256 KiB 的 packet；raw
 目录游标每次协议读取最多处理 250 条，worker 会把批次合并为一个目录快照后再发布。
 不要求点击 **More**。单目录不设文本总量预算，也不设客户端人为的路径/名称字符数上限；路径逃逸、控制字符等不安全条目仍会校验。
-目录页面一次展示完整快照，不显示 More 控件。`russh-sftp` 内部仍使用 unbounded packet sender，因此 AxSSH 把浏览器暴露范围限制为一个 session 和一个在途请求。
+目录页面一次展示完整快照，不显示 More 控件。`russh-sftp` 4.0 的文件和目录句柄以不透明字节保存在 transport crate。
+它内部使用无界 packet sender，因此 AxSSH 把浏览器暴露范围限制为一个 session 和一个在途请求。
 
 每行从 `crates/axssh-app/src/app/file_icons.rs` 接收 24x24 的自有 RGBA 图标。UI 只读取内存结果或内建的目录、
 链接、通用文件 fallback；平台查询与图片解码都在 blocking worker 中运行，每批最多预热 64 个

@@ -1691,8 +1691,8 @@ terminal Meta input.
 ## SSH security contract
 
 `russh::client::Handler::check_server_key` is the trust boundary. The application
-locks `russh 0.65.4` with its optional RSA feature enabled for compatibility
-with existing servers. The locked RSA 0.10.0 release fixes
+locks `russh 0.66.2` and explicitly enables the existing RSA, key encryption,
+cipher, and key exchange support. The locked RSA 0.10.0 release fixes
 `RUSTSEC-2023-0071`, so CI and Release audit the lockfile without exceptions.
 The application
 handles the `PublicKeyOrCertificate` callback by
@@ -2070,7 +2070,8 @@ before publishing it. There is no directory-wide text budget or client-imposed
 path/name character-count cap; unsafe components are still rejected before
 they enter the application snapshot. The directory view presents the complete
 snapshot in one update and does not expose a More control.
-`russh-sftp` still has an internal unbounded packet sender, so AxSSH limits the
+`russh-sftp` 4.0 keeps file and directory handles as opaque bytes inside the
+transport crate. It has an internal unbounded packet sender, so AxSSH limits the
 browser exposure to one session with one request in flight.
 
 Each row receives a 24x24 owned RGBA icon from `crates/axssh-app/src/app/file_icons.rs`. The UI

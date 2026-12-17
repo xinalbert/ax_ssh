@@ -42,7 +42,7 @@ use std::time::SystemTime;
 use anyhow::{Context, Result};
 use directories::ProjectDirs;
 use russh_sftp::client::{Config, RawSftpSession};
-use russh_sftp::protocol::{File, FileAttributes, OpenFlags, Packet, StatusCode};
+use russh_sftp::protocol::{File, FileAttributes, OpenFlags, Packet, SftpHandle, StatusCode};
 use sha1::{Digest, Sha1};
 use sha2::Sha256;
 use tokio::io::{AsyncRead, AsyncWrite};

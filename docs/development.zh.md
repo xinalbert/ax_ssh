@@ -39,10 +39,10 @@ macOS 麦克风测试应运行含麦克风用途声明的打包 `.app`；
 
 ## 依赖基线
 
-锁文件使用 Tokio 1.54.1、arboard 3.7.0、serde_json 1.0.157、uuid 1.29.3、
-notify 8.2.2、russh 0.65.4、rubato 5.1.0、rand 0.10.4 和 base64 0.23.1。CPAL 仍固定为
-0.17.3，以保留 macOS 11 支持；Slint 及其本地补丁保持 1.18.1。notify 8.2.2 要求 Rust 1.88，
-仍符合应用的 Rust 1.92 基线，并修复 Windows watcher 关闭死锁。
+锁文件使用 Tokio 1.54.2、arboard 3.7.0、serde_json 1.0.157、uuid 1.29.3、
+notify 9.0.0、russh 0.66.2、russh-sftp 4.0.0、rubato 5.1.1、rand 0.10.5 和
+base64 0.23.1。notify 9.0.0 要求 Rust 1.91。Slint 及其本地补丁保持 1.18.1，
+以支持 Rust 1.92 基线。CPAL 保持 0.17.3，以支持 macOS 11。
 
 音频 worker 使用 rubato 的 `Fft`、`FixedSync::Both` 和借用的平面缓冲适配器，
 保留预分配处理缓冲、起始延迟移除、尾部排空和最终包补零。测试对照上游整段转换结果检查

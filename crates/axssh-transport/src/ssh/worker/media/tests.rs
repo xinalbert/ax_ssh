@@ -1,5 +1,5 @@
 use super::*;
-use russh_sftp::protocol::{File, Handle, Name, Status, StatusCode};
+use russh_sftp::protocol::{File, Handle, Name, SftpHandle, Status, StatusCode};
 use std::sync::{Arc, Mutex as StdMutex};
 
 #[derive(Default)]
@@ -72,7 +72,7 @@ impl russh_sftp::server::Handler for UploadServer {
     async fn fsetstat(
         &mut self,
         id: u32,
-        _handle: String,
+        _handle: SftpHandle,
         attrs: FileAttributes,
     ) -> std::result::Result<Status, StatusCode> {
         if attrs.permissions != Some(0o600) {
@@ -83,7 +83,7 @@ impl russh_sftp::server::Handler for UploadServer {
     async fn write(
         &mut self,
         id: u32,
-        _handle: String,
+        _handle: SftpHandle,
         offset: u64,
         data: Vec<u8>,
     ) -> std::result::Result<Status, StatusCode> {
@@ -97,7 +97,11 @@ impl russh_sftp::server::Handler for UploadServer {
         state.bytes.extend(data);
         Ok(ok(id))
     }
-    async fn close(&mut self, id: u32, _handle: String) -> std::result::Result<Status, StatusCode> {
+    async fn close(
+        &mut self,
+        id: u32,
+        _handle: SftpHandle,
+    ) -> std::result::Result<Status, StatusCode> {
         self.0.lock().map_err(|_| StatusCode::Failure)?.closed = true;
         Ok(ok(id))
     }

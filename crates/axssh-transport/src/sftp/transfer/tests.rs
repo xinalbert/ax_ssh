@@ -2,7 +2,7 @@ use super::*;
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
-use russh_sftp::protocol::{Attrs, Data, Handle as RemoteHandle, Status, Version};
+use russh_sftp::protocol::{Attrs, Data, Handle as RemoteHandle, SftpHandle, Status, Version};
 
 mod performance;
 mod startup;
@@ -431,19 +431,21 @@ impl russh_sftp::server::Handler for UploadTestServer {
         files.insert(filename.clone(), Vec::new());
         Ok(RemoteHandle {
             id,
-            handle: filename,
+            handle: filename.into(),
         })
     }
 
     async fn write(
         &mut self,
         id: u32,
-        handle: String,
+        handle: SftpHandle,
         offset: u64,
         data: Vec<u8>,
     ) -> std::result::Result<Status, Self::Error> {
         let mut files = self.files.lock().map_err(|_| StatusCode::Failure)?;
-        let file = files.get_mut(&handle).ok_or(StatusCode::NoSuchFile)?;
+        let file = files
+            .get_mut(std::str::from_utf8(handle.as_bytes()).map_err(|_| StatusCode::BadMessage)?)
+            .ok_or(StatusCode::NoSuchFile)?;
         if file.len() != offset as usize {
             return Err(StatusCode::BadMessage);
         }
@@ -454,7 +456,7 @@ impl russh_sftp::server::Handler for UploadTestServer {
     async fn close(
         &mut self,
         id: u32,
-        _handle: String,
+        _handle: SftpHandle,
     ) -> std::result::Result<Status, Self::Error> {
         match self.close_policy {
             UploadClosePolicy::Reject => return Err(StatusCode::Failure),
@@ -859,16 +861,22 @@ impl russh_sftp::server::Handler for DirectoryDiscoveryServer {
     ) -> std::result::Result<RemoteHandle, Self::Error> {
         self.directories
             .contains_key(&path)
-            .then_some(RemoteHandle { id, handle: path })
+            .then_some(RemoteHandle {
+                id,
+                handle: path.into(),
+            })
             .ok_or(StatusCode::NoSuchFile)
     }
 
     async fn readdir(
         &mut self,
         id: u32,
-        handle: String,
+        handle: SftpHandle,
     ) -> std::result::Result<russh_sftp::protocol::Name, Self::Error> {
-        let entries = self.directories.remove(&handle).ok_or(StatusCode::Eof)?;
+        let entries = self
+            .directories
+            .remove(std::str::from_utf8(handle.as_bytes()).map_err(|_| StatusCode::BadMessage)?)
+            .ok_or(StatusCode::Eof)?;
         Ok(russh_sftp::protocol::Name {
             id,
             files: entries
@@ -898,6 +906,8 @@ impl DownloadTestServer {
     }
 }
 
+const DOWNLOAD_HANDLE: &[u8] = b"test-download\xff";
+
 impl russh_sftp::server::Handler for DownloadTestServer {
     type Error = StatusCode;
 
@@ -917,12 +927,16 @@ impl russh_sftp::server::Handler for DownloadTestServer {
         }
         Ok(RemoteHandle {
             id,
-            handle: "test-download".to_owned(),
+            handle: DOWNLOAD_HANDLE.into(),
         })
     }
 
-    async fn close(&mut self, id: u32, handle: String) -> std::result::Result<Status, Self::Error> {
-        if handle != "test-download" {
+    async fn close(
+        &mut self,
+        id: u32,
+        handle: SftpHandle,
+    ) -> std::result::Result<Status, Self::Error> {
+        if handle.as_bytes() != DOWNLOAD_HANDLE {
             return Err(StatusCode::BadMessage);
         }
         Ok(Status {
@@ -936,11 +950,11 @@ impl russh_sftp::server::Handler for DownloadTestServer {
     async fn read(
         &mut self,
         id: u32,
-        handle: String,
+        handle: SftpHandle,
         offset: u64,
         len: u32,
     ) -> std::result::Result<Data, Self::Error> {
-        if handle != "test-download" {
+        if handle.as_bytes() != DOWNLOAD_HANDLE {
             return Err(StatusCode::BadMessage);
         }
         self.reads
@@ -965,8 +979,12 @@ impl russh_sftp::server::Handler for DownloadTestServer {
         Ok(self.attrs(id))
     }
 
-    async fn fstat(&mut self, id: u32, handle: String) -> std::result::Result<Attrs, Self::Error> {
-        if handle != "test-download" {
+    async fn fstat(
+        &mut self,
+        id: u32,
+        handle: SftpHandle,
+    ) -> std::result::Result<Attrs, Self::Error> {
+        if handle.as_bytes() != DOWNLOAD_HANDLE {
             return Err(StatusCode::BadMessage);
         }
         Ok(self.attrs(id))

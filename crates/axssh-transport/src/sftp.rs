@@ -23,7 +23,7 @@ use uuid::Uuid;
 
 use anyhow::{Context, Result};
 use russh_sftp::client::{Config, RawSftpSession, error::Error as SftpClientError};
-use russh_sftp::protocol::{File, FileAttributes, OpenFlags, StatusCode};
+use russh_sftp::protocol::{File, FileAttributes, OpenFlags, SftpHandle, StatusCode};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot};
@@ -353,7 +353,11 @@ async fn ensure_remote_target_absent(
     }
 }
 
-async fn write_remote_bytes(session: &RawSftpSession, handle: &str, data: &[u8]) -> Result<()> {
+async fn write_remote_bytes(
+    session: &RawSftpSession,
+    handle: &SftpHandle,
+    data: &[u8],
+) -> Result<()> {
     use transfer::pipeline::{REQUEST_WINDOW, RequestWindow};
     let mut requests = RequestWindow::new();
     for (index, chunk) in data.chunks(64 * 1024).enumerate() {
@@ -469,7 +473,7 @@ impl Drop for SftpBrowserHandle {
 
 struct DirectoryCursor {
     path: String,
-    handle: String,
+    handle: SftpHandle,
     pending: VecDeque<File>,
     done: bool,
     truncated: bool,
@@ -887,7 +891,7 @@ async fn emit_page(
     // Publish the page before waiting for the server to acknowledge CLOSE.
     if cursor.done {
         let handle = std::mem::take(&mut cursor.handle);
-        if !handle.is_empty() {
+        if !handle.as_bytes().is_empty() {
             close_handle(session, handle).await;
         }
     }
@@ -916,7 +920,7 @@ async fn emit_directory(
         .await
         .context("SFTP event receiver dropped")?;
     let handle = std::mem::take(&mut cursor.handle);
-    if !handle.is_empty() {
+    if !handle.as_bytes().is_empty() {
         close_handle(session, handle).await;
     }
     Ok(())
@@ -992,12 +996,12 @@ fn bounded_entry(parent: &str, file: File) -> Option<SftpEntry> {
 }
 
 async fn close_cursor(session: &RawSftpSession, cursor: DirectoryCursor) {
-    if !cursor.handle.is_empty() {
+    if !cursor.handle.as_bytes().is_empty() {
         close_handle(session, cursor.handle).await;
     }
 }
 
-async fn close_handle(session: &RawSftpSession, handle: String) {
+async fn close_handle(session: &RawSftpSession, handle: SftpHandle) {
     match timeout(REQUEST_TIMEOUT, session.close(handle)).await {
         Ok(Ok(_)) => {}
         Ok(Err(error)) => debug!(%error, "failed to close SFTP directory handle"),

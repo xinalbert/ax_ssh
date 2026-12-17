@@ -44,11 +44,11 @@ and its build inputs.
 
 ## Dependency baseline
 
-The lockfile uses Tokio 1.54.1, arboard 3.7.0, serde_json 1.0.157, uuid 1.29.3,
-notify 8.2.2, russh 0.65.4, rubato 5.1.0, rand 0.10.4, and base64 0.23.1. CPAL stays pinned
-to 0.17.3 to preserve macOS 11 support. Slint and its local patches remain on
-1.18.1. notify 8.2.2 requires Rust 1.88, within the application's Rust 1.92
-baseline, and fixes a Windows watcher-shutdown deadlock.
+The lockfile uses Tokio 1.54.2, arboard 3.7.0, serde_json 1.0.157, uuid 1.29.3,
+notify 9.0.0, russh 0.66.2, russh-sftp 4.0.0, rubato 5.1.1, rand 0.10.5, and
+base64 0.23.1. notify 9.0.0 requires Rust 1.91. Slint and its local patches
+stay on 1.18.1 for the Rust 1.92 baseline. CPAL stays on 0.17.3 for macOS 11
+support.
 
 The audio worker uses rubato's `Fft` with `FixedSync::Both` and borrowed planar
 buffer adapters. It retains preallocated processing buffers, startup-delay

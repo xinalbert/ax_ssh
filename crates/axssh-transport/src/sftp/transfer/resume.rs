@@ -360,7 +360,7 @@ pub(super) fn hash_local_prefix(
 
 pub(super) async fn verify_remote_prefix(
     session: &RawSftpSession,
-    handle: &str,
+    handle: &SftpHandle,
     record: &ResumeRecord,
     cancellation: &TransferCancellation,
     deadline: Instant,

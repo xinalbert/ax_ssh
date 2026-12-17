@@ -70,7 +70,7 @@ pub(super) async fn read_edit_file(
         let mut data = Vec::with_capacity(size as usize);
         let mut queued = 0_u64;
         let mut requests = RequestWindow::new();
-        let remote_handle = handle.as_str();
+        let remote_handle = &handle;
         while (data.len() as u64) < size {
             while requests.len() < REQUEST_WINDOW && queued < size {
                 let start = queued;
