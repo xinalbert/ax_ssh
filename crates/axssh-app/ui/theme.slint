@@ -218,9 +218,8 @@ export global Theme {
     out property <length> sidebar-rail-toggle-row-height: tab-height;
     out property <length> sidebar-rail-toggle-size: 26px;
     out property <length> sidebar-rail-local-card-size: 36px;
-    out property <length> sidebar-rail-group-card-padding-y: 4px;
     out property <length> sidebar-rail-session-card-padding-y: 3px;
-    out property <length> sidebar-rail-group-row-padding-y: 3px;
+    out property <length> sidebar-rail-local-row-padding-y: 3px;
     out property <length> sidebar-rail-session-row-padding-y: 2px;
     out property <length> sidebar-rail-item-min-height: 28px;
     out property <length> sidebar-rail-group-to-session-spacing: 1px;
@@ -240,11 +239,11 @@ export global Theme {
     out property <length> sidebar-leading-icon-slot-width: sidebar-glyph-size;
     out property <length> sidebar-group-count-width: 20px;
     out property <length> sidebar-group-chevron-size: 7px;
-    out property <length> sidebar-group-chevron-gap: 8px;
     out property <length> sidebar-group-chevron-stroke: 1.5px;
-    out property <length> sidebar-group-icon-size: sidebar-glyph-size;
-    out property <length> sidebar-session-indent:
-        sidebar-card-padding + sidebar-group-chevron-gap + sidebar-group-chevron-size;
+    out property <length> sidebar-disclosure-width: sidebar-group-chevron-size + 2 * (space-xs + space-sm);
+    out property <length> sidebar-rail-disclosure-width: sidebar-group-chevron-size + 2 * space-xs;
+    out property <length> sidebar-group-child-indent: 2 * space-md;
+    out property <length> sidebar-rail-group-child-indent: space-xs + space-sm;
     out property <length> sidebar-session-endpoint-width: 70px;
     out property <length> sidebar-session-tooltip-min-width: 168px;
     out property <length> sidebar-session-tooltip-max-width: 320px;

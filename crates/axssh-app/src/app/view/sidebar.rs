@@ -36,11 +36,16 @@ pub(super) fn session_group_rows_with_tabs(
         if !tab.profile_id.is_empty() {
             let title = sidebar_tab_title(&tab);
             let matches = filter.is_empty() || title.to_lowercase().contains(&filter);
-            let label = format!("#{}  {title}", index + 1).into();
-            links_by_profile
-                .entry(tab.profile_id)
-                .or_default()
-                .push((OpenSessionRow { id: tab.id, label }, matches));
+            let short_label = format!("#{}", index + 1);
+            let label = format!("{short_label}  {title}").into();
+            links_by_profile.entry(tab.profile_id).or_default().push((
+                OpenSessionRow {
+                    id: tab.id,
+                    short_label: short_label.into(),
+                    label,
+                },
+                matches,
+            ));
         }
     }
     session_groups(sessions)
@@ -300,25 +305,46 @@ pub(super) fn update_session_group_model(
     {
         return false;
     }
-    // Row notifications preserve the group's component and its local
-    // disclosure state when only profile data (such as a system icon) changes.
+    // Preserve nested repeaters when a refresh changes data for the same servers.
     for (index, row) in rows.iter().enumerate() {
-        if current.row_data(index).is_none_or(|previous| {
-            previous.name != row.name
-                || previous.profiles.row_count() != row.profiles.row_count()
-                || previous
-                    .profiles
-                    .iter()
-                    .zip(row.profiles.iter())
-                    .any(|(mut old, new)| {
-                        if !old.links.iter().eq(new.links.iter()) {
-                            return true;
-                        }
-                        old.links = new.links.clone();
-                        old != new
-                    })
-        }) {
-            model.set_row_data(index, row.clone());
+        let Some(previous) = current.row_data(index) else {
+            return false;
+        };
+        let mut next = row.clone();
+        if update_session_profile_model(&previous.profiles, &row.profiles) {
+            next.profiles = previous.profiles.clone();
+        }
+        if previous != next {
+            model.set_row_data(index, next);
+        }
+    }
+    true
+}
+
+fn update_session_profile_model(
+    current: &ModelRc<SessionProfileRow>,
+    next: &ModelRc<SessionProfileRow>,
+) -> bool {
+    let Some(model) = current
+        .as_any()
+        .downcast_ref::<VecModel<SessionProfileRow>>()
+    else {
+        return false;
+    };
+    if current.row_count() != next.row_count()
+        || current
+            .iter()
+            .zip(next.iter())
+            .any(|(old, new)| old.id != new.id)
+    {
+        return false;
+    }
+    for (index, (mut old, new)) in current.iter().zip(next.iter()).enumerate() {
+        if old.links.iter().eq(new.links.iter()) {
+            old.links = new.links.clone();
+        }
+        if old != new {
+            model.set_row_data(index, new);
         }
     }
     true

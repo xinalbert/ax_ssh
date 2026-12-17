@@ -1,7 +1,7 @@
 use super::*;
 use i_slint_core::accessibility::{AccessibilityAction, AccessibleStringProperty};
 use i_slint_core::item_tree::ItemRc;
-use i_slint_core::lengths::LogicalPoint;
+use i_slint_core::items::Rectangle;
 use i_slint_core::window::WindowInner;
 use slint::platform::Key;
 use std::ops::ControlFlow;
@@ -24,8 +24,7 @@ fn action(harness: &LayoutTestHarness, label: &str) -> Option<ItemRc> {
 
 fn click(harness: &LayoutTestHarness, label: &str) {
     let item = action(harness, label).unwrap_or_else(|| panic!("missing action: {label}"));
-    let size = item.geometry().size;
-    let point = item.map_to_window(LogicalPoint::new(size.width / 2.0, size.height / 2.0));
+    let point = item.map_to_window(item.geometry().center());
     harness.click(slint::LogicalPosition::new(point.x, point.y));
 }
 
@@ -91,10 +90,60 @@ fn server_connection_arrow_and_row_have_distinct_actions_and_titles_are_searchab
 
         let bounds = |label: &str| {
             let item = action(&harness, label).unwrap_or_else(|| panic!("missing {label}"));
-            (
-                item.map_to_window(LogicalPoint::new(0.0, 0.0)),
-                item.geometry().size,
-            )
+            let rect = item.geometry();
+            (item.map_to_window(rect.origin), rect.size)
+        };
+        let theme = ui.global::<Theme>();
+        let hairline = theme.get_hairline();
+        let dividers = || {
+            let mut lines = Vec::new();
+            ItemRc::new_root(WindowInner::from_pub(ui.window()).component()).visit_descendants(
+                |item| {
+                    if item.is_visible()
+                        && let Some(rect) = item.downcast::<Rectangle>()
+                        && Rectangle::FIELD_OFFSETS
+                            .background()
+                            .apply_pin(rect.as_pin_ref())
+                            .get()
+                            .color()
+                            == theme.get_divider()
+                    {
+                        let rect = item.geometry();
+                        let point = item.map_to_window(rect.origin);
+                        lines.push((point.x, point.y, rect.size.width, rect.size.height));
+                    }
+                    ControlFlow::<()>::Continue(())
+                },
+            );
+            lines
+        };
+        let assert_connection_guides = || {
+            let (arrow, arrow_size) = bounds("Open connections for Production server");
+            let (first, first_size) = bounds("#1  Build log");
+            let (second, second_size) = bounds("#2  Build log");
+            let guide_x = arrow.x + (arrow_size.width - hairline) / 2.0;
+            let first_middle = first.y + first_size.height / 2.0;
+            let second_middle = second.y + second_size.height / 2.0;
+            let mut guides: Vec<_> = dividers()
+                .into_iter()
+                .filter(|&(x, y, _, _)| {
+                    x >= guide_x && y >= first.y && y < second.y + second_size.height
+                })
+                .collect();
+            guides.sort_by(|a, b| a.1.total_cmp(&b.1));
+            assert_eq!(
+                guides,
+                [
+                    (
+                        guide_x,
+                        first.y,
+                        hairline,
+                        second_middle - first.y + hairline
+                    ),
+                    (guide_x, first_middle, first.x - guide_x, hairline),
+                    (guide_x, second_middle, second.x - guide_x, hairline),
+                ],
+            );
         };
         let (arrow, arrow_size) = bounds("Open connections for Production server");
         let (server, server_size) = bounds("Connect to Production server");
@@ -107,16 +156,69 @@ fn server_connection_arrow_and_row_have_distinct_actions_and_titles_are_searchab
             "arrow {arrow:?} {arrow_size:?}, server {server:?} {server_size:?}"
         );
         assert!(server.y + server_size.height <= first.y);
-        assert!(first.y + first_size.height <= second.y);
+        assert!(
+            first.y + first_size.height <= second.y,
+            "first {first:?} {first_size:?}, second {second:?} {second_size:?}"
+        );
         assert!(second.y + second_size.height <= next_server.y);
+        assert_connection_guides();
+
+        let assert_group_guides = |disclosure_width: f32| {
+            let (group, group_size) = bounds("Collapse Production group");
+            let (first, first_size) = bounds("Connect to Production server");
+            let (last, last_size) = bounds("Connect to Zebra server");
+            let (first_arrow, first_arrow_size) = bounds("Open connections for Production server");
+            let guide_x = group.x + (disclosure_width - hairline) / 2.0;
+            let first_branch_end = first_arrow.x
+                + (first_arrow_size.width - theme.get_sidebar_group_chevron_size()) / 2.0;
+            let group_bottom = group.y + group_size.height;
+            let first_middle = first.y + first_size.height / 2.0;
+            let last_middle = last.y + last_size.height / 2.0;
+            let guides: Vec<_> = dividers()
+                .into_iter()
+                .filter(|&(x, y, _, _)| x == guide_x && y >= group_bottom)
+                .map(|(_, y, width, height)| (y, width, height))
+                .collect();
+            assert!(guides.contains(&(group_bottom, hairline, first.y - group_bottom)));
+            assert!(guides.contains(&(first.y, hairline, last.y - first.y)));
+            assert!(guides.contains(&(first_middle, first_branch_end - guide_x, hairline)));
+            assert!(guides.contains(&(last.y, hairline, last_middle - last.y + hairline)));
+            assert!(guides.iter().all(|(y, _, _)| *y <= last_middle));
+        };
+        assert_group_guides(theme.get_sidebar_disclosure_width());
 
         click(&harness, "Open connections for Production server");
         assert!(action(&harness, "#2  Build log").is_none());
         assert!(action(&harness, "#3  Database").is_some());
         assert!(bounds("Connect to Zebra server").0.y < next_server.y);
         assert!(connected.borrow().is_empty());
+
+        click(&harness, "Collapse session sidebar");
+        assert!(action(&harness, "#2  Build log").is_none());
+        assert!(action(&harness, "#3  Database").is_some());
+        click(&harness, "Open connections for Production server");
+        assert_connection_guides();
+        assert_group_guides(theme.get_sidebar_rail_disclosure_width());
         harness.press_key(Key::Space);
-        click(&harness, "#2  Build log");
+        assert!(action(&harness, "#2  Build log").is_none());
+
+        let mut updated_tabs = tabs.clone();
+        updated_tabs[1].title = "Build output".into();
+        assert!(workspace::apply_workspace_tab_rows(ui, updated_tabs));
+        update("");
+        click(&harness, "Collapse Production group");
+        assert!(action(&harness, "Open connections for Production server").is_none());
+        click(&harness, "Expand Production group");
+        assert!(action(&harness, "#2  Build output").is_none());
+        click(&harness, "Expand session sidebar");
+        assert!(action(&harness, "#2  Build output").is_none());
+        assert!(action(&harness, "#3  Database").is_some());
+
+        click(&harness, "Open connections for Production server");
+        click(&harness, "Collapse session sidebar");
+        click(&harness, "#2  Build output");
+        click(&harness, "Expand session sidebar");
+        assert!(action(&harness, "#2  Build output").is_some());
         assert_eq!(*activated.borrow(), ["second"]);
         click(&harness, "Connect to Production server");
         assert_eq!(

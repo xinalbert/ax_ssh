@@ -13,7 +13,7 @@ cargo run --locked
 
 ## Create and connect to a session
 
-In the expanded sidebar, use the arrow at the left of a server row to expand or collapse its open connections. Click the server name or address to open a new connection, or choose a child row to switch to its tab. The sidebar search also matches open connection titles and expands matching results under their server.
+Use the arrow beside a server to expand or collapse its open connections. The server keeps that setting when you switch sidebar modes or fold its group. Click the server row to open a new connection, or choose a child row to switch to its tab. In the compact sidebar, child rows show tab numbers and reveal their titles on hover. The sidebar search also matches open connection titles and expands matching results under their server.
 
 1. Choose **File > New Server**, press `Cmd+N` on macOS or `Ctrl+N` on Windows
    and Linux, or right-click blank sidebar list space and choose **New Server**.
@@ -484,11 +484,11 @@ Ungrouped server even before any profile exists. Use the search field to find a
 group or server by name or connection details; matching groups expand to show
 results. Groups show a folder icon, name, count, and disclosure chevron. Click a
 group row, or focus it and press Enter or Space, to expand or collapse it.
-Both sidebar modes use the same small chevron to the folder's right, separated
-by an 8px gap: down for expanded groups and right for collapsed groups. The expanded
-sidebar keeps a compact server inset and aligns server names with group names. Every
-visible server has a system icon, name, and masked endpoint on a single indented
-row. After a successful SSH or SFTP connection, AxSSH tries to read a short
+In both sidebar modes, the chevron sits to the left of the folder. It points down
+when the group is expanded and right when it is collapsed. Guide lines branch
+from an expanded group to its indented server rows. In the expanded sidebar, each
+server row shows a system icon, name, and masked endpoint. After a successful SSH
+or SFTP connection, AxSSH tries to read a short
 remote release label for the tab and its sidebar icon. An unavailable release
 keeps the connected session usable and uses a generic server icon.
 

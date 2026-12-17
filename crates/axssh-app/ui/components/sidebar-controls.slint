@@ -123,37 +123,17 @@ export component ServerListItem inherits HorizontalLayout {
     }
 }
 
-// Both sidebar modes use the same folder, disclosure glyph, and spacing.
-export component SidebarGroupGlyph inherits Rectangle {
+export component SidebarDisclosureChevron inherits Path {
     in property <bool> expanded;
-    in property <color> glyph-color: Theme.text;
 
-    width: Theme.sidebar-group-icon-size
-        + Theme.sidebar-group-chevron-gap + Theme.sidebar-group-chevron-size;
-    height: Theme.sidebar-group-icon-size;
-    background: transparent;
-
-    SidebarPlatformGlyph {
-        width: Theme.sidebar-group-icon-size;
-        height: Theme.sidebar-group-icon-size;
-        platform: "folder";
-        glyph-color: root.glyph-color;
-    }
-
-    Path {
-        x: Theme.sidebar-group-icon-size + Theme.sidebar-group-chevron-gap;
-        y: (parent.height - self.height) / 2;
-        width: Theme.sidebar-group-chevron-size;
-        height: Theme.sidebar-group-chevron-size;
-        commands: root.expanded
-            ? "M 1 2 L 4 5 L 7 2"
-            : "M 2 1 L 5 4 L 2 7";
-        fill: transparent;
-        stroke: Theme.muted;
-        stroke-width: Theme.sidebar-group-chevron-stroke;
-        stroke-line-cap: round;
-        stroke-line-join: round;
-    }
+    width: Theme.sidebar-group-chevron-size;
+    height: Theme.sidebar-group-chevron-size;
+    commands: root.expanded ? "M 1 2 L 4 5 L 7 2" : "M 2 1 L 5 4 L 2 7";
+    fill: transparent;
+    stroke: Theme.text;
+    stroke-width: Theme.sidebar-group-chevron-stroke;
+    stroke-line-cap: round;
+    stroke-line-join: round;
 }
 
 export component SidebarToggleGlyph inherits Rectangle {
@@ -273,27 +253,20 @@ export component SidebarRailItem inherits FocusScope {
     in property <string> tooltip-text;
     in property <bool> tooltip-enabled: true;
     in property <string> accessible-name;
-    in property <bool> group: false;
     in property <bool> local: false;
     in property <bool> expandable: false;
     in property <bool> expanded: false;
     in property <bool> selected: false;
+    in property <length> disclosure-width: 0px;
     callback activated();
     callback context-requested(Point);
 
     private property <length> card-height: root.local
         ? Theme.sidebar-rail-local-card-size
-        : Theme.sidebar-glyph-size + 2 * (root.group
-            ? Theme.sidebar-rail-group-card-padding-y
-            : Theme.sidebar-rail-session-card-padding-y);
-    private property <length> card-width: root.group
-        ? root.width - 2 * Theme.space-xs
-        : root.card-height;
+        : Theme.sidebar-glyph-size + 2 * Theme.sidebar-rail-session-card-padding-y;
     private property <length> row-padding-y: root.local
-        ? Theme.sidebar-rail-group-row-padding-y
-        : (root.group
-            ? Theme.sidebar-rail-group-row-padding-y
-            : Theme.sidebar-rail-session-row-padding-y);
+        ? Theme.sidebar-rail-local-row-padding-y
+        : Theme.sidebar-rail-session-row-padding-y;
 
     height: max(
         Theme.sidebar-rail-item-min-height,
@@ -319,25 +292,24 @@ export component SidebarRailItem inherits FocusScope {
     }
 
     item-card := Rectangle {
-        x: (parent.width - self.width) / 2;
+        x: root.disclosure-width + (parent.width - root.disclosure-width - self.width) / 2;
         y: (parent.height - self.height) / 2;
-        width: root.card-width;
+        width: root.card-height;
         height: root.card-height;
         background: root.selected
             ? Theme.selected
             : (item-touch.has-hover || root.has-focus
                 ? Theme.panel
                 : transparent);
-        border-width: root.has-focus
-                || (!root.group && (root.selected || item-touch.has-hover))
+        border-width: root.has-focus || root.selected || item-touch.has-hover
             ? Theme.hairline
             : 0px;
         border-color: root.has-focus
             ? Theme.focus
-            : (root.selected || root.group ? Theme.accent : Theme.control-border);
+            : (root.selected ? Theme.accent : Theme.control-border);
         border-radius: Theme.radius;
 
-        if !root.expandable : SidebarPlatformGlyph {
+        SidebarPlatformGlyph {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
             platform: root.icon-kind.is-empty
@@ -346,33 +318,33 @@ export component SidebarRailItem inherits FocusScope {
             glyph-color: root.selected || item-touch.has-hover ? Theme.accent : Theme.text;
         }
 
-        if root.expandable : SidebarGroupGlyph {
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            expanded: root.expanded;
-            glyph-color: root.selected || item-touch.has-hover ? Theme.accent : Theme.text;
-        }
-
         if root.tooltip-enabled : Tooltip {
             ElidedTooltipContent {
                 text: root.tooltip-text.is-empty ? root.label : root.tooltip-text;
             }
         }
+    }
 
-        item-touch := TouchArea {
-            mouse-cursor: pointer;
-            pointer-event(event) => {
-                if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
-                    root.context-requested({
-                        x: self.absolute-position.x - root.absolute-position.x + self.mouse-x,
-                        y: self.absolute-position.y - root.absolute-position.y + self.mouse-y,
-                    });
-                }
+    if root.expandable : SidebarDisclosureChevron {
+        x: (root.disclosure-width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        expanded: root.expanded;
+    }
+
+    item-touch := TouchArea {
+        x: root.expandable ? 0px : item-card.x;
+        y: root.expandable ? 0px : item-card.y;
+        width: root.expandable ? root.width : item-card.width;
+        height: root.expandable ? root.height : item-card.height;
+        mouse-cursor: pointer;
+        pointer-event(event) => {
+            if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
+                root.context-requested({ x: self.x + self.mouse-x, y: self.y + self.mouse-y });
             }
-            clicked => {
-                root.focus();
-                root.activated();
-            }
+        }
+        clicked => {
+            root.focus();
+            root.activated();
         }
     }
 }
