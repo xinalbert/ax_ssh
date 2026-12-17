@@ -15,12 +15,12 @@ axssh-transport.workspace = true
 anyhow.workspace = true
 arboard = { version = "3.7.0", features = ["wayland-data-control"] }
 base64.workspace = true
-chrono = "0.4"
 directories.workspace = true
 fontdb = "0.24.0"
 icu_properties.workspace = true
 image.workspace = true
 i-slint-core = "=1.18.1"
+jiff.workspace = true
 notify = "=9.0.0"
 regex.workspace = true
 sha1.workspace = true

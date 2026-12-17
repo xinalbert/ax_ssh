@@ -17,8 +17,8 @@ axssh-media.workspace = true
 axssh-terminal.workspace = true
 axssh-transport.workspace = true
 anyhow.workspace = true
-chrono = "0.4"
 directories = { workspace = true }
+jiff.workspace = true
 tracing-appender = "0.2"
 tracing-subscriber = { workspace = true }
 tracing = { workspace = true }

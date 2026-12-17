@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result};
-use chrono::{SecondsFormat, Utc};
 use directories::ProjectDirs;
+use jiff::Timestamp;
 use tracing::Level;
 use tracing_appender::non_blocking::{NonBlocking, NonBlockingBuilder, WorkerGuard};
 use tracing_appender::rolling::{RollingFileAppender, Rotation};
@@ -173,7 +173,7 @@ fn format_crash_report(panic_info: &PanicHookInfo<'_>) -> String {
         .unwrap_or_else(|| "automatic".to_owned());
     format!(
         "=== AxSSH crash report ===\n\
-timestamp_utc={}\n\
+timestamp_utc={:.3}\n\
 version={}\n\
 pid={}\n\
 os={}\n\
@@ -185,7 +185,7 @@ panic_location={}\n\
 panic_message={}\n\
 backtrace:\n{}\
 === end AxSSH crash report ===\n\n",
-        Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true),
+        Timestamp::now(),
         env!("CARGO_PKG_VERSION"),
         std::process::id(),
         std::env::consts::OS,

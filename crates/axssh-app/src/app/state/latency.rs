@@ -100,9 +100,9 @@ impl ConnectionLatency {
         let wall_time = SystemTime::now()
             .checked_sub(now.saturating_duration_since(measured_at))
             .unwrap_or(SystemTime::UNIX_EPOCH);
-        self.updated_at = chrono::DateTime::<chrono::Local>::from(wall_time)
-            .format("%H:%M:%S")
-            .to_string();
+        self.updated_at = jiff::ZonedDateTime::try_from(wall_time)
+            .map(|time| time.strftime("%H:%M:%S").to_string())
+            .unwrap_or_default();
     }
 
     pub(in crate::app) fn record_timeout(&mut self) {

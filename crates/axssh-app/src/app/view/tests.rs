@@ -16,6 +16,17 @@ mod text_overflow;
 mod titlebar_drag;
 
 #[test]
+fn sftp_timestamps_are_formatted_in_utc() {
+    use std::time::{Duration, UNIX_EPOCH};
+
+    assert_eq!(sftp::format_timestamp(u32::MAX), "2106-02-07 06:28");
+    assert_eq!(
+        sftp::format_local_timestamp(UNIX_EPOCH - Duration::from_secs(1)),
+        "1969-12-31 23:59"
+    );
+}
+
+#[test]
 fn bundled_ui_languages_select_on_a_headless_component() {
     std::thread::spawn(|| {
         let harness = LayoutTestHarness::new();

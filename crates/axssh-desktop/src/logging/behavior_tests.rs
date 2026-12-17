@@ -23,6 +23,15 @@ fn logging_guard_flushes_and_panic_hook_writes_a_durable_bounded_report() {
     let crash = guard.crash_log_path().to_owned();
     assert!(panic::catch_unwind(|| panic!("fixture panic\nwith control\tcharacters")).is_err());
     let report = fs::read_to_string(&crash).expect("panic hook flushed synchronously");
+    let timestamp = report
+        .lines()
+        .find_map(|line| line.strip_prefix("timestamp_utc="))
+        .expect("crash report timestamp");
+    let (date_time, fraction) = timestamp.split_once('.').expect("millisecond separator");
+    assert_eq!(date_time.len(), 19);
+    assert_eq!(fraction.len(), 4);
+    assert!(fraction.ends_with('Z'));
+    assert!(timestamp.parse::<Timestamp>().is_ok());
     assert!(report.contains("fixture panic\\nwith control\\tcharacters"));
     assert!(report.contains("panic_location="));
     assert!(report.contains("backtrace:"));

@@ -9,6 +9,7 @@
 
 - MSRV 为 Rust 1.92.0，edition 2024；Cargo.lock 是可复现依赖来源。
 - 锁定 Slint 1.18.1、Tokio 1.54.2、russh 0.66.2、RSA 0.10.0、curve25519-dalek 5.1.0、russh-sftp 4.0.0、notify 9.0.0、rubato 5.1.1、rand 0.10.5 和 uuid 1.29.3。CPAL 0.17.3 支持 macOS 11。
+- 应用和桌面 crate 复用锁定的 Jiff 1.1.1 处理时间显示和崩溃日志。Windows 系统时区解析使用 Jiff 的平台时区数据库。
 - Alacritty 0.26.0 和 VTE 0.15.0 经 `[patch.crates-io]` 解析到 `vendor/alacritty_terminal/` 与 `vendor/vte/`，Unicode 宽度库锁定 0.2.3。
 - 终端双向布局直接使用锁文件中已有的 `unicode-bidi 0.3.18` 与 `icu_properties 2.4.0`，后者启用 `unicode_bidi` 适配并提供 Unicode 18 数据。
 - `crates/axssh-app/build.rs` 编译 `crates/axssh-app/ui/app.slint`，生成类型只在 `crates/axssh-app/src/app.rs` 声明。
@@ -39,7 +40,7 @@ git diff --check
 
 - macOS 编译需 Apple SDK；Windows/Linux 验证需相应 SDK、C 工具链和系统库。
 - Linux 使用 Fontconfig、XKB、ALSA 开发包，具体安装命令由 CI 和开发说明维护。
-- RustSec 公告库快照 `05e4504a7e156a2c313ce29dd5b4c15cd76ce1dc` 在 `curve25519-dalek 5.1.0` 的锁文件上审计通过，报告 7 条停止维护警告。
+- 2026-12-17 核对 RustSec 公告库提交 `34c4348eb368207fb6b5322181ae126a39881ce6` 并扫描当前锁文件。未命中已知漏洞或撤回版本，保留 7 条传递依赖停止维护告警。依赖链见[实施记录](../project-implementation-tracker/changes/2026/12.md)。
 - [历史环境快照](history-before-2026-10-20.md)仅用于追溯；环境变化追加到 [changes.md](changes.md)。
 
 ## 证据文件

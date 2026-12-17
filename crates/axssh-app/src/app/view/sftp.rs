@@ -518,13 +518,13 @@ pub(super) fn format_file_size(bytes: u64, is_dir: bool) -> String {
 }
 
 pub(super) fn format_timestamp(timestamp: u32) -> String {
-    chrono::DateTime::<chrono::Utc>::from_timestamp(i64::from(timestamp), 0)
-        .map(|time| time.format("%Y-%m-%d %H:%M").to_string())
+    jiff::Timestamp::from_second(i64::from(timestamp))
+        .map(|time| time.strftime("%Y-%m-%d %H:%M").to_string())
         .unwrap_or_default()
 }
 
 pub(super) fn format_local_timestamp(timestamp: std::time::SystemTime) -> String {
-    chrono::DateTime::<chrono::Utc>::from(timestamp)
-        .format("%Y-%m-%d %H:%M")
-        .to_string()
+    jiff::Timestamp::try_from(timestamp)
+        .map(|time| time.strftime("%Y-%m-%d %H:%M").to_string())
+        .unwrap_or_default()
 }
