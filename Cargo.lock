@@ -464,7 +464,7 @@ dependencies = [
 
 [[package]]
 name = "ax_ssh"
-version = "2026.12.3"
+version = "2026.12.17"
 dependencies = [
  "anyhow",
  "axssh-app",
