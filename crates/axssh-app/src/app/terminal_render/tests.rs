@@ -64,10 +64,22 @@ fn braille_patterns_keep_their_source_cells_and_colors_as_cell_geometry() {
         assert_eq!((run.column, run.cells), (column, 1));
         assert_eq!(run.foreground, RgbColor::new(30, 210, 80));
         assert!(!run.geometry.symbol.is_empty());
+        assert!(run.geometry.symbol_braille);
         assert_eq!(
             run.geometry.symbol.matches(" Z ").count(),
             (run.text.chars().next().unwrap() as u32 - 0x2800).count_ones() as usize
         );
+        if run.text == "⣿" {
+            for y in [24, 72, 120, 168] {
+                for left in [28, 72] {
+                    assert!(
+                        run.geometry
+                            .symbol
+                            .contains(&format!("M {left} {y} a 14 14"))
+                    );
+                }
+            }
+        }
         symbols.push_str(&run.text);
         column += run.cells;
     }
@@ -97,7 +109,7 @@ fn terminal_arrows_use_cell_geometry_without_crossing_style_or_combining_boundar
     }
     assert_eq!(runs[3].text, "↓");
     assert_eq!(runs[3].column, 3);
-    assert!(!runs[3].geometry.symbol.is_empty());
+    assert!(runs[3].geometry.symbol.starts_with("M 64 19 L 64 109 "));
     assert_eq!(runs[4].text, "e\u{301}");
     assert!(!runs[4].fixed_spacing);
     assert_eq!(runs[5].text, "中");
@@ -547,6 +559,26 @@ fn terminal_geometry_preserves_text_colors_and_protocol_cell_positions() {
     assert!(!run.geometry.fill.is_empty());
     assert_eq!(run.foreground, settings().default_background);
     assert_ne!(run.background, settings().default_background);
+}
+
+#[test]
+fn solid_box_junctions_keep_each_edge_weight_in_ansi_runs() {
+    let junctions: String = ('┌'..='╋').collect();
+    let mut terminal = ax_ssh::terminal::TerminalModel::new(80, 3, 10);
+    terminal.process(format!("{junctions}\r\n\x1b[31m┝\x1b[32m┿\x1b[0m").as_bytes());
+    let rendered = render_terminal(terminal.snapshot(), settings());
+    let runs = &rendered.lines[0].runs;
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0].text, junctions);
+    assert_eq!(runs[0].cells, junctions.chars().count());
+
+    let runs = &rendered.lines[1].runs;
+    assert_eq!(runs[0].geometry.light, "M 64 64 L 64 0 M 64 64 L 64 128 ");
+    assert_eq!(runs[0].geometry.heavy, "M 64 64 L 128 64 ");
+    assert_eq!(runs[1].geometry.light, runs[0].geometry.light);
+    assert_eq!(runs[1].geometry.heavy, "M 64 64 L 0 64 M 64 64 L 128 64 ");
+    assert_ne!(runs[0].foreground, runs[1].foreground);
+    assert_eq!(terminal.selection_text(1, 0, 1, 1), "┝┿");
 }
 
 #[test]

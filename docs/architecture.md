@@ -2803,8 +2803,8 @@ box uses the larger of that width and its protocol cell span, capped at the
 remaining pane width. A wide fallback glyph can therefore paint beyond a narrow
 logical cell without being cut in half. Run origins, following columns, cursor,
 selection, and copying continue to use the terminal model's cell coordinates.
-The one-cell text forms of `⌘` and `⌃` use the same 128-unit cell geometry as
-arrows and Braille, so their stroke size follows the configured terminal cell
+The one-cell text forms of `⌘` and `⌃` share the 128-unit coordinate width of
+arrows and Braille. Their stroke size follows the configured terminal cell,
 and their advances remain one column. Text that explicitly requests OSC 66
 sizing retains the font-rendered path. The shortcut font bridge supplies that
 fallback and still resolves actual glyph coverage per normal, bold, italic,
@@ -2814,16 +2814,20 @@ discovery, and registered bundled fallbacks. The bridge caches eight family
 names by selected family and font generation. Geometry and font rendering both
 preserve protocol columns, input, and copied Unicode.
 `crates/axssh-app/src/app/terminal_render/geometry.rs` independently generates bounded paths in
-128-unit cell coordinates for basic light/heavy orthogonal box drawing,
+128-unit-wide cell coordinates for light, heavy, and mixed-weight solid orthogonal box drawing,
 block elements, Powerline U+E0B0–U+E0B7, and the single-cell text forms of
 `• ◦ ● ○ ⏺`. The symbol paths also cover single-cell directional/return arrows,
 tree connectors such as `↳` and `⎿`, all Braille patterns, and `⌘`/`⌃`.
-Braille patterns are generated from their eight encoded dot bits, and the blank
-pattern has no visible ink. The paths preserve the source glyph's ANSI color
-and are reused by the block cursor. Emoji presentation, combining sequences,
+Braille patterns use a taller view box to space the round dots across the row.
+The eight encoded bits determine which dots appear, and the blank pattern has
+no visible ink. Hollow circles use an oppositely wound inner contour.
+The paths preserve the source glyph's ANSI color and are reused by the block
+cursor. Emoji presentation, combining sequences,
 and OSC 66 sized text use the font path.
-`TerminalGeometryGlyph` scales these paths to physical-pixel aligned cell
-boundaries, using the resolved foreground and shade opacity.
+`TerminalGeometryGlyph` uses pixel-aligned run bounds and the resolved foreground
+and shade opacity. Box strokes use the grid's measured advance for their
+horizontal positions. This keeps vertical strokes in the same column aligned
+across rows with different run lengths or ANSI styles.
 Paths and text share the existing stable run models and optional static row
 cache; selection, cursor, target highlighting, and preedit stay outside it.
 `TerminalPaneGroup` binds its view through a tracked pane-row lookup so a

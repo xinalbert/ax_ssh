@@ -22,6 +22,7 @@ export struct TerminalRenderRun {
     heavy_path: string,
     symbol_path: string,
     symbol_stroke: bool,
+    symbol_braille: bool,
     glyph_opacity: float,
     shape_overlay: bool,
 }
@@ -112,6 +113,7 @@ export struct TerminalGridView {
     cursor_font_role: int,
     cursor_symbol_path: string,
     cursor_symbol_stroke: bool,
+    cursor_symbol_braille: bool,
     cursor_shaped_run: TerminalShapedText,
     pointer_shape: MouseCursor,
     mouse_button_reporting: bool,
@@ -380,12 +382,15 @@ export component TerminalGrid inherits Rectangle {
                 height: round((root.top-offset + (line-index + 1) * root.cell-height)
                     / root.physical-pixel) * root.physical-pixel
                     - (root.top-offset + line-index * root.cell-height + self.y);
+                grid-width: run.cells * root.cell-width;
+                grid-offset-x: run.column * root.cell-width - self.x;
                 cells: run.cells;
                 fill-path: run.fill_path;
                 light-path: run.light_path;
                 heavy-path: run.heavy_path;
                 symbol-path: run.symbol_path;
                 symbol-stroke: run.symbol_stroke;
+                symbol-braille: run.symbol_braille;
                 glyph-color: run.foreground;
                 opacity: line-row.blink-visible(run.blink) ? run.glyph_opacity : 0;
                 visible: run.fill_path != "" || run.light_path != "" || run.heavy_path != ""
@@ -692,6 +697,7 @@ export component TerminalGrid inherits Rectangle {
             height: root.cell-height;
             symbol-path: root.view.cursor_symbol_path;
             symbol-stroke: root.view.cursor_symbol_stroke;
+            symbol-braille: root.view.cursor_symbol_braille;
             glyph-color: root.view.background;
         }
         Rectangle {

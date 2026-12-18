@@ -943,20 +943,13 @@ fn terminal_cursor_state(
                 .find(|run| covers_cursor(run.column, run.cells))
         })
         .unwrap_or_default();
-    let symbol_path = block_line
+    let symbol_run = block_line
         .and_then(|line| {
             line.runs
                 .iter()
                 .find(|run| run.column == column && !run.symbol_path.is_empty())
         })
-        .map_or_else(SharedString::default, |run| run.symbol_path);
-    let symbol_stroke = block_line
-        .and_then(|line| {
-            line.runs
-                .iter()
-                .find(|run| run.column == column && !run.symbol_path.is_empty())
-        })
-        .is_some_and(|run| run.symbol_stroke);
+        .unwrap_or_default();
     TerminalCursorState {
         row: snapshot.cursor_row.min(i32::MAX as usize) as i32,
         column,
@@ -967,8 +960,9 @@ fn terminal_cursor_state(
         color: to_slint_color(renderer.cursor_color(snapshot.cursor_color)),
         text: snapshot.cursor_text.as_str().into(),
         shaped_run,
-        symbol_path,
-        symbol_stroke,
+        symbol_path: symbol_run.symbol_path,
+        symbol_stroke: symbol_run.symbol_stroke,
+        symbol_braille: symbol_run.symbol_braille,
         font_role: terminal_font_role(super::super::terminal_render::text_font_role(
             &snapshot.cursor_text,
         )),

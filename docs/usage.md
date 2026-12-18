@@ -1260,8 +1260,9 @@ A block cursor inside a shaped span preserves the joined letterforms and
 recolors only the part inside the cursor cells.
 Devanagari, Bengali, and Gujarati virama conjuncts remain one copied grapheme
 when a selection intersects either occupied cell.
-Basic box lines, block elements, and Powerline separators use cell geometry to
-join at grid boundaries. Ordinary text uses the font's measured shaping width
+Solid light, heavy, and mixed-weight box lines use the terminal grid to align
+corners and junctions across rows and ANSI styles. Block elements and Powerline
+separators also use cell geometry. Ordinary text uses the font's measured shaping width
 for its paint area, so wide fallback glyphs are not clipped to a narrow logical
 cell. Terminal applications continue to address the original logical grid.
 

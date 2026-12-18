@@ -36,6 +36,7 @@ export struct TerminalCursorState {
     font_role: int,
     symbol_path: string,
     symbol_stroke: bool,
+    symbol_braille: bool,
     shaped_run: TerminalShapedText,
 }
 
@@ -517,6 +518,7 @@ export component TerminalPane inherits Rectangle {
         cursor_symbol_stroke: root.cursor-row-in-grid == root.cursor-row
             && root.cursor-column-in-grid == root.cursor-column
             ? root.view.cursor_state[0].symbol_stroke : false,
+        cursor_symbol_braille: root.view.cursor_state[0].symbol_braille,
         cursor_shaped_run: root.cursor-row-in-grid == root.cursor-row
             && root.cursor-column-in-grid == root.cursor-column
             ? root.view.cursor_state[0].shaped_run : {},

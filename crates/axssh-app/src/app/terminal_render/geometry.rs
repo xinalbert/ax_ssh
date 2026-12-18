@@ -1,4 +1,4 @@
-//! Font-independent terminal geometry in a 128-unit cell coordinate system.
+//! Font-independent terminal geometry with a 128-unit cell width.
 
 use std::fmt::Write as _;
 
@@ -9,6 +9,7 @@ pub(in crate::app) struct GlyphPaths {
     pub(in crate::app) heavy: String,
     pub(in crate::app) symbol: String,
     pub(in crate::app) symbol_stroke: bool,
+    pub(in crate::app) symbol_braille: bool,
     pub(in crate::app) opacity: f32,
 }
 
@@ -121,26 +122,28 @@ impl GlyphPaths {
             && character.chars().count() == 1
         {
             let value = character.chars().next().unwrap_or('\0') as u32 - 0x2800;
+            // The 128 × 192 view box separates the rows while keeping the dots round.
             for (bit, (x, y)) in [
                 (42, 24),
-                (42, 52),
-                (42, 80),
+                (42, 72),
+                (42, 120),
                 (86, 24),
-                (86, 52),
-                (86, 80),
-                (42, 108),
-                (86, 108),
+                (86, 72),
+                (86, 120),
+                (42, 168),
+                (86, 168),
             ]
             .into_iter()
             .enumerate()
             {
                 if value & (1 << bit) != 0 {
-                    disc(&mut self.symbol, x, y, 7);
+                    circle(&mut self.symbol, x, y, 14, true);
                 }
             }
             if value == 0 {
-                self.symbol.push_str("M 64 64 ");
+                self.symbol.push_str("M 64 96 ");
             }
+            self.symbol_braille = true;
             self.opacity = 1.0;
             return true;
         }
@@ -153,9 +156,10 @@ impl GlyphPaths {
             _ => (0, 0),
         };
         if outer > 0 {
-            disc(&mut self.symbol, 64, 64, outer);
+            circle(&mut self.symbol, 64, 64, outer, true);
             if inner > 0 {
-                disc(&mut self.symbol, 64, 64, inner);
+                // Opposite winding preserves the hole with nonzero fill.
+                circle(&mut self.symbol, 64, 64, inner, false);
             }
             self.opacity = 1.0;
             return true;
@@ -166,19 +170,27 @@ impl GlyphPaths {
                 &mut self.symbol,
                 "M 61 47 C 48 47 27 20 27 34 C 27 47 45 64 61 64 M 67 47 C 80 47 101 20 101 34 C 101 47 83 64 67 64 M 61 65 C 48 65 27 108 27 94 C 27 81 45 64 61 64 M 67 65 C 80 65 101 108 101 94 C 101 81 83 64 67 64",
             ),
-            "←" => arrow(&mut self.symbol, (99, 64), (29, 64)),
-            "→" => arrow(&mut self.symbol, (29, 64), (99, 64)),
-            "↑" => arrow(&mut self.symbol, (64, 99), (64, 29)),
-            "↓" => arrow(&mut self.symbol, (64, 29), (64, 99)),
-            "↰" => bent_arrow(&mut self.symbol, &[(99, 96), (99, 36), (29, 36)], (-1, 0)),
-            "↱" => bent_arrow(&mut self.symbol, &[(29, 96), (29, 36), (99, 36)], (1, 0)),
-            "↲" => bent_arrow(&mut self.symbol, &[(99, 29), (99, 92)], (-1, 0)),
+            "←" => arrow(&mut self.symbol, (109, 64), (19, 64)),
+            "→" => arrow(&mut self.symbol, (19, 64), (109, 64)),
+            "↑" => arrow(&mut self.symbol, (64, 109), (64, 19)),
+            "↓" => arrow(&mut self.symbol, (64, 19), (64, 109)),
+            "↰" => bent_arrow(
+                &mut self.symbol,
+                &[(109, 105), (109, 28), (19, 28)],
+                (-1, 0),
+            ),
+            "↱" => bent_arrow(&mut self.symbol, &[(19, 105), (19, 28), (109, 28)], (1, 0)),
+            "↲" => bent_arrow(
+                &mut self.symbol,
+                &[(109, 19), (109, 100), (19, 100)],
+                (-1, 0),
+            ),
             "⎿" => {
                 stroked_path(&mut self.symbol, "M 29 29 L 29 99 L 99 99");
             }
-            "↳" => bent_arrow(&mut self.symbol, &[(29, 29), (29, 92), (99, 92)], (1, 0)),
-            "↴" => bent_arrow(&mut self.symbol, &[(29, 36), (99, 36), (99, 99)], (0, 1)),
-            "↵" => bent_arrow(&mut self.symbol, &[(99, 29), (29, 29), (29, 99)], (0, 1)),
+            "↳" => bent_arrow(&mut self.symbol, &[(19, 19), (19, 100), (109, 100)], (1, 0)),
+            "↴" => bent_arrow(&mut self.symbol, &[(19, 28), (109, 28), (109, 109)], (0, 1)),
+            "↵" => bent_arrow(&mut self.symbol, &[(109, 19), (19, 19), (19, 109)], (0, 1)),
             _ => return false,
         }
         self.symbol_stroke = true;
@@ -187,11 +199,12 @@ impl GlyphPaths {
     }
 }
 
-fn disc(target: &mut String, x: i32, y: i32, radius: i32) {
+fn circle(target: &mut String, x: i32, y: i32, radius: i32, clockwise: bool) {
     let diameter = 2 * radius;
+    let sweep = u8::from(clockwise);
     let result = write!(
         target,
-        "M {} {y} a {radius} {radius} 0 1 1 {diameter} 0 a {radius} {radius} 0 1 1 -{diameter} 0 Z ",
+        "M {} {y} a {radius} {radius} 0 1 {sweep} {diameter} 0 a {radius} {radius} 0 1 {sweep} -{diameter} 0 Z ",
         x - radius
     );
     debug_assert!(result.is_ok());
@@ -221,7 +234,7 @@ fn bent_arrow(target: &mut String, points: &[(i32, i32)], direction: (i32, i32))
     }
     let &(end_x, end_y) = rest.last().unwrap_or(&first);
     let (dx, dy) = direction;
-    let head = 12;
+    let head = 15;
     result = write!(
         target,
         "M {end_x} {end_y} l {} {} M {end_x} {end_y} l {} {} ",
@@ -263,14 +276,52 @@ fn box_edges(character: char) -> Option<u8> {
         '┚' => [1, 0, 2, 0],
         '┛' => [2, 0, 2, 0],
         '├' => [0, 1, 1, 1],
-        '┤' => [1, 0, 1, 1],
-        '┬' => [1, 1, 0, 1],
-        '┴' => [1, 1, 1, 0],
-        '┼' => [1, 1, 1, 1],
+        '┝' => [0, 2, 1, 1],
+        '┞' => [0, 1, 2, 1],
+        '┟' => [0, 1, 1, 2],
+        '┠' => [0, 1, 2, 2],
+        '┡' => [0, 2, 2, 1],
+        '┢' => [0, 2, 1, 2],
         '┣' => [0, 2, 2, 2],
+        '┤' => [1, 0, 1, 1],
+        '┥' => [2, 0, 1, 1],
+        '┦' => [1, 0, 2, 1],
+        '┧' => [1, 0, 1, 2],
+        '┨' => [1, 0, 2, 2],
+        '┩' => [2, 0, 2, 1],
+        '┪' => [2, 0, 1, 2],
         '┫' => [2, 0, 2, 2],
+        '┬' => [1, 1, 0, 1],
+        '┭' => [2, 1, 0, 1],
+        '┮' => [1, 2, 0, 1],
+        '┯' => [2, 2, 0, 1],
+        '┰' => [1, 1, 0, 2],
+        '┱' => [2, 1, 0, 2],
+        '┲' => [1, 2, 0, 2],
         '┳' => [2, 2, 0, 2],
+        '┴' => [1, 1, 1, 0],
+        '┵' => [2, 1, 1, 0],
+        '┶' => [1, 2, 1, 0],
+        '┷' => [2, 2, 1, 0],
+        '┸' => [1, 1, 2, 0],
+        '┹' => [2, 1, 2, 0],
+        '┺' => [1, 2, 2, 0],
         '┻' => [2, 2, 2, 0],
+        '┼' => [1, 1, 1, 1],
+        '┽' => [2, 1, 1, 1],
+        '┾' => [1, 2, 1, 1],
+        '┿' => [2, 2, 1, 1],
+        '╀' => [1, 1, 2, 1],
+        '╁' => [1, 1, 1, 2],
+        '╂' => [1, 1, 2, 2],
+        '╃' => [2, 1, 2, 1],
+        '╄' => [1, 2, 2, 1],
+        '╅' => [2, 1, 1, 2],
+        '╆' => [1, 2, 1, 2],
+        '╇' => [2, 2, 2, 1],
+        '╈' => [2, 2, 1, 2],
+        '╉' => [2, 1, 2, 2],
+        '╊' => [1, 2, 2, 2],
         '╋' => [2, 2, 2, 2],
         '╴' => [1, 0, 0, 0],
         '╵' => [0, 0, 1, 0],

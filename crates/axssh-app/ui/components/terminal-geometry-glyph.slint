@@ -1,30 +1,52 @@
+component TerminalCellStroke inherits Path {
+    in property <float> cell-viewbox-width;
+    in property <length> grid-width;
+    in property <length> grid-offset-x;
+    // Undo the stroke inset in Path fitting. Map x along the measured grid
+    // inside the snapped clip so a column stays aligned across run boundaries.
+    private property <float> inset-y: root.height > 0px
+        ? 64 * (root.stroke-width / root.height) : 0;
+    viewbox-x: root.grid-width > 0px ? root.cell-viewbox-width
+        * ((root.stroke-width / 2 - root.grid-offset-x) / root.grid-width) : 0;
+    viewbox-y: root.inset-y;
+    viewbox-width: root.grid-width > 0px ? root.cell-viewbox-width
+        * ((root.width - root.stroke-width) / root.grid-width) : 0;
+    viewbox-height: 128 - 2 * root.inset-y;
+    fit: fill;
+    clip: true;
+    stroke-line-cap: square;
+}
+
 // One bounded path group per compatible run, inside the existing row cache.
 export component TerminalGeometryGlyph inherits Rectangle {
     in property <int> cells: 1;
+    in property <length> grid-width: root.width;
+    in property <length> grid-offset-x;
     in property <string> fill-path;
     in property <string> light-path;
     in property <string> heavy-path;
     in property <string> symbol-path;
     in property <bool> symbol-stroke;
+    in property <bool> symbol-braille;
     in property <color> glyph-color;
     private property <length> physical-pixel: 1phx;
     private property <length> light-width:
         max(root.physical-pixel, round(
-            min(root.width / max(1, root.cells), root.height) / 10
+            min(root.grid-width / max(1, root.cells), root.height) / 10
                 / root.physical-pixel) * root.physical-pixel);
     background: transparent;
 
     if !root.symbol-path.is-empty : Path {
-        width: min(parent.width, parent.height);
-        height: self.width;
+        width: root.symbol-braille ? parent.width : min(parent.width, parent.height);
+        height: root.symbol-braille ? parent.height : self.width;
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         viewbox-width: 128;
-        viewbox-height: 128;
+        viewbox-height: root.symbol-braille ? 192 : 128;
         commands: root.symbol-path;
         fill: root.symbol-stroke ? transparent : root.glyph-color;
         stroke: root.symbol-stroke ? root.glyph-color : transparent;
-        stroke-width: root.light-width;
+        stroke-width: root.symbol-braille ? 0px : root.light-width;
         stroke-line-cap: square;
         fill-rule: evenodd;
     }
@@ -33,29 +55,30 @@ export component TerminalGeometryGlyph inherits Rectangle {
         height: parent.height;
         viewbox-width: 128 * max(1, root.cells);
         viewbox-height: 128;
+        fit: fill;
         commands: root.fill-path;
         fill: root.glyph-color;
     }
-    Path {
+    if !root.light-path.is-empty : TerminalCellStroke {
         width: parent.width;
         height: parent.height;
-        viewbox-width: 128 * max(1, root.cells);
-        viewbox-height: 128;
+        cell-viewbox-width: 128 * max(1, root.cells);
+        grid-width: root.grid-width;
+        grid-offset-x: root.grid-offset-x;
         commands: root.light-path;
         fill: transparent;
         stroke: root.glyph-color;
         stroke-width: root.light-width;
-        stroke-line-cap: square;
     }
-    Path {
+    if !root.heavy-path.is-empty : TerminalCellStroke {
         width: parent.width;
         height: parent.height;
-        viewbox-width: 128 * max(1, root.cells);
-        viewbox-height: 128;
+        cell-viewbox-width: 128 * max(1, root.cells);
+        grid-width: root.grid-width;
+        grid-offset-x: root.grid-offset-x;
         commands: root.heavy-path;
         fill: transparent;
         stroke: root.glyph-color;
         stroke-width: root.light-width * 2;
-        stroke-line-cap: square;
     }
 }

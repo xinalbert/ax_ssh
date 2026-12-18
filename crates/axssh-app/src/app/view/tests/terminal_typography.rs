@@ -321,6 +321,145 @@ fn main_and_detached_terminals_render_symbol_batches_on_the_fixed_grid() {
 }
 
 #[test]
+fn terminal_block_and_box_paths_reach_the_full_cell_edges() {
+    std::thread::spawn(|| {
+        use i_slint_core::graphics::PathData;
+        use i_slint_core::items::Path;
+
+        let harness = LayoutTestHarness::new();
+        let ui = &harness.ui;
+        let mut terminal = TerminalModel::new(80, 24, 10);
+        terminal.process("█ │ ┃".as_bytes());
+        setup(&harness, false, &mut terminal);
+        let pane = ui.get_terminal_panes().row_data(0).unwrap();
+        let runs = pane.terminal.render_lines.row_data(0).unwrap().runs;
+        let block = runs.iter().find(|run| run.text == "█").unwrap().fill_path;
+        let light = runs.iter().find(|run| run.text == "│").unwrap().light_path;
+        let heavy = runs.iter().find(|run| run.text == "┃").unwrap().heavy_path;
+        let mut checked = 0;
+        ItemRc::new_root(WindowInner::from_pub(ui.window()).component()).visit_descendants(
+            |item| {
+                if item.is_visible()
+                    && let Some(path) = item.downcast::<Path>()
+                    && let PathData::Commands(commands) = path.as_pin_ref().elements()
+                    && (commands == block || commands == light || commands == heavy)
+                {
+                    let (offset, events) = path.as_pin_ref().fitted_path_events(item).unwrap();
+                    let fitted = events.to_fitted_path(offset);
+                    let size = item.geometry().size;
+                    if commands == block {
+                        let (top_left, _) = fitted.sample_at(0.0).unwrap();
+                        let (bottom_right, _) = fitted.sample_at(0.5).unwrap();
+                        assert!(top_left.x.abs() < 0.01 && top_left.y.abs() < 0.01);
+                        assert!((bottom_right.x - size.width).abs() < 0.01);
+                        assert!((bottom_right.y - size.height).abs() < 0.01);
+                    } else {
+                        let (top, _) = fitted.sample_at(0.49999).unwrap();
+                        let (bottom, _) = fitted.sample_at(1.0).unwrap();
+                        assert!(top.y.abs() < 0.01);
+                        assert!((bottom.y - size.height).abs() < 0.01);
+                        assert!((top.x - size.width / 2.0).abs() <= 0.5);
+                        assert!((bottom.x - top.x).abs() < 0.01);
+                        assert!(path.as_pin_ref().clip());
+                    }
+                    checked += 1;
+                }
+                ControlFlow::<()>::Continue(())
+            },
+        );
+        assert_eq!(checked, 3);
+        ui.hide().unwrap();
+    })
+    .join()
+    .unwrap();
+}
+
+#[test]
+fn terminal_tables_join_at_every_row_boundary_across_dpi_and_text_modes() {
+    std::thread::spawn(|| {
+        use i_slint_core::graphics::PathData;
+        use i_slint_core::items::Path;
+        use slint::platform::WindowEvent;
+
+        let harness = LayoutTestHarness::new();
+        let ui = &harness.ui;
+        let mut terminal = TerminalModel::new(80, 24, 10);
+        terminal.process(concat!(
+            "┌──────┬─\x1b[36m─────┐\x1b[0m  ┏━━━━━━┳━━━━━━┓\r\n",
+            "│ 12   │ 34   │  ┃ 56   ┃ 78   ┃\r\n",
+            "├──────┼──────┤  ┣━━━━━━╋━━━━━━┫\r\n",
+            "└──────┴──────┘  ┗━━━━━━┻━━━━━━┛\r\n",
+        ).as_bytes());
+        setup(&harness, false, &mut terminal);
+
+        for scale_factor in [1.0, 1.25, 2.0] {
+            ui.window().dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor });
+            harness.window.set_size(slint::PhysicalSize::new(
+                (1100.0 * scale_factor) as u32,
+                (720.0 * scale_factor) as u32,
+            ));
+            for compact in [false, true] {
+                ui.set_terminal_compact_rendering(compact);
+                harness.settle();
+                let pane = ui.get_terminal_panes().row_data(0).unwrap();
+                let mut previous_bottom = Vec::<(f32, f32)>::new();
+                for row in 0..4 {
+                    let commands: Vec<_> = pane.terminal.render_lines.row_data(row).unwrap().runs
+                        .iter()
+                        .flat_map(|run| [run.light_path, run.heavy_path])
+                        .filter(|path| !path.is_empty())
+                        .collect();
+                    let mut top = Vec::new();
+                    let mut bottom = Vec::new();
+                    ItemRc::new_root(WindowInner::from_pub(ui.window()).component())
+                        .visit_descendants(|item| {
+                            if item.is_visible()
+                                && let Some(path) = item.downcast::<Path>()
+                                && let PathData::Commands(data) = path.as_pin_ref().elements()
+                                && commands.contains(&data)
+                            {
+                                let origin = item.map_to_window(Default::default());
+                                let height = item.geometry().size.height;
+                                let (offset, events) = path.as_pin_ref().fitted_path_events(item).unwrap();
+                                for edge in events.iter().filter(|event| event.is_edge()) {
+                                    let from = edge.from();
+                                    let to = edge.to();
+                                    if (from.x - to.x).abs() > 0.01 {
+                                        continue;
+                                    }
+                                    let x = origin.x + offset.x + to.x;
+                                    let y = offset.y + to.y;
+                                    if y.abs() < 0.01 {
+                                        top.push((x, origin.y + y));
+                                    }
+                                    if (y - height).abs() < 0.01 {
+                                        bottom.push((x, origin.y + y));
+                                    }
+                                }
+                            }
+                            ControlFlow::<()>::Continue(())
+                        });
+                    top.sort_by(|a, b| a.0.total_cmp(&b.0));
+                    bottom.sort_by(|a, b| a.0.total_cmp(&b.0));
+                    assert_eq!(top.len(), if row == 0 { 0 } else { 6 });
+                    assert_eq!(bottom.len(), if row == 3 { 0 } else { 6 });
+                    for ((ax, ay), (bx, by)) in previous_bottom.iter().zip(top) {
+                        assert!(
+                            (ax - bx).abs() < 0.01 && (ay - by).abs() < 0.01,
+                            "row {row}, scale {scale_factor}, compact {compact}: ({ax}, {ay}) != ({bx}, {by})"
+                        );
+                    }
+                    previous_bottom = bottom;
+                }
+            }
+        }
+        ui.hide().unwrap();
+    })
+    .join()
+    .expect("terminal box-drawing joins");
+}
+
+#[test]
 fn terminal_symbol_paths_keep_source_characters_colors_and_grid_positions() {
     for detached in [false, true] {
         std::thread::spawn(move || {
@@ -352,6 +491,10 @@ fn terminal_symbol_paths_keep_source_characters_colors_and_grid_positions() {
                         assert_eq!(run.text, text);
                         assert_eq!((run.column, run.cells), (column as i32, 1));
                         assert_eq!(run.symbol_path.matches(" Z ").count(), contours);
+                        assert_eq!(
+                            run.symbol_path.matches(" 0 1 0 ").count(),
+                            (contours - 1) * 2
+                        );
                         assert_eq!(run.foreground, slint::Color::from_rgb_u8(channel, 80, 120));
                     }
                     assert_eq!(runs.row_data(2).unwrap().column, 2);
@@ -500,7 +643,7 @@ fn arrows_braille_and_key_modifiers_use_cell_geometry_in_both_terminals() {
             setup(&harness, detached, &mut terminal);
             for compact in [false, true] {
                 ui.set_terminal_compact_rendering(compact);
-                for frame in "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏\u{2800}↴↳⌘⌃⎿".chars() {
+                for frame in "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣿\u{2800}↴↳⌘⌃⎿".chars() {
                     terminal
                         .process(format!("\r\x1b[38;2;30;210;80m{frame}\x1b[0m A\r").as_bytes());
                     publish(ui, &mut terminal);
@@ -517,10 +660,12 @@ fn arrows_braille_and_key_modifiers_use_cell_geometry_in_both_terminals() {
                         .next()
                         .is_some_and(|character| ('\u{2800}'..='\u{28ff}').contains(&character));
                     assert_eq!(spinner.symbol_stroke, !is_braille);
+                    assert_eq!(spinner.symbol_braille, is_braille);
                     assert_eq!(terminal_text_items(ui, &frame).len(), 0);
                     let cursor = pane.terminal.cursor_state.row_data(0).unwrap();
                     assert_eq!(cursor.symbol_path, spinner.symbol_path);
                     assert_eq!(cursor.symbol_stroke, spinner.symbol_stroke);
+                    assert_eq!(cursor.symbol_braille, is_braille);
                     let mut drawn = 0;
                     ItemRc::new_root(WindowInner::from_pub(ui.window()).component())
                         .visit_descendants(|item| {
@@ -533,6 +678,10 @@ fn arrows_braille_and_key_modifiers_use_cell_geometry_in_both_terminals() {
                                 && let PathData::Commands(commands) = path.as_pin_ref().elements()
                                 && commands == spinner.symbol_path
                             {
+                                assert_eq!(
+                                    path.as_pin_ref().viewbox_height(),
+                                    if is_braille { 192.0 } else { 128.0 }
+                                );
                                 let (offset, events) =
                                     path.as_pin_ref().fitted_path_events(item).unwrap();
                                 assert_eq!(
