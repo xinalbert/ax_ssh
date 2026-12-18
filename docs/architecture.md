@@ -3288,6 +3288,13 @@ process (restart once), and Windows native move/size behavior still requires
 real-machine verification. Upstream sources are recorded in
 `docs/project-implementation-tracker/research.md`.
 
+The winit backend treats `CursorLeft` on a native Wayland surface as a
+pointer cancellation. During a title-bar move the compositor takes pointer
+focus and may consume the button release. The adapter clears its pressed
+state and dispatches the exit to Slint so the next click is hit-tested
+normally. It identifies Wayland from the native window handle, so XWayland
+keeps the X11 pointer handling.
+
 The patched `softbuffer::Surface::damage_support()` exposes the native
 presentation contract without changing the `present_with_damage` call. Windows,
 Wayland surfaces with `wl_surface.damage_buffer` (protocol version 4+), X11

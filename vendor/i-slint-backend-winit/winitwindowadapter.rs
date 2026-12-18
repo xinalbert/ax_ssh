@@ -1270,8 +1270,9 @@ impl WinitWindowAdapter {
                 self.shared_backend_data.set_pending_mouse_move(winit_window.id(), position);
             }
             WinitWindowEvent::CursorLeft { .. } => {
-                if cfg!(target_arch = "wasm32") || !self.pressed.get() {
-                    self.pressed.set(false);
+                use raw_window_handle::HasWindowHandle as _;
+                let handle = winit_window.window_handle().ok().map(|handle| handle.as_raw());
+                if crate::pointer_input::handle_pointer_leave(&self.pressed, handle) {
                     self.dispatch_internal_event(BackendMouseEvent::Exit)?;
                 }
             }

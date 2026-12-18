@@ -3,9 +3,83 @@ use i_slint_core::accessibility::AccessibleStringProperty;
 use i_slint_core::item_tree::ItemRc;
 use i_slint_core::window::WindowInner;
 use slint::platform::{PointerEventButton, WindowEvent};
+use slint::winit_030::winit::raw_window_handle::{
+    RawWindowHandle, WaylandWindowHandle, XlibWindowHandle,
+};
 use std::cell::{Cell, RefCell};
 use std::ops::ControlFlow;
+use std::ptr::NonNull;
 use std::rc::Rc;
+
+mod pointer_input {
+    use slint::winit_030::winit;
+
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../vendor/i-slint-backend-winit/pointer_input.rs"
+    ));
+}
+
+#[test]
+fn wayland_leave_after_titlebar_drag_releases_capture_without_button_up() {
+    std::thread::spawn(|| {
+        let harness = LayoutTestHarness::new();
+        let ui = &harness.ui;
+        ui.set_apple_platform(false);
+        ui.set_sidebar_width(220);
+        ui.set_workspace_tabs(ModelRc::new(VecModel::from(rows(1))));
+
+        let drags = Rc::new(Cell::new(0));
+        let recorded_drags = drags.clone();
+        ui.on_start_native_window_drag(move || recorded_drags.set(recorded_drags.get() + 1));
+        let activations = Rc::new(Cell::new(0));
+        let recorded_activations = activations.clone();
+        ui.on_activate_tab(move |_| recorded_activations.set(recorded_activations.get() + 1));
+
+        ui.show().expect("headless window should show");
+        harness.window.set_size(slint::PhysicalSize::new(1180, 740));
+        harness.settle();
+
+        // The policy only inspects the handle variant.
+        let handle = RawWindowHandle::Wayland(WaylandWindowHandle::new(NonNull::dangling()));
+        let titlebar = slint::LogicalPosition::new(600.0, 16.0);
+        let content = tab_point(&harness, "Drag tab 0");
+        for attempt in 1..=3 {
+            let pressed = Cell::new(true);
+            press(&harness, titlebar);
+            assert_eq!(drags.get(), attempt);
+
+            // Winit sends CursorLeft when the compositor takes the pointer.
+            // The original left button release never arrives at Slint.
+            assert!(pointer_input::handle_pointer_leave(&pressed, Some(handle)));
+            assert!(!pressed.get());
+            ui.window().dispatch_event(WindowEvent::PointerExited);
+            assert_eq!(activations.get(), attempt - 1);
+
+            harness.click(content);
+            assert_eq!(activations.get(), attempt);
+            assert_eq!(
+                drags.get(),
+                attempt,
+                "tab click must not request a window drag"
+            );
+        }
+    })
+    .join()
+    .expect("Wayland pointer test should finish");
+}
+
+#[test]
+fn xwayland_leave_while_pressed_keeps_capture_until_release() {
+    let handle = RawWindowHandle::Xlib(XlibWindowHandle::new(1));
+    let pressed = Cell::new(true);
+
+    assert!(!pointer_input::handle_pointer_leave(&pressed, Some(handle)));
+    assert!(pressed.get());
+
+    pressed.set(false);
+    assert!(pointer_input::handle_pointer_leave(&pressed, Some(handle)));
+}
 
 fn tab(harness: &LayoutTestHarness, label: &str) -> ItemRc {
     ItemRc::new_root(WindowInner::from_pub(harness.ui.window()).component())

@@ -41,6 +41,7 @@ pub fn invoke_from_active_event_loop(
 #[cfg(not(target_arch = "wasm32"))]
 mod clipboard;
 mod drag_resize_window;
+mod pointer_input;
 mod winit_compat;
 mod winitwindowadapter;
 use winitwindowadapter::*;

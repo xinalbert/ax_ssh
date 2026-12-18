@@ -678,6 +678,7 @@ These field shortcuts do not change terminal key handling.
 On Windows and Linux, the main window's menu shares the top row with the
 window controls; there is no separate visible system title bar. Drag the empty
 part of that row to move the window, or double-click it to maximize or restore.
+On native Wayland, controls can be clicked immediately after a title-bar drag ends.
 The right-hand controls show a minimize line, a maximize window (overlapping
 windows when maximized, to restore), and a close cross. These vector icons
 remain visible when the application font changes. Hover for the action name,

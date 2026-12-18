@@ -1811,6 +1811,10 @@ Windows 窗口重新获得键盘焦点时也会使 winit renderer 失效并请�
 运行回归，不依赖 backend 独立的 GUI 测试入口。守卫只预防这一已知触发路径，不能治愈标志已卡死的进程
 （需重启一次）；Windows 原生移动/缩放行为仍待实机验证。上游来源记录在 `docs/project-implementation-tracker/research.md`。
 
+winit 后端将原生 Wayland 窗口上的 `CursorLeft` 视为指针取消。拖动标题栏时，compositor
+接管指针焦点，左键释放可能由 compositor 消费。适配器清除按下状态并向 Slint 分发离开事件，
+使下一次点击重新按位置命中控件。后端通过原生窗口句柄识别 Wayland，XWayland 保持 X11 的指针处理。
+
 补丁后的 `softbuffer::Surface::damage_support()` 暴露原生呈现契约，但不改变
 `present_with_damage` 调用方式。Windows、支持 `wl_surface.damage_buffer` 的 Wayland
 surface（协议版本 4+）、X11 XShm 与 Core Graphics tile 会报告直接矩形或 tile 处理；Web
