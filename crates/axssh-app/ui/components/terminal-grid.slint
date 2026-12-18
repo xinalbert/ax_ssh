@@ -774,10 +774,10 @@ export component TerminalGrid inherits Rectangle {
                 let boundary-column = root.pointer-boundary(row, self.mouse-x);
                 if event.button == PointerEventButton.left {
                     root.click-pressed = true;
+                    // Both insertion boundaries belong to the same click cell.
                     if root.click-sequence > 0
                         && (root.click-cell-row != row
-                            || root.click-cell-column != column
-                            || root.click-boundary-column != boundary-column) {
+                            || root.click-cell-column != column) {
                         root.click-sequence = 0;
                         root.click-timeout-ticks = 0;
                     }

@@ -506,7 +506,8 @@ SGR、UTF-8 或传统格式发送。左键点击可识别的 URL、Unix 路径�
 这些鼠标和滚轮规则在主窗口、独立 Terminal 窗口及其分屏中一致生效。
 在普通屏幕且没有 reporting 时，直接左键拖选和滚轮由本地处理。点击可识别的 URL、Unix 路径或可用 OSC 8 文件链接时，AxSSH 本地打开目标并优先于远端鼠标上报。
 点击未打开可识别目标时，左键双击会按终端核心的标点、空白、宽字符和匹配括号边界选中一个语义词；
-范围只留在 pane，不会发送给远端程序。Shift 绕过目标打开并继续用于本地选择；既有 copy-on-select 偏好会对语义选区生效。同一短点击序列内第三次左键点击会选中完整的逻辑终端行，
+选区留在当前 pane。要在可识别链接上或远端程序开启鼠标上报时选择文字，请按住 Shift 双击或三击。
+既有 copy-on-select 偏好会对语义选区生效。同一短点击序列内第三次左键点击会选中完整的逻辑终端行，
 包括软换行 cell；行边界仍由终端核心计算。行选区留在本地，并沿用语义选区相同的 reporting、修饰键、焦点、刷新和复制规则。
 终端会有意保持未实现上报无响应：DA3/tertiary device attributes、除状态和光标位置外的 DSR 查询，以及没有对应设备或几何数据时的窗口位置/完整屏幕查询。Sixel、Kitty graphics 和 iTerm2 inline images 保持关闭。Telnet 通过 TTYPE 回报 `xterm-256color`，只在协商后发送 NAWS；Serial 是原始字节流，没有 TERM/PTY/NAWS 契约。前台程序通过本地或远端 PTY 控制 Raw Mode，AxSSH 通过对应传输转发终端输入字节。
 一次指针手势从按下到释放或 cancel 始终沿用按下时确定的 owner，指针移出 grid 后也不会切换链路。release

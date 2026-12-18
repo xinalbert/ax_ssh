@@ -726,18 +726,14 @@ export component TerminalPane inherits Rectangle {
     }
 
     function apply-semantic-selection(row: int, column: int) {
-        if root.last-pointer-shift
-            || root.last-terminal-target-activated
-            || root.last-pointer-forwarded {
+        if root.last-terminal-target-activated || root.last-pointer-forwarded {
             return;
         }
         root.apply-selection-range(root.semantic-selection-range(row, column), "", true);
     }
 
     function apply-line-selection(row: int, column: int) {
-        if root.last-pointer-shift
-            || root.last-terminal-target-activated
-            || root.last-pointer-forwarded {
+        if root.last-terminal-target-activated || root.last-pointer-forwarded {
             return;
         }
         root.apply-selection-range(root.line-selection-range(row, column), "", true);

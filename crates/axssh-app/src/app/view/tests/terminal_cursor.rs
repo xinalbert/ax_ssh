@@ -236,6 +236,119 @@ fn recognized_terminal_targets_preempt_remote_mouse_reporting() {
 }
 
 #[test]
+fn terminal_click_selection_survives_crossing_the_cell_midpoint() {
+    assert_terminal_click_selection(false);
+}
+
+#[test]
+fn shift_terminal_click_selection_bypasses_targets_and_mouse_reporting() {
+    assert_terminal_click_selection(true);
+}
+
+fn assert_terminal_click_selection(shift: bool) {
+    for detached in [false, true] {
+        std::thread::spawn(move || {
+            let harness = LayoutTestHarness::new();
+            let ui = &harness.ui;
+            let id = Uuid::from_u128(48);
+            let color = slint::Color::from_rgb_u8(0x12, 0x78, 0x9a);
+            let mut terminal = TerminalModel::new(80, 24, 10);
+            terminal.process(b"hello world\x1b]12;#12789a\x07\x1b[?12l\x1b[1;3H");
+            if shift {
+                terminal.process(b"\x1b[?1000h\x1b[?1006h");
+            }
+            mount(&harness, detached, id, &mut terminal);
+            ui.set_copy_selection_on_select(true);
+            apply_terminal_panes(ui, vec![window_pane(id, &mut terminal)], vec![]);
+            harness.settle();
+
+            let cursor = cursor_item(&harness, color);
+            let geometry = cursor.geometry();
+            let origin = cursor.map_to_window(geometry.origin);
+            let point = |fraction: f32| {
+                slint::LogicalPosition::new(
+                    origin.x + geometry.size.width * fraction,
+                    origin.y + geometry.size.height / 2.0,
+                )
+            };
+
+            let target_clicks = Rc::new(Cell::new(0));
+            let clicked = target_clicks.clone();
+            ui.on_activate_terminal_target(move |_, _, _, _, _| {
+                clicked.set(clicked.get() + 1);
+                shift
+            });
+            let pointer_reports = Rc::new(Cell::new(0));
+            let reports = pointer_reports.clone();
+            ui.on_terminal_pointer_input(move |_, _| reports.set(reports.get() + 1));
+
+            let selection = |row, column, focus_column| {
+                assert_eq!((row, column), (0, 2));
+                TerminalSemanticSelection {
+                    active: true,
+                    anchor_row: 0,
+                    anchor_column: 0,
+                    focus_row: 0,
+                    focus_column,
+                }
+            };
+            ui.on_terminal_semantic_selection_range(move |_, row, column| {
+                selection(row, column, 4)
+            });
+            ui.on_terminal_line_selection_range(move |_, row, column| selection(row, column, 10));
+            ui.on_terminal_selection_text(
+                move |_, first_row, first_column, last_row, last_column| {
+                    terminal
+                        .selection_text(
+                            first_row as usize,
+                            first_column as usize,
+                            last_row as usize,
+                            last_column as usize,
+                        )
+                        .into()
+                },
+            );
+            let clipboard = Rc::new(RefCell::new(Vec::new()));
+            let copied = clipboard.clone();
+            ui.on_write_clipboard(move |text| copied.borrow_mut().push(text));
+
+            if shift {
+                ui.window().dispatch_event(WindowEvent::KeyPressed {
+                    text: Key::Shift.into(),
+                });
+            }
+            let click = |fraction| {
+                let position = point(fraction);
+                ui.window()
+                    .dispatch_event(WindowEvent::PointerMoved { position });
+                ui.window().dispatch_event(WindowEvent::PointerPressed {
+                    position,
+                    button: PointerEventButton::Left,
+                });
+                ui.window().dispatch_event(WindowEvent::PointerReleased {
+                    position,
+                    button: PointerEventButton::Left,
+                });
+            };
+            click(0.4);
+            assert!(clipboard.borrow().is_empty());
+            click(if shift { 0.4 } else { 0.6 });
+            assert_eq!(*clipboard.borrow(), [slint::SharedString::from("hello")]);
+            click(0.4);
+            assert_eq!(
+                *clipboard.borrow(),
+                ["hello", "hello world"].map(slint::SharedString::from)
+            );
+            assert_eq!(pointer_reports.get(), 0);
+            assert_eq!(target_clicks.get(), if shift { 0 } else { 3 });
+            ui.hide().unwrap();
+        })
+        .join()
+        .expect("terminal double- and triple-click selection");
+    }
+}
+
+#[test]
 fn bidi_terminal_pointer_and_selection_use_logical_columns() {
     for detached in [false, true] {
         std::thread::spawn(move || {

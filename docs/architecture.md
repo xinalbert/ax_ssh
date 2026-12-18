@@ -268,9 +268,10 @@ The terminal grid retains Tab cells and their upstream tab-stop positions for
 content and selection extraction. Styled text runs and cursor text project a
 Tab cell as one blank display cell, so Slint never receives a control character
 for glyph drawing; following cells keep their original columns.
-The first local selection gesture is a left-button double-click when the gesture
-is not owned by mouse reporting, a Shift bypass, or primary-modifier target
-activation. It selects a complete valid HTTP(S) URL first, including across soft
+When the pane owns the gesture, a left-button double-click selects a semantic
+range. Holding Shift gives the pane ownership for local selection, including
+over recognized targets and with remote mouse reporting enabled. The gesture
+selects a complete valid HTTP(S) URL first, including across soft
 wraps but excluding trailing terminal punctuation. Otherwise `TerminalModel`
 creates a temporary `alacritty_terminal::SelectionType::Semantic` and returns
 only a bounded, viewport-relative range DTO; it does not retain the upstream
@@ -282,10 +283,10 @@ intact, and is clipped before crossing the application callback. `TerminalPane`
 keeps an explicit local-valid bit so a one-cell selection remains copyable even
 when its anchor and focus coordinates are equal. Slint's `double-clicked` event
 overrides the preceding ordinary click state, and the existing copy-on-select
-preference applies once to each resulting range. `TerminalGrid` owns only a
-bounded, same-cell click sequence and expires it at the platform double-click
-interval; reporting, Shift, target activation, focus, refresh, and Copy retain
-the same priority rules.
+preference applies once to each resulting range. `TerminalGrid` tracks
+consecutive clicks by character cell and expires the sequence after the
+double-click interval. Drag selection uses insertion boundaries within a
+press, while repeat clicks can land on either half of the same cell.
 Terminal panes intentionally have no visual frame, and `AppWindow` does not add
 an additional client-area frame around the application window.
 The Rust-owned terminal snapshot may also carry one small, tab-local connection

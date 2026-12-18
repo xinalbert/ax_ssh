@@ -895,8 +895,8 @@ cell per display frame, while the final motion is flushed before release.
 When a click does not open a recognized target, left-button double-click selects
 one semantic terminal word using the terminal core's punctuation, whitespace,
 wide-character, and matching-bracket boundaries. The range stays local to the
-pane and is not sent to the remote program. Shift bypasses target opening and
-continues to bypass remote mouse reporting for local selection.
+pane. Hold Shift while double-clicking or triple-clicking to select locally on
+a recognized link or while a remote program has enabled mouse reporting.
 The existing copy-on-select preference applies to semantic selection. A third
 left click in the same short click sequence selects the
 complete logical terminal line, including soft-wrapped cells; the terminal core
