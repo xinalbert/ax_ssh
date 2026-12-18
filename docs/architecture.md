@@ -572,11 +572,13 @@ and are converted explicitly into the same local half-open representation.
 Terminal target activation follows the same boundary. While the platform primary
 modifier is held (`Cmd` on macOS and `Ctrl` elsewhere), a pointer move or primary
 modifier press asks the application bridge about the current visible row and
-cell to show a complete-target underline. A left click also asks the bridge to
-resolve the target regardless of modifier or mouse-reporting mode. A recognized
+cell to show a complete-target underline while local or remote mouse routing is
+active. A left click also asks the bridge to resolve the target regardless of
+modifier or mouse-reporting mode. A recognized
 target opens through the local URL/file handler or the SSH SFTP companion, and
-the click is not sent to the remote TUI. The private parser returns the complete
-bounded target character range,
+the click is not sent to the remote TUI. A handled click also skips the source
+pane focus callback, so the companion can remain the active tab. The private
+parser returns the complete bounded target character range,
 which `TerminalModel` maps back to a half-open cell range; `TerminalPane` holds
 only that short-lived `TerminalTargetHighlight`, and `TerminalGrid` draws its
 accent underline and pointer cursor across the complete target. The highlight is
@@ -1131,8 +1133,10 @@ tab-local terminal connection notice deliberately remains non-blocking.
    model. Written cells share a runtime context key through reflow, scrolling
    and grid edits. The model retains 2,048 contexts and 2,048 command exits.
    The application checks the actual SSH peer and saved destination before
-   routing an explicit click to its SFTP companion. A one-shot location is
-   bound to the destination and directory request, then resolved against the
+   routing an explicit click to its SFTP companion. An absolute printed path
+   can use the same location flow when there is no OSC 7 directory report.
+   A one-shot location is bound to the destination and directory request,
+   then resolved against the
    returned entries. Progress from OSC 9;4 feeds runtime tab summaries.
    Replacing the input connection clears shell metadata and partial input sequences.
    Terminal-local `OSC 4`, `OSC 10`, `OSC 11`, and `OSC 12` queries resolve

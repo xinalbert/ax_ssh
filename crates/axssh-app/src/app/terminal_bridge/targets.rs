@@ -345,6 +345,10 @@ fn resolve_remote_location(
                 }
             }
             if matches!(directory, ShellDirectory::Unreported) {
+                if path.starts_with('/') {
+                    let peer = shell_peer(app, tab)?;
+                    return Some(SftpLocation::shell(peer, &path, true));
+                }
                 return Some(SftpLocation::Path(path));
             }
             let peer = shell_peer(app, tab)?;

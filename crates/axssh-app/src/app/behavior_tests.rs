@@ -1499,6 +1499,140 @@ fn shell_menu_and_sftp_click_use_the_original_output_directory() {
 }
 
 #[test]
+fn modified_click_selects_absolute_ssh_file_without_reported_directory() {
+    isolated(
+        "modified_click_selects_absolute_ssh_file_without_reported_directory",
+        || {
+            use slint::platform::software_renderer::Rgb565Pixel;
+            use slint::platform::{Key, PointerEventButton, WindowEvent};
+            use std::cell::Cell;
+
+            let harness = Harness::new();
+            assert!(GLOBAL_WINDOW_ROUTER.set(harness.router.clone()).is_ok());
+            let (ssh, sftp) = {
+                let mut app = harness.state.lock().unwrap();
+                let ssh = app.open_terminal_tab(&harness.profile);
+                let peer = state::SshPeer::from_config(harness.profile.ssh().unwrap());
+                let terminal = app.terminal_mut(ssh).unwrap();
+                terminal.connected = true;
+                terminal.ssh_peer = Some(peer.clone());
+                terminal
+                    .terminal
+                    .as_mut()
+                    .unwrap()
+                    .process(b"\x1b[?1000h/srv/report.log:42:7\r\n");
+                terminal.prepare_terminal_output_snapshot();
+                let sftp = app.open_sftp_tab_with_companion(&harness.profile, Some(ssh));
+                let browser = app.terminal_mut(sftp).unwrap();
+                browser.connected = true;
+                browser.ssh_peer = Some(peer);
+                browser.sftp.open = true;
+                browser.sftp.path = "/srv".into();
+                browser.sftp.entries = Arc::new(vec![SftpEntry {
+                    name: "report.log".into(),
+                    path: "/srv/report.log".into(),
+                    is_dir: false,
+                    is_symlink: false,
+                    size: 5,
+                    modified: None,
+                }]);
+                assert!(harness.router.activate_tab(MAIN_WINDOW_ID, ssh, &mut app));
+                (ssh, sftp)
+            };
+            harness.ui.set_apple_platform(cfg!(target_os = "macos"));
+            apply_settings_to_component(&harness.ui, &AppSettings::default());
+            let geometry = Rc::new(Cell::new(None));
+            let observed = geometry.clone();
+            harness.ui.on_terminal_geometry(
+                move |_, _, _, _, _, _, _, _, _, width, height, _, _| {
+                    observed.set(Some((width, height)));
+                },
+            );
+            harness.ui.show().expect("headless terminal window");
+            let size = slint::PhysicalSize::new(800, 600);
+            harness.window.set_size(size);
+            refresh_workspace(&harness.ui.as_weak(), &harness.state);
+            let deadline = std::time::Instant::now() + Duration::from_secs(5);
+            let mut pixels = vec![Rgb565Pixel::default(); (size.width * size.height) as usize];
+            while geometry.get().is_none() {
+                harness.status();
+                slint::platform::update_timers_and_animations();
+                harness.window.draw_if_needed(|renderer| {
+                    // Drive the layout in memory; the test reads only item geometry.
+                    renderer.render(&mut pixels, size.width as usize);
+                });
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "terminal layout deadline"
+                );
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            let (width, height) = geometry.get().expect("measured terminal grid");
+            let target = harness.ui.invoke_terminal_target_at_cell(
+                ssh.to_string().into(),
+                0,
+                6,
+                true,
+                false,
+            );
+            assert!(
+                target.active,
+                "fixture path must be visible at row 0, column 6"
+            );
+            let root = i_slint_core::item_tree::ItemRc::new_root(
+                i_slint_core::window::WindowInner::from_pub(harness.ui.window()).component(),
+            );
+            let touch = root
+                .visit_descendants(|item| {
+                    let size = item.geometry().size;
+                    if item.is_visible()
+                        && item.downcast::<i_slint_core::items::TouchArea>().is_some()
+                        && size.width > 300.0
+                        && size.height > 100.0
+                    {
+                        return std::ops::ControlFlow::Break(item.clone());
+                    }
+                    std::ops::ControlFlow::Continue(())
+                })
+                .expect("terminal body in the single-pane fixture");
+            let point = touch.map_to_window(i_slint_core::lengths::LogicalPoint::new(
+                width * 6.25,
+                height * 0.5,
+            ));
+            let position = slint::LogicalPosition::new(point.x, point.y);
+            let window = harness.ui.window();
+            window.dispatch_event(WindowEvent::KeyPressed {
+                text: Key::Control.into(),
+            });
+            window.dispatch_event(WindowEvent::PointerMoved { position });
+            window.dispatch_event(WindowEvent::PointerPressed {
+                position,
+                button: PointerEventButton::Left,
+            });
+            window.dispatch_event(WindowEvent::PointerReleased {
+                position,
+                button: PointerEventButton::Left,
+            });
+            window.dispatch_event(WindowEvent::KeyReleased {
+                text: Key::Control.into(),
+            });
+            let status = harness.status();
+            let app = harness.state.lock().unwrap();
+            let browser = &app.terminal(sftp).unwrap().sftp;
+            assert!(browser.selected.contains("/srv/report.log"), "{status}");
+            assert!(browser.shell_location.is_none());
+            assert_eq!(
+                app.active_tab_id(),
+                Some(sftp),
+                "SFTP stays active after the click from {ssh}"
+            );
+            assert_eq!(harness.router.active_tab(MAIN_WINDOW_ID), Some(sftp));
+            assert_eq!(harness.ui.get_active_tab_kind(), "sftp");
+        },
+    );
+}
+
+#[test]
 fn osc8_file_link_opens_the_ssh_companion_without_using_the_label_as_a_path() {
     isolated(
         "osc8_file_link_opens_the_ssh_companion_without_using_the_label_as_a_path",

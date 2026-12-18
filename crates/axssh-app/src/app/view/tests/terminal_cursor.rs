@@ -206,12 +206,19 @@ fn recognized_terminal_targets_preempt_remote_mouse_reporting() {
                 origin.x + geometry.size.width / 4.0,
                 origin.y + geometry.size.height / 2.0,
             );
-            let target_clicks = Rc::new(Cell::new(0));
+            let target_clicks = Rc::new(RefCell::new(Vec::new()));
             let clicked = target_clicks.clone();
             ui.on_activate_terminal_target(move |_, _, _, control, meta| {
-                assert!(!control && !meta);
-                clicked.set(clicked.get() + 1);
+                clicked.borrow_mut().push((control, meta));
                 true
+            });
+            let target_previews = Rc::new(Cell::new(0));
+            let previews = target_previews.clone();
+            ui.on_terminal_target_at_cell(move |_, _, _, control, _| {
+                if control {
+                    previews.set(previews.get() + 1);
+                }
+                TerminalTargetHighlight::default()
             });
             let pointer_inputs = Rc::new(RefCell::new(Vec::new()));
             let inputs = pointer_inputs.clone();
@@ -226,8 +233,29 @@ fn recognized_terminal_targets_preempt_remote_mouse_reporting() {
                 button: PointerEventButton::Left,
             });
 
-            assert_eq!(target_clicks.get(), 1);
-            assert!(pointer_inputs.borrow().is_empty());
+            ui.window().dispatch_event(WindowEvent::KeyPressed {
+                text: Key::Control.into(),
+            });
+            assert_eq!(target_previews.get(), 1);
+            let next_point = slint::LogicalPosition::new(point.x + geometry.size.width, point.y);
+            ui.window().dispatch_event(WindowEvent::PointerMoved {
+                position: next_point,
+            });
+            assert_eq!(target_previews.get(), 2);
+            ui.window().dispatch_event(WindowEvent::PointerPressed {
+                position: next_point,
+                button: PointerEventButton::Left,
+            });
+            ui.window().dispatch_event(WindowEvent::PointerReleased {
+                position: next_point,
+                button: PointerEventButton::Left,
+            });
+            ui.window().dispatch_event(WindowEvent::KeyReleased {
+                text: Key::Control.into(),
+            });
+
+            assert_eq!(*target_clicks.borrow(), [(false, false), (true, false)]);
+            assert!(pointer_inputs.borrow().iter().all(|event| event.kind == 2));
             ui.hide().unwrap();
         })
         .join()

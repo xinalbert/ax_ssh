@@ -935,14 +935,16 @@ Click a visible terminal URL or path to open it through AxSSH, including while
 a TUI has mouse reporting enabled. This local target action takes priority over
 remote mouse routing, whether the output is shown directly or through tmux.
 Hold `Cmd` on macOS, or `Ctrl` on Windows/Linux, to underline the complete
-recognized URL or path before clicking; the indicator clears when that modifier
-is released or text selection begins. AxSSH recognizes `http://` and `https://`
-URLs and opens them with the local default application; it does not fetch them
-itself. It also
-recognizes remote Unix paths beginning with `/`, `./`, or `../`, including
-diagnostic locations such as `/srv/app/main.rs:42:7`. A path activates its SSH
-Tab's SFTP companion and navigates to that location. If no companion exists,
-AxSSH opens a separate SFTP Tab at that initial location through the ordinary
+recognized URL or path before clicking, including while mouse reporting is active.
+Releasing the modifier or starting a selection clears the underline.
+AxSSH recognizes `http://` and `https://` URLs and opens them with the local
+default application, which handles the request. It also recognizes remote
+Unix paths beginning with `/`, `./`, or `../`, including
+diagnostic locations such as `/srv/app/main.rs:42:7`. An absolute path activates
+its SSH Tab's SFTP companion and selects the file in its parent directory or
+enters the target directory. This works before the shell reports a working
+directory. If no companion exists, AxSSH opens a separate SFTP Tab at that
+initial location through the ordinary
 SSH host-key and authentication flow. Until the shell reports a directory,
 relative paths use the current SFTP directory of an already-open companion. If the companion is
 still completing host-key confirmation, authentication, or browser startup,

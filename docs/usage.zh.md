@@ -530,10 +530,11 @@ Windows/Linux 中普通 `Ctrl+A`、`Ctrl+C`、`Ctrl+V` 继续作为终端输入�
 点击可见终端中的 URL 或路径即可由 AxSSH 打开，即使远端 TUI 已启用鼠标上报也一样。
 这次本地目标操作会优先于发给远端程序的鼠标点击，直接显示或经 tmux 显示都适用。
 Shift+点击跳过目标打开并按原有 Shift 本地选区规则处理。
-在 macOS 按住 `Cmd`，或在 Windows/Linux 按住 `Ctrl`，可在点击前给完整识别目标显示下划线；
+在 macOS 按住 `Cmd`，或在 Windows/Linux 按住 `Ctrl`，可在点击前给完整识别目标显示下划线，远端启用鼠标上报时也适用。
 松开修饰键或开始文本选择时提示消失。AxSSH 识别 `http://` 和 `https://` URL，并交给本机默认程序；不会自行请求这些 URL。
 它也识别以 `/`、`./` 或 `../` 开头的 Unix 远端路径，包括
-`/srv/app/main.rs:42:7` 这类诊断位置。路径会激活对应 SSH Tab 的 SFTP companion 并导航到该位置。
+`/srv/app/main.rs:42:7` 这类诊断位置。点击绝对路径会激活对应 SSH Tab 的 SFTP companion，
+在父目录中选中文件或直接进入目标目录。Shell 尚未上报工作目录时也支持绝对路径。
 没有 companion 时，AxSSH 会以该位置作为初始目录新建独立 SFTP Tab，仍执行常规 SSH host-key 与
 认证流程。已有 companion 且 shell 尚未上报目录时，相对路径按当前 SFTP 目录解释；如果 companion 仍在主机密钥确认、
 认证或 browser 启动阶段，路径只保留在该运行时 Tab，正常流程就绪后再处理。
