@@ -24,14 +24,15 @@ fn wait_for_fonts(harness: &Harness) {
         let jetbrains = fonts.is_registered("JetBrains Mono");
         let maple = fonts.is_registered("Maple Mono NF CN");
         let iosevka = fonts.is_registered("Iosevka Term");
+        let nerd = fonts.is_registered("AxSSH Nerd Font Fallback");
         let generation = harness.ui.get_font_registry_generation();
-        if jetbrains && maple && iosevka && generation > 0 {
+        if jetbrains && maple && iosevka && nerd && generation > 0 {
             return;
         }
         drop(fonts);
         assert!(
             std::time::Instant::now() < deadline,
-            "terminal fonts were never initialized: JetBrains={jetbrains}, Maple={maple}, Iosevka={iosevka}, generation={generation}, status={status}"
+            "terminal fonts were never initialized: JetBrains={jetbrains}, Maple={maple}, Iosevka={iosevka}, Nerd fallback={nerd}, generation={generation}, status={status}"
         );
         std::thread::yield_now();
     }
@@ -62,7 +63,7 @@ fn bundled_terminal_fonts_are_ready_while_system_font_discovery_is_blocked() {
             );
             wait_for_fonts(&harness);
             scanning.recv_timeout(Duration::from_secs(5)).unwrap();
-            assert_ui_font_context_shapes_text(&harness, "↳⠋⠙中");
+            assert_ui_font_context_shapes_text(&harness, "↳⠋⠙中\u{ec80}\u{f0388}");
             let bundled_generation = harness.ui.get_font_registry_generation();
             release_scan.send(()).unwrap();
             let deadline = std::time::Instant::now() + Duration::from_secs(5);

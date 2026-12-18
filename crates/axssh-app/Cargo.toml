@@ -64,6 +64,7 @@ raw-window-handle = "0.6.2"
 
 [build-dependencies]
 slint-build = "1.18.1"
+ttf-parser = "0.25.1"
 
 [dev-dependencies]
 axssh-terminal = { workspace = true, features = ["test-support"] }

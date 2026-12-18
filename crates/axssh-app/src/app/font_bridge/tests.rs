@@ -480,6 +480,7 @@ fn batchable_symbols_have_real_cell_advances_in_all_bundled_symbol_faces() {
         .unwrap();
     register_loaded_font_in_collection(&mut fonts.collection, font).unwrap();
     let text = (0..=0x2bff)
+        .chain(0x1fb00..=0x1fbff)
         .filter_map(char::from_u32)
         .filter(|&ch| super::super::terminal_render::batchable_symbol(ch))
         .collect::<String>();
@@ -522,8 +523,16 @@ fn batchable_symbols_have_real_cell_advances_in_all_bundled_symbol_faces() {
 
 #[test]
 fn bundled_fonts_have_unique_valid_family_names() {
-    let options = font_options("", &[]);
-    assert_eq!(options.len(), BUNDLED_FONTS.len());
+    let options = font_options(
+        "",
+        &[TERMINAL_NERD_FALLBACK_FONT_FAMILY.to_ascii_lowercase()],
+    );
+    assert_eq!(options.len(), BUNDLED_FONTS.len() - 1);
+    assert!(
+        !options
+            .iter()
+            .any(|family| { family.eq_ignore_ascii_case(TERMINAL_NERD_FALLBACK_FONT_FAMILY) })
+    );
     assert!(
         options
             .iter()
@@ -544,6 +553,7 @@ fn bundled_fonts_always_precede_system_fonts() {
     let bundled = BUNDLED_FONTS
         .iter()
         .map(|font| font.family)
+        .filter(|&family| family != TERMINAL_NERD_FALLBACK_FONT_FAMILY)
         .collect::<Vec<_>>();
 
     assert_eq!(&options[..bundled.len()], bundled);
@@ -664,6 +674,7 @@ fn terminal_font_loading_includes_required_font_families_without_duplicates() {
             BUNDLED_UI_FONT_FAMILY,
             TERMINAL_CJK_FALLBACK_FONT_FAMILY,
             TERMINAL_SYMBOL_FALLBACK_FONT_FAMILY,
+            TERMINAL_NERD_FALLBACK_FONT_FAMILY,
         ]
     );
     assert_eq!(
@@ -672,6 +683,7 @@ fn terminal_font_loading_includes_required_font_families_without_duplicates() {
             TERMINAL_CJK_FALLBACK_FONT_FAMILY,
             BUNDLED_UI_FONT_FAMILY,
             TERMINAL_SYMBOL_FALLBACK_FONT_FAMILY,
+            TERMINAL_NERD_FALLBACK_FONT_FAMILY,
         ]
     );
     assert_eq!(
@@ -680,6 +692,7 @@ fn terminal_font_loading_includes_required_font_families_without_duplicates() {
             TERMINAL_SYMBOL_FALLBACK_FONT_FAMILY,
             BUNDLED_UI_FONT_FAMILY,
             TERMINAL_CJK_FALLBACK_FONT_FAMILY,
+            TERMINAL_NERD_FALLBACK_FONT_FAMILY,
         ]
     );
     assert_eq!(
@@ -688,6 +701,7 @@ fn terminal_font_loading_includes_required_font_families_without_duplicates() {
             BUNDLED_UI_FONT_FAMILY,
             TERMINAL_CJK_FALLBACK_FONT_FAMILY,
             TERMINAL_SYMBOL_FALLBACK_FONT_FAMILY,
+            TERMINAL_NERD_FALLBACK_FONT_FAMILY,
         ]
     );
 }

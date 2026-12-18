@@ -15,6 +15,7 @@ const MAX_BUNDLED_FONT_FILE_BYTES: u64 = 24 * 1024 * 1024;
 const BUNDLED_UI_FONT_FAMILY: &str = "JetBrains Mono";
 const TERMINAL_CJK_FALLBACK_FONT_FAMILY: &str = "Maple Mono NF CN";
 const TERMINAL_SYMBOL_FALLBACK_FONT_FAMILY: &str = "Iosevka Term";
+const TERMINAL_NERD_FALLBACK_FONT_FAMILY: &str = "AxSSH Nerd Font Fallback";
 
 #[derive(Default)]
 struct ShortcutFontState {
@@ -225,6 +226,10 @@ const BUNDLED_FONTS: &[BundledFont] = &[
             "JetBrainsMono-Italic.ttf",
             "JetBrainsMono-BoldItalic.ttf",
         ],
+    },
+    BundledFont {
+        family: TERMINAL_NERD_FALLBACK_FONT_FAMILY,
+        files: &["AxSSH-NerdFontFallback-Regular.ttf"],
     },
     BundledFont {
         family: "Monaspace Neon Var",
@@ -523,6 +528,7 @@ fn terminal_bundled_font_families(primary_family: &str) -> Vec<String> {
         BUNDLED_UI_FONT_FAMILY,
         TERMINAL_CJK_FALLBACK_FONT_FAMILY,
         TERMINAL_SYMBOL_FALLBACK_FONT_FAMILY,
+        TERMINAL_NERD_FALLBACK_FONT_FAMILY,
     ] {
         if !families.iter().any(|family| family == fallback) {
             families.push(fallback.to_owned());
@@ -555,7 +561,9 @@ fn register_loaded_font_in_collection(
         .ok_or_else(|| anyhow::anyhow!("bundled font family was not registered"))?;
     if matches!(
         font.family,
-        TERMINAL_CJK_FALLBACK_FONT_FAMILY | TERMINAL_SYMBOL_FALLBACK_FONT_FAMILY
+        TERMINAL_CJK_FALLBACK_FONT_FAMILY
+            | TERMINAL_SYMBOL_FALLBACK_FONT_FAMILY
+            | TERMINAL_NERD_FALLBACK_FONT_FAMILY
     ) {
         configure_terminal_fallbacks(collection, &[])?;
     }
@@ -580,6 +588,7 @@ fn configure_terminal_fallbacks(
             [
                 TERMINAL_CJK_FALLBACK_FONT_FAMILY,
                 TERMINAL_SYMBOL_FALLBACK_FONT_FAMILY,
+                TERMINAL_NERD_FALLBACK_FONT_FAMILY,
             ],
         ),
         (
@@ -587,6 +596,7 @@ fn configure_terminal_fallbacks(
             [
                 TERMINAL_SYMBOL_FALLBACK_FONT_FAMILY,
                 TERMINAL_CJK_FALLBACK_FONT_FAMILY,
+                TERMINAL_NERD_FALLBACK_FONT_FAMILY,
             ],
         ),
     ] {
@@ -627,6 +637,7 @@ pub(super) fn discover_system_monospace_families() -> Vec<String> {
 pub(super) fn font_options(selected: &str, system_families: &[String]) -> Vec<String> {
     let bundled = BUNDLED_FONTS
         .iter()
+        .filter(|font| font.family != TERMINAL_NERD_FALLBACK_FONT_FAMILY)
         .map(|font| font.family.to_owned())
         .collect::<Vec<_>>();
     let bundled_keys = BUNDLED_FONTS

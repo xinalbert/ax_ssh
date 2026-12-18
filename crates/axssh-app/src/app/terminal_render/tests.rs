@@ -12,6 +12,22 @@ fn terminal_symbols_choose_text_fonts_but_explicit_emoji_keeps_its_presentation(
         ("🖥\u{fe0e}", FontRole::Symbol),
         ("⏺\u{fe0f}", FontRole::Emoji),
         ("✈\u{fe0f}", FontRole::Emoji),
+        ("ℹ", FontRole::Symbol),
+        ("ℹ\u{fe0e}", FontRole::Symbol),
+        ("ℹ\u{fe0f}", FontRole::Emoji),
+        ("ⓘ", FontRole::Symbol),
+        ("◼", FontRole::Symbol),
+        ("◻", FontRole::Symbol),
+        ("◾", FontRole::Emoji),
+        ("◽", FontRole::Emoji),
+        ("◾\u{fe0e}", FontRole::Symbol),
+        ("◽\u{fe0e}", FontRole::Symbol),
+        ("◼\u{fe0f}", FontRole::Emoji),
+        ("◻\u{fe0f}", FontRole::Emoji),
+        ("⏳", FontRole::Emoji),
+        ("⌛", FontRole::Emoji),
+        ("🚫", FontRole::Emoji),
+        ("🖥", FontRole::Symbol),
         ("😀", FontRole::Emoji),
         ("⌚", FontRole::Emoji),
         ("✅", FontRole::Emoji),
@@ -45,6 +61,103 @@ fn terminal_symbols_choose_text_fonts_but_explicit_emoji_keeps_its_presentation(
             assert!(!run.fixed_spacing);
         }
     }
+}
+
+#[test]
+fn geometric_circles_keep_their_fill_and_direction_in_the_terminal_grid() {
+    use i_slint_core::graphics::PathData;
+
+    // Probe inside each quadrant clockwise from upper left, then test the
+    // center, the gap around the bullseye, and the upper ring.
+    let symbols = [
+        ('●', "#######"),
+        ('○', "......#"),
+        ('◉', "#####.#"),
+        ('◎', "####..#"),
+        ('◌', "......#"),
+        ('◍', "....#.#"),
+        ('◯', "......."),
+        ('◐', "#..#..#"),
+        ('◑', ".##.###"),
+        ('◒', "..#####"),
+        ('◓', "##....#"),
+        ('◔', ".#....#"),
+        ('◕', ".######"),
+    ];
+    let text = symbols
+        .iter()
+        .map(|(symbol, _)| symbol.to_string())
+        .collect::<Vec<_>>()
+        .join(" ")
+        + " ◴ ◵ ◶ ◷";
+    let mut terminal = ax_ssh::terminal::TerminalModel::new(80, 3, 10);
+    terminal.process(format!("\x1b[38;2;30;210;80m{text}").as_bytes());
+    let column = terminal.snapshot().cursor_column;
+    assert_eq!(column, text.chars().count());
+    assert_eq!(terminal.selection_text(0, 0, 0, column - 1), text);
+
+    let rendered = render_terminal(terminal.snapshot(), settings());
+    let runs = &rendered.lines[0].runs;
+    for (index, run) in runs.iter().enumerate() {
+        assert_eq!((run.column, run.cells), (2 * index, 1));
+        assert_eq!(run.foreground, RgbColor::new(30, 210, 80));
+        let events = PathData::Commands(run.geometry.symbol.as_str().into())
+            .iter()
+            .unwrap();
+        if let Some(&(symbol, expected)) = symbols.get(index) {
+            assert_eq!(run.text, symbol.to_string());
+            assert!(!run.geometry.symbol_stroke);
+            let filled = |x, y| {
+                let mut winding = 0;
+                for edge in events.iter().filter(|event| event.is_edge()) {
+                    let (from, to) = (edge.from(), edge.to());
+                    if (from.y > y) != (to.y > y)
+                        && from.x + (to.x - from.x) * (y - from.y) / (to.y - from.y) > x
+                    {
+                        winding += if to.y > from.y { 1 } else { -1 };
+                    }
+                }
+                winding != 0
+            };
+            let actual: String = [
+                (54.0, 50.0),
+                (74.0, 50.0),
+                (74.0, 78.0),
+                (54.0, 78.0),
+                (65.0, 65.0),
+                (96.0, 65.0),
+                (64.0, 18.0),
+            ]
+            .into_iter()
+            .map(|(x, y)| if filled(x, y) { '#' } else { '.' })
+            .collect();
+            assert_eq!(actual, expected, "{symbol}");
+        } else {
+            let (symbol, x, y) = [
+                ('◴', 8.0, 8.0),
+                ('◵', 8.0, 120.0),
+                ('◶', 120.0, 120.0),
+                ('◷', 120.0, 8.0),
+            ][index - symbols.len()];
+            assert_eq!(run.text, symbol.to_string());
+            assert!(run.geometry.symbol_stroke, "{symbol}");
+            let spokes = events
+                .iter()
+                .filter(|event| event.is_edge())
+                .map(|event| (event.from(), event.to()))
+                .filter(|(from, to)| {
+                    (from.x, from.y) == (64.0, 64.0) || (to.x, to.y) == (64.0, 64.0)
+                })
+                .map(|(from, to)| ((from.x, from.y), (to.x, to.y)))
+                .collect::<Vec<_>>();
+            assert_eq!(
+                spokes,
+                [((x, 64.0), (64.0, 64.0)), ((64.0, 64.0), (64.0, y))],
+                "{symbol}"
+            );
+        }
+    }
+    assert_eq!(runs.len(), symbols.len() + 4);
 }
 
 #[test]
@@ -96,7 +209,7 @@ fn braille_patterns_keep_their_source_cells_and_colors_as_cell_geometry() {
 #[test]
 fn terminal_arrows_use_cell_geometry_without_crossing_style_or_combining_boundaries() {
     let mut terminal = ax_ssh::terminal::TerminalModel::new(80, 3, 10);
-    terminal.process("←↑→\x1b[31m↓\x1b[0me\u{301}中⏺\u{fe0f}".as_bytes());
+    terminal.process("←↑→\x1b[31m↓\x1b[0me\u{301}中↔\u{fe0f}⤴\u{fe0e}".as_bytes());
     let before = terminal.snapshot();
     let expected_column = before.cursor_column;
     let rendered = render_terminal(before, settings());
@@ -109,12 +222,19 @@ fn terminal_arrows_use_cell_geometry_without_crossing_style_or_combining_boundar
     }
     assert_eq!(runs[3].text, "↓");
     assert_eq!(runs[3].column, 3);
-    assert!(runs[3].geometry.symbol.starts_with("M 64 19 L 64 109 "));
+    assert!(runs[3].geometry.symbol.starts_with("M 64 16 V 112 "));
+    assert_ne!(runs[3].foreground, runs[2].foreground);
     assert_eq!(runs[4].text, "e\u{301}");
     assert!(!runs[4].fixed_spacing);
     assert_eq!(runs[5].text, "中");
     assert_eq!(runs[5].cells, 2);
     assert_eq!(runs[6].font_role, FontRole::Emoji);
+    assert_eq!(runs[6].cells, 2);
+    assert!(runs[6].geometry.symbol.is_empty());
+    assert_eq!(runs[7].text, "⤴\u{fe0e}");
+    assert_eq!((runs[7].column, runs[7].cells), (9, 1));
+    assert!(runs[7].geometry.symbol_stroke);
+    assert!(!runs[7].geometry.symbol.is_empty());
     assert_eq!(terminal.snapshot().cursor_column, expected_column);
 }
 
@@ -137,6 +257,48 @@ fn bent_arrows_and_key_modifiers_keep_their_ansi_cells_as_stroked_geometry() {
     }
     assert_eq!(selected, symbols);
     assert_eq!(terminal.snapshot().cursor_column, 0);
+}
+
+#[test]
+fn keyboard_symbols_keep_cells_colors_and_explicit_presentation() {
+    let symbols = "⌘⌃⌥⇧⇪↵⏎⌤↩⇥⇤↹⎋⌫⌦␣⎵↖↘⇞⇟⏏⏻⏼⏽⌨";
+    let cells = symbols.chars().count();
+    let mut terminal = ax_ssh::terminal::TerminalModel::new(80, 3, 10);
+    terminal
+        .process(format!("\x1b[38;2;30;210;80m{symbols}\r\n⌨\u{fe0e}\x1b[0m⌨\u{fe0f}A").as_bytes());
+    let rendered = render_terminal(terminal.snapshot(), settings());
+    let mut column = 0;
+    for run in &rendered.lines[0].runs {
+        assert_eq!(run.column, column);
+        assert_eq!(run.cells, run.text.chars().count());
+        assert_eq!(run.foreground, RgbColor::new(30, 210, 80));
+        column += run.cells;
+    }
+    assert_eq!(column, cells);
+    assert_eq!(terminal.selection_text(0, 0, 0, cells - 1), symbols);
+    for symbol in [
+        "⌘", "⌥", "⇧", "⇪", "↵", "⏎", "⌤", "⎋", "⌫", "⌦", "␣", "⎵", "⌨",
+    ] {
+        let run = rendered.lines[0]
+            .runs
+            .iter()
+            .find(|run| run.text == symbol)
+            .unwrap();
+        assert!(!run.geometry.symbol.is_empty(), "{symbol}");
+        assert_eq!(run.geometry.symbol_stroke, !matches!(symbol, "⏎" | "⌨"));
+    }
+    let [text, emoji, next, ..] = rendered.lines[1].runs.as_slice() else {
+        panic!("expected the text keyboard, emoji keyboard, and following character");
+    };
+    assert_eq!((text.column, text.cells), (0, 1));
+    assert_eq!(text.text, "⌨\u{fe0e}");
+    assert!(!text.geometry.symbol.is_empty());
+    assert_eq!((emoji.column, emoji.cells), (1, 2));
+    assert_eq!(emoji.text, "⌨\u{fe0f}");
+    assert_eq!(emoji.font_role, FontRole::Emoji);
+    assert!(emoji.geometry.is_empty());
+    assert_eq!((next.text.trim_end(), next.column), ("A", 3));
+    assert_eq!(terminal.selection_text(1, 0, 1, 3), "⌨\u{fe0e}⌨\u{fe0f}A");
 }
 
 #[test]
@@ -437,6 +599,54 @@ fn emoji_rendering_preserves_grid_boundaries_across_same_style_controls() {
 }
 
 #[test]
+fn legacy_computing_symbols_keep_single_cells_and_original_text() {
+    let rows = [
+        ("六分块", "🬀 🬁 🬂 🬃 🬄 🬅 🬆 🬇 🬈 🬉"),
+        ("斜线块", "🭀 🭁 🭂 🭃 🭄 🭅 🭆 🭇"),
+        ("细分块", "🭰 🭱 🭲 🭳 🭴 🭵 🭶 🭷"),
+        ("其他图形", "🮀 🮁 🮂 🮃 🮄 🮅 🮆 🮇"),
+        ("七段数字", "🯰 🯱 🯲 🯳 🯴 🯵 🯶 🯷 🯸 🯹"),
+    ];
+    let mut terminal = ax_ssh::terminal::TerminalModel::new(40, 8, 10);
+    for (label, symbols) in rows {
+        terminal.process(format!("{label}  \x1b[38;2;30;210;80m{symbols}\x1b[0m\r\n").as_bytes());
+    }
+    terminal.process("🬀🬁\x1b[31m🬂\x1b[0m\r\n\x1b[7m<0001fb00>\x1b[27m".as_bytes());
+    let rendered = render_terminal(terminal.snapshot(), settings());
+
+    for (line, (label, symbols)) in rows.into_iter().enumerate() {
+        let start_column = label.chars().count() * 2 + 2;
+        let symbol_count = symbols.chars().count();
+        assert_eq!(
+            terminal.selection_text(line, 0, line, start_column + symbol_count - 1),
+            format!("{label}  {symbols}")
+        );
+        let runs = &rendered.lines[line].runs;
+        let mut symbol_runs = runs.iter().filter(|run| run.font_role == FontRole::Symbol);
+        for (index, symbol) in symbols.split(' ').enumerate() {
+            let run = symbol_runs.next().unwrap();
+            assert_eq!(run.text, symbol);
+            assert_eq!((run.column, run.cells), (start_column + index * 2, 1));
+            assert_eq!(run.foreground, RgbColor::new(30, 210, 80));
+            assert!(run.fixed_spacing);
+        }
+        assert!(symbol_runs.next().is_none());
+    }
+    let contiguous = &rendered.lines[5].runs;
+    assert_eq!(
+        (contiguous[0].text.as_str(), contiguous[0].cells),
+        ("🬀🬁", 2)
+    );
+    assert_eq!(contiguous[1].text, "🬂");
+    assert_ne!(contiguous[0].foreground, contiguous[1].foreground);
+
+    let shell_echo = &rendered.lines[6].runs[0];
+    assert_eq!(shell_echo.text, "<0001fb00>");
+    assert_eq!(shell_echo.font_role, FontRole::Primary);
+    assert_eq!(shell_echo.cells, 10);
+}
+
+#[test]
 fn text_symbol_fallback_keeps_program_colors_and_original_characters() {
     let mut terminal = ax_ssh::terminal::TerminalModel::new(80, 3, 10);
     let text = "↳⎿↳✳✻·✻✽✻✶·";
@@ -582,6 +792,103 @@ fn solid_box_junctions_keep_each_edge_weight_in_ansi_runs() {
 }
 
 #[test]
+fn box_samples_use_grid_paths_and_keep_their_source_columns() {
+    let panels = [
+        [
+            "┌──────┬──────┐  ┏━━━━━━┳━━━━━━┓",
+            "│      │      │  ┃      ┃      ┃",
+            "├──────┼──────┤  ┣━━━━━━╋━━━━━━┫",
+            "└──────┴──────┘  ┗━━━━━━┻━━━━━━┛",
+        ],
+        [
+            "╔══════╦══════╗  ╭──────┬──────╮",
+            "║      ║      ║  │      │      │",
+            "╠══════╬══════╣  ├──────┼──────┤",
+            "╚══════╩══════╝  ╰──────┴──────╯",
+        ],
+        [
+            "╒══════╤══════╕  ┌┄┄┄┄┄┄┬┄┄┄┄┄┄┐",
+            "│      │      │  ┆      ┆      ┆",
+            "├──────┼──────┤  ├┄┄┄┄┄┄┼┄┄┄┄┄┄┤",
+            "╘══════╧══════╛  └┄┄┄┄┄┄┴┄┄┄┄┄┄┘",
+        ],
+        [
+            "┏━━━━━━┯━━━━━━┓  ╔══════╤══════╗",
+            "┃      │      ┃  ║      │      ║",
+            "┠──────┼──────┨  ╟──────┼──────╢",
+            "┗━━━━━━┷━━━━━━┛  ╚══════╧══════╝",
+        ],
+    ];
+    for rows in panels {
+        let mut terminal = ax_ssh::terminal::TerminalModel::new(48, 5, 10);
+        let source = rows.join("\r\n");
+        terminal.process(format!("\x1b[38;2;30;210;80m{source}").as_bytes());
+        let rendered = render_terminal(terminal.snapshot(), settings());
+        for (index, row) in rows.into_iter().enumerate() {
+            assert_eq!(terminal.selection_text(index, 0, index, 31), row);
+            let runs = &rendered.lines[index].runs;
+            for run in runs.iter().filter(|run| !run.text.is_ascii()) {
+                assert!(
+                    !run.geometry.light.is_empty() || !run.geometry.heavy.is_empty(),
+                    "{}",
+                    run.text
+                );
+                assert_eq!(run.cells, run.text.chars().count());
+                assert_eq!(run.foreground, RgbColor::new(30, 210, 80));
+                assert_eq!(
+                    run.text,
+                    row.chars()
+                        .skip(run.column)
+                        .take(run.cells)
+                        .collect::<String>()
+                );
+            }
+            assert_eq!(
+                runs.iter()
+                    .filter(|run| !run.text.is_ascii())
+                    .map(|run| run.cells)
+                    .sum::<usize>(),
+                row.chars().filter(|ch| !ch.is_ascii()).count()
+            );
+        }
+    }
+}
+
+#[test]
+fn double_box_junctions_keep_two_rails_and_dashes_keep_their_own_gaps() {
+    let path = |character| {
+        let mut paths = geometry::GlyphPaths::default();
+        assert!(paths.append(character, 0), "{character}");
+        paths
+    };
+    assert_eq!(path('═').light, "M 0 56 L 128 56 M 128 72 L 0 72 ");
+    assert_eq!(path('║').light, "M 48 128 L 48 0 M 80 0 L 80 128 ");
+    assert_eq!(
+        path('╔').light,
+        "M 48 128 L 48 56 L 128 56 M 128 72 L 80 72 L 80 128 "
+    );
+    assert!(path('╟').light.contains("M 128 64 L 80 64"));
+    assert!(path('╤').light.contains("M 64 128 L 64 72"));
+    assert_eq!(path('╬').light.matches("M ").count(), 4);
+    assert_eq!(path('╭').light, "M 64 128 V 96 Q 64 64 96 64 H 128 ");
+    for (light, heavy, count) in [
+        ('╌', '╍', 2),
+        ('╎', '╏', 2),
+        ('┄', '┅', 3),
+        ('┆', '┇', 3),
+        ('┈', '┉', 4),
+        ('┊', '┋', 4),
+    ] {
+        assert_eq!(path(light).light.matches("M ").count(), count);
+        assert_eq!(path(heavy).heavy.matches("M ").count(), count);
+    }
+    assert_eq!(
+        path('┄').light,
+        "M 14 64 L 28 64 M 56 64 L 71 64 M 99 64 L 114 64 "
+    );
+}
+
+#[test]
 fn geometry_uses_exact_eighths_and_keeps_unimplemented_glyphs_on_the_font_path() {
     let mut paths = geometry::GlyphPaths::default();
     assert!(paths.append('▁', 0));
@@ -593,8 +900,7 @@ fn geometry_uses_exact_eighths_and_keeps_unimplemented_glyphs_on_the_font_path()
     assert!(paths.append('┌', 0));
     assert!(paths.light.contains("L 128 64"));
     assert!(paths.light.contains("L 64 128"));
-    assert!(!paths.append('╔', 1));
-    assert!(!paths.append('═', 1));
+    assert!(!paths.append('╱', 1));
     assert!(!paths.append('中', 1));
     assert!(!paths.append('😀', 1));
 }

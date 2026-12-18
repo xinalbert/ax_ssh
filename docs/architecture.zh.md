@@ -1474,25 +1474,26 @@ renderer 环境变量和强制采集的 Rust backtrace。它与有缓冲的滚�
 
 ## 持久化设置与字体资源
 
-`assets/fonts/` 保存 AxSSH 自有的 Maple Mono NF CN、Iosevka Term、JetBrains Mono
-和 Monaspace Neon 文件及各自许可证/声明。它们不是 Slint import；JetBrains Mono 四个字重会编译进
+`assets/fonts/` 保存随程序提供的 Maple Mono NF CN、Iosevka Term、JetBrains Mono、
+Monaspace Neon 和 AxSSH Nerd Font Fallback 及各自许可证声明。JetBrains Mono 四个字重会编译进
 可执行文件，作为始终可用的应用和 Terminal 默认字体。Tokio blocking task 只解析并校验 AxSSH 资源路径中
 已选中的其他自带字体，再由 Slint UI 线程把嵌入字节或 Fontique 路径 source 注册到共享 collection；外部
 TTF 不再由应用长期持有完整 `Vec<u8>`。第一个 Terminal 或
-本地 shell Tab 只通过一条应用层加载路径，确保已选的自带主字体（如适用）、Maple Mono NF CN
-和 Iosevka Term 已注册；恢复已有终端也执行相同初始化。启动恢复和打开工作区文件共用
+本地 shell Tab 只通过一条应用层加载路径，确保已选的自带主字体（如适用）、Maple Mono NF CN、
+Iosevka Term 和 AxSSH Nerd Font Fallback 已注册。恢复已有终端也执行相同初始化。启动恢复和打开工作区文件共用
 `ConnectionContext::resume_restored_terminals`，恢复 profile 终端和重试本地终端都会在启动 worker 前
 请求相同字体加载器。只有 SFTP Tab 的工作区不请求终端字体。自带字体先完成注册、推进字体代次并刷新工作区，
 使已存在文本的测量与绘制边界重新计算。加载任务收到 UI 注册成功的确认后，才通过独立的 blocking
 调用扫描系统字体；系统扫描缓慢不会推迟自带字体可用，完成后再次推进代次并刷新。
 `FontRegistry::register_loaded_font` 是唯一自带字体注册边界：共享 Fontique 的
-`Hani` 回退以 Maple 为首，Common script 以 Iosevka 为首，随后使用另一个自带回退字体。
+`Hani` 回退以 Maple 为首，Common script 以 Iosevka 为首。两个列表均先安排这两个字体，随后使用 AxSSH Nerd Font Fallback。
 第一个 Terminal 加载任务还会从 blocking worker 的系统扫描结果中保留最多 256 个等宽字体族名，即使自带字体
 均已注册也会执行。UI 把这些已安装字体合并到自带字体之后、平台原有回退之前；替换列表前先读取平台
 默认值，按字体 ID 去重，并在后续自带字体注册时保留系统候选。一般缺字由排字器的真实覆盖查询处理；
 快捷键字形单独采用下述所选/系统/内置顺序，不替换字符或硬编码平台字体名；剩余覆盖取决于已安装字体。
-终端呈现层还为文字符号和 emoji run 指定明确字体族，因为锁定排字器可能在 Common 回退前
-优先选择 Emoji generic。之后在 Settings 即时预览中首次选到的
+终端呈现层按 Unicode `Emoji_Presentation` 属性和显式呈现选择符选择字体角色。
+`ℹ` 这类默认文字呈现的符号、`ⓘ` 这类带圈字母，以及 U+1FB00–U+1FB8B 和 U+1FBF0–U+1FBF9 的旧式计算机块图形与七段数字优先请求 Iosevka。
+未明确指定字体时，排字器可能在 Common 回退前尝试 Emoji 通用字体族。之后在 Settings 即时预览中首次选到的
 自带字体也经同一 registry 按需加载。候选设置先立即应用，注册
 完成后再读取当前内存设置重新应用，避免迟到字体读取恢复旧选择。Appearance 只拥有应用字体、显示模式与配色；Terminal
 拥有自己的字体、字号、行高、
@@ -1503,8 +1504,9 @@ Tokio blocking task 中发现、按大小写无关去重并按字母排序且有
 advance，末尾保留非空格哨兵。实测不等宽时，网格、光标和 IME 使用嵌入的 JetBrains Mono，
 不改写已保存的选择。构建和运行时都不会从
 `third_package/axshell` 加载字体；发行包必须把
-`assets/fonts/` 保留在可执行文件旁或平台资源路径中。其中 Maple Mono NF CN 和 Iosevka Term
-分别是确定性显示汉字及缺失符号所必需的，Monaspace Neon 仍是可选主字体，全部字体声明也必须保留。
+`assets/fonts/` 保留在可执行文件旁或平台资源路径中。Maple Mono NF CN、Iosevka Term 和
+AxSSH Nerd Font Fallback 提供内置汉字和符号覆盖，发行包应保留其许可证声明。
+Monaspace Neon 是可选主字体。Nerd Font 子集由终端自动调用，设置中的字体列表隐藏该子集。
 Slint 测量实际主字体的
 1000 个 Latin cell；其 `Text.preferred-width` 会向上取整到整数逻辑像素，用长样本取平均将单格
 取整误差限制在 0.001 逻辑像素以内，避免长盒线字形与独立竖线逐列累积错位。终端网格使用该主字体的
@@ -1547,14 +1549,25 @@ ASCII 继续批量排字；只有在自带 Iosevka 的常规、粗体、斜体�
 补偿符号字体与主字体的实测宽度差；样式、字体角色、超链接、宽字符和组合字符边界仍保持独立。
 每个普通 Text run 都测量实际不换行排字宽度；绘制框取实测宽度与协议 cell span 中较大者，
 并限制在 pane 剩余宽度内，使宽回退字形可以越出较窄的逻辑 cell 完整绘制。run 原点、后续列、
-光标、选区及复制继续使用终端模型的格坐标。单格的 `⌘`、`⌃` 文字形态与箭头、盲文共用宽 128 单位的字符格坐标，笔画随终端单元格缩放，列宽仍为一格。
+光标、选区及复制继续使用终端模型的格坐标。
+应用在构建时从内置 Maple Mono NF CN 常规和粗体文件提取超出 advance 的私用区字形水平轮廓范围，
+同时提取 AxSSH Nerd Font Fallback 的全部 231 个字形轮廓。子集来自 Nerd Fonts v3.5.1 的
+Symbols Nerd Font Mono 常规体，补齐目录中的缺字。视图将单格图标的轮廓范围和回退字体选择传给 Slint。
+两种文字模式均按实测格宽等比缩放并居中，块光标复用轮廓范围及字重。回退子集始终按常规字重绘制。
+Powerline 分隔符和 OSC 66 缩放文字沿用各自的绘制路径。
+
+单格的 `⌘`、`⌃` 文字形态与箭头、盲文共用宽 128 单位的字符格坐标，笔画随终端单元格缩放，列宽仍为一格。
 主动请求 OSC 66 缩放的文字继续由字体排字。Shortcut 字体 bridge 为这种排字保留各样式字形覆盖查询，
 按所选终端字体、平台 Monospace 与 Common/Han 候选、有界后台发现及内置回退顺序解析，并按字体和注册代次缓存。
 两条绘制路径都保留协议列、输入及原始复制内容。
-`crates/axssh-app/src/app/terminal_render/geometry.rs` 独立生成宽 128 单位的有界 cell 路径，覆盖细线、粗线及混合线宽的正交实线盒线、
-块字符和 Powerline U+E0B0–U+E0B7。单格圆点、`⏺`、方向与换行箭头、树状连接符、全部盲文图案以及 `⌘`、`⌃` 均用字符格几何绘制，块光标复用源路径。盲文使用更高的视框拉开圆点的行距。Unicode 八位编码决定点位，空白帧没有可见墨迹。空心圆用反向的内轮廓留出中孔。Emoji 呈现、组合字符及 OSC 66 缩放文字使用字体。
+`crates/axssh-app/src/app/terminal_render/geometry.rs` 独立生成宽 128 单位的有界字符格路径，覆盖细线、粗线、粗细混合、双线、单双混合、圆角和虚线盒线、
+块字符和 Powerline U+E0B0–U+E0B7。`• ◦ ● ○ ◉ ◎ ◌ ◍ ◯ ⦿ ⏺`、U+25D0–U+25D5、U+25F4–U+25F7、换行箭头、树状连接符、全部盲文图案以及按键符号均可用字符格几何绘制，块光标复用源路径。
+六个基础箭头的箭杆等长，长箭头 `⟵ ⟶ ⟷ ⟸ ⟹ ⟺` 在单格内延伸得更远。开口循环箭头 `⟳ ⟲`、弯折箭头 `⤴ ⤵` 和装饰箭头 `➜ ➝ ➞ ➟ ➠ ➧ ➨` 也使用字符格路径。
+`⌘` 绘制四个闭合环，`↵ ⏎ ⌤` 和 `␣ ⎵` 各用独立轮廓。普通 `⌨` 绘制键盘轮廓，带 VS16 的 `⌨️` 使用 emoji 字体。
+盲文使用更高的视框拉开圆点的行距。Unicode 八位编码决定点位，空白帧没有可见墨迹。同心圆和部分填充的圆形用反向轮廓保留空白。填充路径使用完整绘制区域，描边路径为线宽预留边距。Emoji 呈现、组合字符及 OSC 66 缩放文字使用字体。
 `TerminalGeometryGlyph` 使用物理像素对齐的绘制段边界、解析后的前景色及阴影密度透明度。
 盒线横坐标使用网格实测列宽，使绘制段长度或 ANSI 样式不同的相邻行在同一列接合。
+双线沿两条平行线绘制，混合交点把单线接到双线上。圆角和直线在格边相切，虚线沿网格保持规则间隔。
 路径与文字共用既有稳定 run model 和可选静态行缓存，选区、光标、目标高亮与预编辑保持在缓存之外。
 `TerminalPaneGroup` 通过追踪 pane 行的读取绑定视图，使 Settings 更新时的标量字体信息与内部 model 同步推进。
 grid 的每个 run 都从视觉格列开始。该共享 cell 宽度和配置的行高百分比统一计算渲染、选区、

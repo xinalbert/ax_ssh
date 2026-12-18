@@ -46,7 +46,7 @@ export component TerminalGeometryGlyph inherits Rectangle {
         commands: root.symbol-path;
         fill: root.symbol-stroke ? transparent : root.glyph-color;
         stroke: root.symbol-stroke ? root.glyph-color : transparent;
-        stroke-width: root.symbol-braille ? 0px : root.light-width;
+        stroke-width: root.symbol-stroke ? root.light-width : 0px;
         stroke-line-cap: square;
         fill-rule: evenodd;
     }

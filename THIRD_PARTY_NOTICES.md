@@ -280,14 +280,19 @@ DEALINGS IN THE SOFTWARE.
 
 ## Bundled Fonts
 
-The font files under `assets/fonts/` are distributed under the SIL Open Font
-License 1.1. Their copyright, author, reserved-name, and license notices are in:
+Maple Mono NF CN, Iosevka Term, JetBrains Mono, and Monaspace Neon are
+distributed under the SIL Open Font License 1.1. Their notices are included
+in the following files.
 
 - `assets/fonts/LICENSE-MapleMono.txt`
 - `assets/fonts/LICENSE-Iosevka.txt`
 - `assets/fonts/LICENSE-JetBrainsMono.txt`
 - `assets/fonts/AUTHORS-JetBrainsMono.txt`
 - `assets/fonts/LICENSE-Monaspace.txt`
+
+AxSSH Nerd Font Fallback derives from the Nerd Fonts v3.5.1
+Symbols Only release. `assets/fonts/LICENSE-NerdFontFallback.txt` includes
+the license and attribution for the font and the icon sets in the subset.
 
 ## Platform File Icons
 

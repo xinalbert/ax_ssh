@@ -2668,8 +2668,8 @@ are started through the existing connection boundary. Concurrent open requests
 are rejected, and neither the dialog nor the snapshot can carry credentials or
 live transport state.
 
-`assets/fonts/` contains project-owned Maple Mono NF CN, Iosevka Term,
-JetBrains Mono, and Monaspace Neon files with their family-specific notices.
+`assets/fonts/` contains bundled Maple Mono NF CN, Iosevka Term, JetBrains
+Mono, Monaspace Neon, and AxSSH Nerd Font Fallback files with their licenses.
 They are not Slint imports. The four JetBrains Mono faces are compiled into the
 executable as the always-available application and Terminal default; a Tokio
 blocking task resolves any selected external bundled family to validated AxSSH
@@ -2678,8 +2678,8 @@ collection and registers external families through Fontique's path source, so
 the complete TTF is not retained in an application-owned `Vec<u8>`. The
 first Terminal or local shell Tab uses one application-owned loading path to
 ensure that its selected bundled primary family, when applicable, Maple Mono
-NF CN, and Iosevka Term are registered for restored terminals as well as newly
-opened ones. Startup and
+NF CN, Iosevka Term, and AxSSH Nerd Font Fallback are registered for restored
+terminals as well as newly opened ones. Startup and
 workspace-file restoration share `ConnectionContext::resume_restored_terminals`;
 existing profile-terminal resumes and local-terminal retries request the same
 font loader before starting workers. A workspace containing only SFTP tabs does
@@ -2690,8 +2690,9 @@ system fonts on a separate blocking call. Slow system discovery cannot delay
 bundled coverage; its completion advances the generation and refreshes again.
 `FontRegistry::register_loaded_font` is the sole bundled registration boundary:
 it keeps Maple first in the shared
-Fontique `Hani` fallback list and Iosevka first for Common-script fallback, with
-the other bundled fallback next. The first Terminal loading task also retains
+Fontique `Hani` fallback list and Iosevka first for Common-script fallback.
+Both lists contain these two families followed by AxSSH Nerd Font Fallback.
+The first Terminal loading task also retains
 up to 256 system monospace family names from its blocking scan, even when all
 bundled faces are already registered. The UI merges these installed families
 after the bundled choices and before the original platform fallback families.
@@ -2700,10 +2701,14 @@ family IDs, retaining installed coverage across later bundled registrations.
 Missing glyphs generally use the shaper's font coverage queries. Shortcut glyphs
 use the selected/system/bundled coverage order described below without rewriting
 characters or hardcoding platform family names. Installed fonts determine the
-remaining coverage. The terminal presentation layer also assigns an
-explicit family to text-symbol and emoji runs, because the locked shaper can
-prefer its Emoji generic family before Common-script fallback. Later bundled selections are loaded through the same
-registry when a live Settings preview first selects them. All external reads
+remaining coverage. The terminal presentation layer reads Unicode's
+`Emoji_Presentation` property and honors explicit presentation selectors.
+It requests Iosevka for text-default symbols such as `ℹ`, enclosed letters
+such as `ⓘ`, and the Legacy Computing block graphics and segmented digits
+in U+1FB00–U+1FB8B and U+1FBF0–U+1FBF9. Without an explicit family, the
+shaper can try its Emoji generic family before Common-script fallback. Later
+bundled selections use the same registry when a live Settings preview first
+selects them. All external reads
 remain on Tokio blocking tasks. The UI applies the candidate immediately, then
 reapplies the current in-memory settings after registration so a delayed font
 read cannot restore stale choices. Appearance
@@ -2720,9 +2725,10 @@ embedded JetBrains Mono for the grid, cursor, and IME without changing the saved
 selection. No font is
 loaded from `third_package/axshell` during build or runtime;
 release packages must retain `assets/fonts/` by the executable or platform
-resource path. Maple Mono NF CN and Iosevka Term are required there for
-deterministic Han and symbol fallback, respectively; Monaspace Neon remains an
-optional primary family, and all font notices remain required.
+resource path. Maple Mono NF CN, Iosevka Term, AxSSH Nerd Font Fallback, and
+their notices are required for the bundled Han and symbol coverage. Monaspace
+Neon is an optional primary family. The Nerd Font subset is used automatically
+as a terminal fallback and is excluded from the Settings font pickers.
 Slint measures the effective primary font with 1,000 Latin cells. Its
 `Text.preferred-width` is rounded up to a whole logical pixel, so averaging a
 long probe bounds that rounding error below 0.001 logical pixel per cell;
@@ -2731,10 +2737,15 @@ grid uses that Latin monospace advance as its logical cell width; registered
 Han fallback draws from the left edge of its allocated two-cell span instead
 of enlarging every column. `crates/axssh-app/src/app/terminal_render/typography.rs` keeps source
 Unicode and protocol columns intact while drawing selected single-cell symbols
-as cell geometry. This includes directional and return arrows, tree connectors
-such as `↳` and `⎿`, all Braille patterns U+2800–U+28FF, and the text forms of
-`⌘` and `⌃`. Braille dot positions follow the encoded eight-bit pattern, with
-the blank U+2800 frame remaining ink-free. VS15 requests text presentation;
+as cell geometry. The six basic arrows share a shaft length, and the long
+arrows `⟵ ⟶ ⟷ ⟸ ⟹ ⟺` extend further within one cell. The gapped circles `⟳ ⟲`,
+turning arrows `⤴ ⤵`, and decorative arrows `➜ ➝ ➞ ➟ ➠ ➧ ➨` also use cell paths
+for consistent coverage. Keyboard symbols use closed loops for `⌘`, separate
+shapes for `↵ ⏎ ⌤` and `␣ ⎵`, and a filled keyboard outline for plain `⌨`.
+Modifiers, erase keys, `⎋`, tree connectors such as `↳` and `⎿`, and Braille
+patterns U+2800–U+28FF also use cell geometry. Braille dot positions follow the
+encoded eight-bit pattern, with the blank U+2800 frame remaining ink-free.
+VS15 requests text presentation;
 VS16, keycap sequences, default emoji, joined pictographs, and OSC 66 sized text
 retain font rendering and their existing fallback policies. The block cursor
 reuses the source glyph's geometry or font role.
@@ -2803,6 +2814,16 @@ box uses the larger of that width and its protocol cell span, capped at the
 remaining pane width. A wide fallback glyph can therefore paint beyond a narrow
 logical cell without being cut in half. Run origins, following columns, cursor,
 selection, and copying continue to use the terminal model's cell coordinates.
+The application build derives horizontal ink bounds for overhanging
+private-use glyphs from regular and bold Maple Mono NF CN and for all 231
+glyphs of AxSSH Nerd Font Fallback. The subset comes from Nerd Fonts v3.5.1
+Symbols Nerd Font Mono Regular and fills the gap in the catalog's coverage.
+The view passes the bounds and fallback selection to Slint. Both terminal
+text modes center the ink and scale it uniformly to fit the measured cell.
+The block cursor reuses the same bounds and font weight, with the subset
+always drawn in regular weight. Powerline separators and OSC 66 sized text
+keep their existing rendering paths.
+
 The one-cell text forms of `⌘` and `⌃` share the 128-unit coordinate width of
 arrows and Braille. Their stroke size follows the configured terminal cell,
 and their advances remain one column. Text that explicitly requests OSC 66
@@ -2814,13 +2835,17 @@ discovery, and registered bundled fallbacks. The bridge caches eight family
 names by selected family and font generation. Geometry and font rendering both
 preserve protocol columns, input, and copied Unicode.
 `crates/axssh-app/src/app/terminal_render/geometry.rs` independently generates bounded paths in
-128-unit-wide cell coordinates for light, heavy, and mixed-weight solid orthogonal box drawing,
-block elements, Powerline U+E0B0–U+E0B7, and the single-cell text forms of
-`• ◦ ● ○ ⏺`. The symbol paths also cover single-cell directional/return arrows,
-tree connectors such as `↳` and `⎿`, all Braille patterns, and `⌘`/`⌃`.
+128-unit-wide cell coordinates for light, heavy, mixed-weight, double, single/double,
+rounded, and dashed box drawing,
+block elements, Powerline U+E0B0–U+E0B7, and single-cell circles including
+`• ◦ ● ○ ◉ ◎ ◌ ◍ ◯ ⦿ ⏺`, U+25D0–U+25D5 and U+25F4–U+25F7.
+The symbol paths also cover single-cell directional/return arrows,
+tree connectors such as `↳` and `⎿`, all Braille patterns, and keyboard symbols.
 Braille patterns use a taller view box to space the round dots across the row.
 The eight encoded bits determine which dots appear, and the blank pattern has
-no visible ink. Hollow circles use an oppositely wound inner contour.
+no visible ink. Concentric rings and partially filled circles use opposite
+contour directions for their openings. Solid paths fit the full cell drawing
+area and stroked paths reserve room for their stroke.
 The paths preserve the source glyph's ANSI color and are reused by the block
 cursor. Emoji presentation, combining sequences,
 and OSC 66 sized text use the font path.
@@ -2828,6 +2853,9 @@ and OSC 66 sized text use the font path.
 and shade opacity. Box strokes use the grid's measured advance for their
 horizontal positions. This keeps vertical strokes in the same column aligned
 across rows with different run lengths or ANSI styles.
+Double strokes follow two parallel tracks. Mixed junctions join single strokes
+to those tracks. Rounded corners meet the straight strokes on the cell edges,
+and dashed strokes use evenly spaced marks across the grid.
 Paths and text share the existing stable run models and optional static row
 cache; selection, cursor, target highlighting, and preedit stay outside it.
 `TerminalPaneGroup` binds its view through a tracked pane-row lookup so a

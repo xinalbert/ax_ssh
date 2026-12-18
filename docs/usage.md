@@ -1228,16 +1228,45 @@ discovered system monospace fonts in both font lists. AxSSH measures the selecte
 Terminal font's actual cell advances. If they are not equal, it uses JetBrains
 Mono for the grid without changing the saved choice. Missing Han glyphs use
 bundled Maple Mono NF CN first. AxSSH draws single-cell arrows, tree connectors,
-Braille patterns, and the text forms of `⌘` and `⌃` using terminal-cell geometry.
+Braille patterns, and keyboard symbols using terminal-cell geometry.
 The Braille dots follow the encoded pattern, including a blank U+2800 frame.
 These paths retain the program's ANSI foreground color and original copied
-characters. Other text symbols use Iosevka Term, then automatically discovered
-system monospace fonts and preserved platform fallbacks. Explicit emoji
-sequences and default emoji keep emoji presentation. Restored and retried terminals initialize
-the same font fallbacks automatically.
+characters. Other text symbols, including plain `ℹ` and `ⓘ`, use Iosevka Term,
+then automatically discovered system monospace fonts and platform fallbacks. Explicit emoji
+sequences and default emoji keep emoji presentation. For example, `◾ ◽` display
+as emoji by default. Appending U+FE0E to each square (`◾︎ ◽︎`) requests a
+monochrome glyph in the terminal foreground color. Restored and retried
+terminals initialize the same font fallbacks automatically.
 
-AxSSH draws single-cell text forms of `•`, `◦`, `●`, `○`, and `⏺` as centered
-terminal geometry. The solid `•` and hollow `◦` have the same outer diameter,
+AxSSH fits overhanging Nerd Font icons such as ``, ``, and `` inside their
+single terminal cell using the bundled Maple Mono NF CN outlines. The bundled
+fallback adds 231 icons, bringing coverage to all 10,617 code points in the
+Nerd Fonts v3.5.1 catalog. These 231 icons use the regular outline in both
+normal and bold text. The fallback loads automatically when you open a
+terminal. Adjacent text stays in its own columns, and copied text retains the
+original characters.
+
+Legacy Computing sextants, diagonal mosaics, fractional blocks, and segmented
+digits use the bundled Iosevka Term. On macOS, the built-in zsh line editor can
+echo these characters as highlighted code points such as `<0001fb00>`. To see
+the glyphs in terminal output, run this command in zsh with a UTF-8 locale.
+
+```zsh
+printf '%b\n' '\U0001FB00 \U0001FB40 \U0001FB70 \U0001FB80 \U0001FBF0'
+```
+
+The basic arrows `← ↑ → ↓ ↔ ↕` share the same shaft length. Long arrows
+`⟵ ⟶ ⟷ ⟸ ⟹ ⟺`, gapped circular arrows `⟳ ⟲`, and turning arrows `⤴ ⤵` each
+fit in one cell. These arrows and `➜ ➝ ➞ ➟ ➠ ➧ ➨` draw the same way across
+terminal fonts at the normal text size.
+
+The key symbols `⌘ ⌃ ⌥ ⇧ ⇪`, `↵ ⏎ ⌤`, `⎋ ⌫ ⌦`, and `␣ ⎵` each
+have a distinct single-cell shape. `⌨` uses a monochrome keyboard outline.
+Adding U+FE0F (`⌨️`) requests an emoji glyph.
+
+AxSSH centers `• ◦ ● ○ ◉ ◎ ◌ ◍ ◯ ⦿ ⏺`, partially filled circles
+(`◐ ◑ ◒ ◓ ◔ ◕`), and quadrant circles (`◴ ◵ ◶ ◷`) in their individual cells.
+The solid `•` and hollow `◦` have the same outer diameter,
 about 60% of the cell's drawing width. AxSSH also draws arrows such as `↴`,
 tree-output marks such as `↳` and `⎿`, Braille spinner frames, and the `⌘` and `⌃`
 shortcut symbols.
@@ -1261,8 +1290,9 @@ A block cursor inside a shaped span preserves the joined letterforms and
 recolors only the part inside the cursor cells.
 Devanagari, Bengali, and Gujarati virama conjuncts remain one copied grapheme
 when a selection intersects either occupied cell.
-Solid light, heavy, and mixed-weight box lines use the terminal grid to align
-corners and junctions across rows and ANSI styles. Block elements and Powerline
+Light, heavy, mixed-weight, double, single/double, rounded, and dashed box lines
+use the terminal grid to align corners and junctions across rows and ANSI styles.
+Dashed lines preserve regular gaps. Block elements and Powerline
 separators also use cell geometry. Ordinary text uses the font's measured shaping width
 for its paint area, so wide fallback glyphs are not clipped to a narrow logical
 cell. Terminal applications continue to address the original logical grid.

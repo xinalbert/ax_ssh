@@ -908,6 +908,7 @@ fn terminal_pane_snapshots_update_existing_model_rows() {
         symbol_path: Default::default(),
         symbol_stroke: false,
         symbol_braille: false,
+        icon_run: Default::default(),
     }]));
     let panes = ModelRc::new(VecModel::from(vec![
         first_pane,
@@ -949,6 +950,7 @@ fn terminal_pane_snapshots_update_existing_model_rows() {
             symbol_path: Default::default(),
             symbol_stroke: false,
             symbol_braille: false,
+            icon_run: Default::default(),
         }]));
     let updated_dividers = vec![TerminalPaneDividerView {
         id: 0,
@@ -1174,6 +1176,7 @@ fn terminal_pane_snapshot_keeps_parent_row_when_only_nested_models_change() {
         symbol_path: Default::default(),
         symbol_stroke: false,
         symbol_braille: false,
+        icon_run: Default::default(),
     }]));
     let panes = ModelRc::new(VecModel::from(vec![pane]));
     let dividers = ModelRc::new(VecModel::from(Vec::<TerminalPaneDividerView>::new()));
@@ -1196,6 +1199,7 @@ fn terminal_pane_snapshot_keeps_parent_row_when_only_nested_models_change() {
         symbol_path: Default::default(),
         symbol_stroke: false,
         symbol_braille: false,
+        icon_run: Default::default(),
     }]));
     assert!(update_terminal_pane_snapshot_models(
         &panes,

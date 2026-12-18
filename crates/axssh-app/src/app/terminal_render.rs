@@ -15,6 +15,7 @@ mod highlighting;
 mod typography;
 
 pub(super) use typography::FontRole;
+pub(super) use typography::nerd_icon_ink;
 
 pub(super) fn text_font_role(text: &str) -> FontRole {
     typography::font_role(text)

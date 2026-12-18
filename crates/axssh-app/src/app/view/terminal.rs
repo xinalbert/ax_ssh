@@ -950,6 +950,13 @@ fn terminal_cursor_state(
                 .find(|run| run.column == column && !run.symbol_path.is_empty())
         })
         .unwrap_or_default();
+    let icon_run = block_line
+        .and_then(|line| {
+            line.runs
+                .iter()
+                .find(|run| run.column == column && run.icon_ink_left < run.icon_ink_right)
+        })
+        .unwrap_or_default();
     TerminalCursorState {
         row: snapshot.cursor_row.min(i32::MAX as usize) as i32,
         column,
@@ -963,6 +970,7 @@ fn terminal_cursor_state(
         symbol_path: symbol_run.symbol_path,
         symbol_stroke: symbol_run.symbol_stroke,
         symbol_braille: symbol_run.symbol_braille,
+        icon_run,
         font_role: terminal_font_role(super::super::terminal_render::text_font_role(
             &snapshot.cursor_text,
         )),

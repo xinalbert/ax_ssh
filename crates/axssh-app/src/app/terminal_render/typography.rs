@@ -1,10 +1,13 @@
 //! Terminal presentation decisions; source cells and their Unicode stay intact.
 
-use super::{RenderedTerminalRun, RenderedTerminalShapedRun, RgbColor, geometry::GlyphPaths};
+use super::{
+    RenderedTerminalRun, RenderedTerminalShapedRun, RgbColor,
+    geometry::{GlyphPaths, arrow_path, keyboard_path},
+};
 use ax_ssh::terminal::TerminalStyledLine;
 use icu_properties::{
-    CodePointMapData,
-    props::{BidiClass, Script},
+    CodePointMapData, CodePointSetData,
+    props::{BidiClass, Emoji, EmojiPresentation, Script},
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -17,14 +20,18 @@ pub(in crate::app) enum FontRole {
 }
 
 pub(super) fn font_role(text: &str) -> FontRole {
-    if matches!(text, "⌘" | "⌃") {
+    if text.is_ascii() {
+        FontRole::Primary
+    } else if matches!(text, "⌘" | "⌃") {
         FontRole::Shortcut
     } else if text.contains('\u{fe0f}') || text.contains('\u{20e3}') {
         FontRole::Emoji
     } else if text.contains('\u{fe0e}') {
         FontRole::Symbol
-    } else if text.chars().any(default_emoji)
-        || (text.contains('\u{200d}') && text.chars().any(is_symbol))
+    } else if text
+        .chars()
+        .any(|character| CodePointSetData::new::<EmojiPresentation>().contains(character))
+        || (text.contains('\u{200d}') && text.chars().any(is_emoji_symbol))
     {
         FontRole::Emoji
     } else if text.chars().next().is_some_and(is_symbol) {
@@ -34,26 +41,38 @@ pub(super) fn font_role(text: &str) -> FontRole {
     }
 }
 
-// BMP Emoji_Presentation characters must keep their default color presentation;
-// text-default symbols (including U+23FA) use the explicit symbol family.
-fn default_emoji(character: char) -> bool {
-    matches!(character as u32,
-        0x231a..=0x231b | 0x23e9..=0x23ec | 0x23f0 | 0x23f3
-        | 0x25fd..=0x25fe | 0x2614..=0x2615 | 0x2648..=0x2653
-        | 0x267f | 0x2693 | 0x26a1 | 0x26aa..=0x26ab
-        | 0x26bd..=0x26be | 0x26c4..=0x26c5 | 0x26ce | 0x26d4
-        | 0x26ea | 0x26f2..=0x26f3 | 0x26f5 | 0x26fa | 0x26fd
-        | 0x2705 | 0x270a..=0x270b | 0x2728 | 0x274c | 0x274e
-        | 0x2753..=0x2755 | 0x2757 | 0x2795..=0x2797 | 0x27b0
-        | 0x27bf | 0x2b1b..=0x2b1c | 0x2b50 | 0x2b55
-        | 0x1f000..=0x1faff)
+include!(concat!(env!("OUT_DIR"), "/nerd_icon_metrics.rs"));
+
+pub(in crate::app) fn nerd_icon_ink(text: &str, bold: bool) -> Option<(f32, f32, bool)> {
+    let mut characters = text.chars();
+    let point = characters.next()? as u32;
+    if characters.next().is_some()
+        || !matches!(point, 0xe000..=0xf8ff | 0xf0000..=0xffffd | 0x100000..=0x10fffd)
+    {
+        return None;
+    }
+    let maple = if bold { BOLD } else { REGULAR };
+    [(maple, false), (FALLBACK, true)]
+        .into_iter()
+        .find_map(|(metrics, fallback)| {
+            let index = metrics.binary_search_by_key(&point, |entry| entry.0).ok()?;
+            let (_, left, right) = metrics[index];
+            Some((left, right, fallback))
+        })
+}
+
+fn is_emoji_symbol(character: char) -> bool {
+    !character.is_ascii() && CodePointSetData::new::<Emoji>().contains(character)
 }
 
 fn is_symbol(character: char) -> bool {
-    // Braille spinner frames need the bundled symbol face: the default primary
-    // font lacks this block, and system fallback glyph styles can differ.
-    matches!(character as u32,
-        0x2190..=0x23ff | 0x2500..=0x27bf | 0x2800..=0x28ff | 0x2b00..=0x2bff)
+    // Request the symbol family for text-default emoji such as ℹ before
+    // the shaper tries its automatic Emoji fallback.
+    is_emoji_symbol(character)
+        || legacy_computing_symbol(character)
+        || matches!(character as u32,
+            0x2190..=0x23ff | 0x2460..=0x27bf | 0x27f2..=0x27f3 | 0x27f5..=0x27fa
+            | 0x2800..=0x28ff | 0x2934..=0x2935 | 0x29bf | 0x2b00..=0x2bff)
 }
 
 pub(super) fn prepare(runs: Vec<RenderedTerminalRun>) -> Vec<RenderedTerminalRun> {
@@ -340,21 +359,24 @@ fn single_cell_symbol(character: char) -> bool {
         '•' | '◦'
             | '●'
             | '○'
+            | '◉'
+            | '◎'
+            | '◌'
+            | '◍'
+            | '◐'..='◕'
+            | '◴'..='◷'
+            | '◯'
+            | '⦿'
             | '⏺'
-            | '⌘'
-            | '⌃'
-            | '←'
-            | '↑'
-            | '→'
-            | '↓'
             | '↰'
             | '↱'
             | '↲'
             | '↳'
             | '↴'
-            | '↵'
             | '⎿'
     ) || matches!(character as u32, 0x2800..=0x28ff)
+        || arrow_path(character).is_some()
+        || keyboard_path(character).is_some()
 }
 
 fn same_style(left: &RenderedTerminalRun, right: &RenderedTerminalRun) -> bool {
@@ -377,9 +399,16 @@ fn same_style(left: &RenderedTerminalRun, right: &RenderedTerminalRun) -> bool {
 // the real fonts, not inferred from a Unicode block or a monospace flag.
 pub(super) fn fixed_symbol(character: char) -> bool {
     let point = character as u32;
-    FIXED_SYMBOL_RANGES
-        .iter()
-        .any(|&(start, end)| (start..=end).contains(&point))
+    legacy_computing_symbol(character)
+        || FIXED_SYMBOL_RANGES
+            .iter()
+            .any(|&(start, end)| (start..=end).contains(&point))
+}
+
+fn legacy_computing_symbol(character: char) -> bool {
+    // Sextants, mosaics, block elements, and segmented digits supported by
+    // all four bundled symbol faces at the Latin cell advance.
+    matches!(character as u32, 0x1fb00..=0x1fb8b | 0x1fbf0..=0x1fbf9)
 }
 
 const FIXED_SYMBOL_RANGES: &[(u32, u32)] = &[

@@ -1,4 +1,5 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
+use std::fmt::Write as _;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -21,6 +22,7 @@ fn main() {
 
     let translations = manifest_dir.join(TRANSLATIONS_DIR);
     let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR is missing"));
+    prepare_nerd_icon_metrics(Path::new(repository_root), &out_dir);
     let generated_translations = out_dir.join("slint-translations");
     prepare_translations(&translations, &generated_translations);
     println!("cargo:rerun-if-changed={}", translations.display());
@@ -29,6 +31,65 @@ fn main() {
         .with_bundled_translations(generated_translations)
         .with_default_translation_context(slint_build::DefaultTranslationContext::None);
     slint_build::compile_with_config(UI_ENTRY, slint_config).expect("failed to compile Slint UI");
+}
+
+fn prepare_nerd_icon_metrics(root: &Path, out_dir: &Path) {
+    // Measure the bundled faces at build time so terminal output never
+    // triggers a font-file read for ink bounds.
+    let mut tables = String::new();
+    for (table_name, filename, is_fallback) in [
+        ("REGULAR", "MapleMono-NF-CN-Regular.ttf", false),
+        ("BOLD", "MapleMono-NF-CN-Bold.ttf", false),
+        ("FALLBACK", "AxSSH-NerdFontFallback-Regular.ttf", true),
+    ] {
+        let path = root.join("assets/fonts").join(filename);
+        println!("cargo:rerun-if-changed={}", path.display());
+        let data = fs::read(&path)
+            .unwrap_or_else(|error| panic!("failed to read {}: {error}", path.display()));
+        let face = ttf_parser::Face::parse(&data, 0)
+            .unwrap_or_else(|error| panic!("failed to parse {}: {error}", path.display()));
+        let cmap = face
+            .tables()
+            .cmap
+            .expect("bundled font is missing its cmap");
+        let mut metrics = BTreeMap::new();
+        for table in cmap
+            .subtables
+            .into_iter()
+            .filter(|table| table.is_unicode())
+        {
+            table.codepoints(|point| {
+                if !matches!(point, 0xe000..=0xf8ff | 0xf0000..=0xffffd | 0x100000..=0x10fffd)
+                    || (0xe0a0..=0xe0d7).contains(&point)
+                {
+                    return;
+                }
+                let Some(glyph) = char::from_u32(point).and_then(|ch| face.glyph_index(ch)) else {
+                    return;
+                };
+                if let (Some(advance), Some(bounds)) = (
+                    face.glyph_hor_advance(glyph),
+                    face.glyph_bounding_box(glyph),
+                ) && bounds.x_min < bounds.x_max
+                    && (is_fallback
+                        || bounds.x_min < 0
+                        || i32::from(bounds.x_max) > i32::from(advance))
+                {
+                    metrics.insert(point, (bounds.x_min, bounds.x_max));
+                }
+            });
+        }
+        let upem = f32::from(face.units_per_em());
+        writeln!(tables, "const {table_name}: &[(u32, f32, f32)] = &[").unwrap();
+        for (point, (left, right)) in metrics {
+            let [left, right] = [f32::from(left), f32::from(right)].map(|unit| unit / upem);
+            writeln!(tables, "    ({point}, {left:?}, {right:?}),").unwrap();
+        }
+        writeln!(tables, "];").unwrap();
+    }
+    let path = out_dir.join("nerd_icon_metrics.rs");
+    fs::write(&path, tables)
+        .unwrap_or_else(|error| panic!("failed to write {}: {error}", path.display()));
 }
 
 fn prepare_translations(source: &Path, destination: &Path) {

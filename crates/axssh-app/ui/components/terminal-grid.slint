@@ -23,6 +23,9 @@ export struct TerminalRenderRun {
     symbol_path: string,
     symbol_stroke: bool,
     symbol_braille: bool,
+    icon_ink_left: float,
+    icon_ink_right: float,
+    icon_uses_fallback: bool,
     glyph_opacity: float,
     shape_overlay: bool,
 }
@@ -114,6 +117,7 @@ export struct TerminalGridView {
     cursor_symbol_path: string,
     cursor_symbol_stroke: bool,
     cursor_symbol_braille: bool,
+    cursor_icon_run: TerminalRenderRun,
     cursor_shaped_run: TerminalShapedText,
     pointer_shape: MouseCursor,
     mouse_button_reporting: bool,
@@ -127,6 +131,49 @@ export struct TerminalGridView {
     selection_background: color,
     compact_rendering: bool,
     row_render_cache: bool,
+}
+
+component TerminalRunText inherits Text {
+    in property <TerminalRenderRun> run;
+    in property <length> cell-x;
+    in property <length> cell-width;
+    in property <float> cell-x-scale: 1;
+    in property <length> available-width;
+    in property <length> font-cell-height;
+    in property <length> row-text-y;
+    in property <float> row-scale: 1;
+    in property <length> terminal-font-size;
+    in property <string> run-font-family;
+    in property <length> symbol-letter-spacing;
+    private property <length> physical-pixel: 1phx;
+    private property <float> ink-width: root.run.icon_ink_right - root.run.icon_ink_left;
+    private property <bool> icon: root.ink-width > 0;
+
+    font-family: root.run.icon_uses_fallback ? Theme.terminal-nerd-fallback-family
+        : root.icon ? Theme.terminal-nerd-font-family : root.run-font-family;
+    font-size: root.icon ? min(root.terminal-font-size,
+        max(root.cell-width / 2, root.cell-width - root.physical-pixel)
+            / root.ink-width)
+        : root.terminal-font-size * (root.run.sized_text ? root.run.text_scale : 1);
+    x: root.cell-x + root.cell-x-scale * (root.icon
+        ? (root.cell-width - (root.run.icon_ink_left + root.run.icon_ink_right) * root.font-size) / 2
+        : root.run.cells * root.run.text_offset_x * root.cell-width);
+    // For an icon, leave room for both the advance and the actual ink. In
+    // elide mode Slint preserves the left bearing when the text fits.
+    width: root.icon
+        ? max(self.preferred-width, root.run.icon_ink_right * root.font-size) + root.physical-pixel
+        : min(max(0px, root.available-width - self.x),
+            root.run.sized_text ? root.run.cells * root.cell-width * (1 - root.run.text_offset_x)
+                : max(root.run.cells * root.cell-width, self.preferred-width));
+    height: root.icon ? max(root.font-cell-height, self.preferred-height) + root.physical-pixel
+        : root.font-cell-height * (root.run.sized_text ? root.run.text_scale : 1);
+    y: root.row-text-y + (root.icon ? (root.font-cell-height - self.height) * root.row-scale / 2 : 0px);
+    text: root.run.text;
+    font-italic: !root.icon && root.run.italic;
+    letter-spacing: root.run.fixed_spacing ? root.symbol-letter-spacing : 0px;
+    horizontal-alignment: left;
+    vertical-alignment: center;
+    overflow: root.icon ? elide : clip;
 }
 
 // TerminalPane owns this local selection state and passes only its derived
@@ -409,32 +456,24 @@ export component TerminalGrid inherits Rectangle {
                 // Match the compact path: the text item owns its cell span
                 // directly, so non-compact rendering has no transparent
                 // per-run wrapper node.
-                for run in line.runs : Text {
-                    visible: line-row.blink-visible(run.blink)
-                        && run.fill_path == "" && run.light_path == "" && run.heavy_path == ""
-                        && run.symbol_path.is-empty
-                        && !run.shape_overlay;
-                    x: (run.column + run.cells * run.text_offset_x) * root.cell-width;
-                    y: (root.cell-height - root.font-cell-height) / 2
-                        + root.font-cell-height * run.text_offset_y;
-                    // Cell coordinates belong to the terminal protocol;
-                    // fallback glyphs may have a larger real shaping advance.
-                    width: min(max(0px, parent.width - self.x),
-                        run.sized_text ? run.cells * root.cell-width * (1 - run.text_offset_x)
-                            : max(run.cells * root.cell-width, self.preferred-width));
-                    height: root.font-cell-height * (run.sized_text ? run.text_scale : 1);
-                    text: run.text;
-                    color: run.foreground;
-                    font-family: root.terminal-font-family(run.font_role, run.text, run.bold, run.italic);
-                    font-size: root.view.font_size * (run.sized_text ? run.text_scale : 1);
+                for glyph in line.runs : TerminalRunText {
+                    visible: line-row.blink-visible(glyph.blink)
+                        && glyph.fill_path == "" && glyph.light_path == "" && glyph.heavy_path == ""
+                        && glyph.symbol_path.is-empty
+                        && !glyph.shape_overlay;
+                    run: glyph;
+                    cell-x: glyph.column * root.cell-width;
+                    cell-width: root.cell-width;
+                    available-width: parent.width;
+                    font-cell-height: root.font-cell-height;
+                    terminal-font-size: root.view.font_size;
+                    row-text-y: (root.cell-height - root.font-cell-height) / 2
+                        + root.font-cell-height * glyph.text_offset_y;
+                    color: glyph.foreground;
+                    run-font-family: root.terminal-font-family(glyph.font_role, glyph.text, glyph.bold, glyph.italic);
                     font-weight: root.terminal-font-weight(
-                        run.bold, root.view.font_registry_generation);
-                    font-italic: run.italic;
-                    letter-spacing: run.fixed_spacing
-                        ? root.cell-width - symbol-probe.preferred-width / 1024 : 0px;
-                    horizontal-alignment: left;
-                    vertical-alignment: center;
-                    overflow: clip;
+                        glyph.bold && !glyph.icon_uses_fallback, root.view.font_registry_generation);
+                    symbol-letter-spacing: root.cell-width - symbol-probe.preferred-width / 1024;
                 }
 
                 for run in line.shaped_runs : StyledText {
@@ -461,30 +500,24 @@ export component TerminalGrid inherits Rectangle {
                 height: parent.height;
                 background: transparent;
 
-                for run in line.runs : Text {
-                    visible: line-row.blink-visible(run.blink)
-                        && run.fill_path == "" && run.light_path == "" && run.heavy_path == ""
-                        && run.symbol_path.is-empty
-                        && !run.shape_overlay;
-                    x: (run.column + run.cells * run.text_offset_x) * root.cell-width;
-                    y: (root.cell-height - root.font-cell-height) / 2
-                        + root.font-cell-height * run.text_offset_y;
-                    width: min(max(0px, parent.width - self.x),
-                        run.sized_text ? run.cells * root.cell-width * (1 - run.text_offset_x)
-                            : max(run.cells * root.cell-width, self.preferred-width));
-                    height: root.font-cell-height * (run.sized_text ? run.text_scale : 1);
-                    text: run.text;
-                    color: run.foreground;
-                    font-family: root.terminal-font-family(run.font_role, run.text, run.bold, run.italic);
-                    font-size: root.view.font_size * (run.sized_text ? run.text_scale : 1);
+                for glyph in line.runs : TerminalRunText {
+                    visible: line-row.blink-visible(glyph.blink)
+                        && glyph.fill_path == "" && glyph.light_path == "" && glyph.heavy_path == ""
+                        && glyph.symbol_path.is-empty
+                        && !glyph.shape_overlay;
+                    run: glyph;
+                    cell-x: glyph.column * root.cell-width;
+                    cell-width: root.cell-width;
+                    available-width: parent.width;
+                    font-cell-height: root.font-cell-height;
+                    terminal-font-size: root.view.font_size;
+                    row-text-y: (root.cell-height - root.font-cell-height) / 2
+                        + root.font-cell-height * glyph.text_offset_y;
+                    color: glyph.foreground;
+                    run-font-family: root.terminal-font-family(glyph.font_role, glyph.text, glyph.bold, glyph.italic);
                     font-weight: root.terminal-font-weight(
-                        run.bold, root.view.font_registry_generation);
-                    font-italic: run.italic;
-                    letter-spacing: run.fixed_spacing
-                        ? root.cell-width - symbol-probe.preferred-width / 1024 : 0px;
-                    horizontal-alignment: left;
-                    vertical-alignment: center;
-                    overflow: clip;
+                        glyph.bold && !glyph.icon_uses_fallback, root.view.font_registry_generation);
+                    symbol-letter-spacing: root.cell-width - symbol-probe.preferred-width / 1024;
                 }
 
                 for run in line.shaped_runs : StyledText {
@@ -647,6 +680,8 @@ export component TerminalGrid inherits Rectangle {
 
     cursor-overlay := Rectangle {
         private property <bool> shaped: root.view.cursor_shaped_run.cells > 0;
+        private property <bool> icon: root.view.cursor_icon_run.icon_ink_left
+            < root.view.cursor_icon_run.icon_ink_right;
         private property <length> text-y: (root.cell-height - root.font-cell-height) / 2
             * (root.line-size(root.view.cursor_row) >= 2 ? 2 : 1)
             - (root.line-size(root.view.cursor_row) == 3 ? root.cell-height : 0px);
@@ -668,7 +703,7 @@ export component TerminalGrid inherits Rectangle {
         border-width: root.view.cursor_shape == 3 ? Theme.hairline : 0px;
         clip: cursor-overlay.shaped || root.line-size(root.view.cursor_row) != 0;
         Text {
-            visible: root.view.cursor_shape == 0 && !cursor-overlay.shaped
+            visible: root.view.cursor_shape == 0 && !cursor-overlay.shaped && !cursor-overlay.icon
                 && root.view.cursor_symbol_path.is-empty;
             y: cursor-overlay.text-y;
             transform-origin: { x: 0px, y: 0px };
@@ -687,6 +722,21 @@ export component TerminalGrid inherits Rectangle {
             horizontal-alignment: left;
             vertical-alignment: center;
             overflow: clip;
+        }
+        if root.view.cursor_shape == 0 && cursor-overlay.icon : TerminalRunText {
+            row-text-y: cursor-overlay.text-y;
+            row-scale: root.line-size(root.view.cursor_row) >= 2 ? 2 : 1;
+            transform-origin: { x: 0px, y: 0px };
+            transform-scale-x: root.width-scale(root.view.cursor_row) * 100%;
+            transform-scale-y: root.line-size(root.view.cursor_row) >= 2 ? 200% : 100%;
+            run: root.view.cursor_icon_run;
+            cell-width: root.cell-width;
+            cell-x-scale: root.width-scale(root.view.cursor_row);
+            terminal-font-size: root.view.font_size;
+            font-cell-height: root.font-cell-height;
+            font-weight: root.terminal-font-weight(self.run.bold && !self.run.icon_uses_fallback,
+                root.view.font_registry_generation);
+            color: root.view.background;
         }
         if root.view.cursor_shape == 0 && !root.view.cursor_symbol_path.is-empty : TerminalGeometryGlyph {
             y: root.line-size(root.view.cursor_row) == 3 ? -root.cell-height : 0px;

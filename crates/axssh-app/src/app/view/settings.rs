@@ -574,6 +574,12 @@ fn terminal_blink(blink: ax_ssh::terminal::TerminalBlink) -> i32 {
 }
 
 pub(in crate::app) fn terminal_render_run(run: RenderedTerminalRun) -> TerminalRenderRun {
+    let (icon_ink_left, icon_ink_right, icon_uses_fallback) =
+        if run.text_size == 0 && run.cells == 1 && run.geometry.is_empty() {
+            super::super::terminal_render::nerd_icon_ink(&run.text, run.bold).unwrap_or_default()
+        } else {
+            (0.0, 0.0, false)
+        };
     let denominator = (run.text_size >> 4) & 15;
     let scale = if denominator == 0 {
         1.0
@@ -606,6 +612,9 @@ pub(in crate::app) fn terminal_render_run(run: RenderedTerminalRun) -> TerminalR
         symbol_path: run.geometry.symbol.into(),
         symbol_stroke: run.geometry.symbol_stroke,
         symbol_braille: run.geometry.symbol_braille,
+        icon_ink_left,
+        icon_ink_right,
+        icon_uses_fallback,
         glyph_opacity: run.geometry.opacity,
         shape_overlay: false,
     }
