@@ -1229,7 +1229,8 @@ Terminal font's actual cell advances. If they are not equal, it uses JetBrains
 Mono for the grid without changing the saved choice. Missing Han glyphs use
 bundled Maple Mono NF CN first. AxSSH draws single-cell arrows, tree connectors,
 Braille patterns, and keyboard symbols using terminal-cell geometry.
-The Braille dots follow the encoded pattern, including a blank U+2800 frame.
+Braille dots follow the encoded pattern and remain visibly separated in the
+full eight-dot glyph `⣿`. U+2800 is a blank cell.
 These paths retain the program's ANSI foreground color and original copied
 characters. Other text symbols, including plain `ℹ` and `ⓘ`, use Iosevka Term,
 then automatically discovered system monospace fonts and platform fallbacks. Explicit emoji

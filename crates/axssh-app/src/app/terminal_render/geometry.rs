@@ -167,7 +167,8 @@ impl GlyphPaths {
         };
         if ('\u{2800}'..='\u{28ff}').contains(&scalar) {
             let value = scalar as u32 - 0x2800;
-            // The 128 × 192 view box separates the rows while keeping the dots round.
+            // In the 128 × 192 view box, the 36-unit dots leave 8 units
+            // between columns and 12 units between rows.
             for (bit, (x, y)) in [
                 (42, 24),
                 (42, 72),
@@ -182,7 +183,7 @@ impl GlyphPaths {
             .enumerate()
             {
                 if value & (1 << bit) != 0 {
-                    circle(&mut self.symbol, x, y, 14, true);
+                    circle(&mut self.symbol, x, y, 18, true);
                 }
             }
             if value == 0 {

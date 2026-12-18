@@ -184,11 +184,11 @@ fn braille_patterns_keep_their_source_cells_and_colors_as_cell_geometry() {
         );
         if run.text == "⣿" {
             for y in [24, 72, 120, 168] {
-                for left in [28, 72] {
+                for left in [24, 68] {
                     assert!(
                         run.geometry
                             .symbol
-                            .contains(&format!("M {left} {y} a 14 14"))
+                            .contains(&format!("M {left} {y} a 18 18 0 1 1 36 0"))
                     );
                 }
             }

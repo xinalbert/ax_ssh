@@ -2841,7 +2841,8 @@ block elements, Powerline U+E0B0–U+E0B7, and single-cell circles including
 `• ◦ ● ○ ◉ ◎ ◌ ◍ ◯ ⦿ ⏺`, U+25D0–U+25D5 and U+25F4–U+25F7.
 The symbol paths also cover single-cell directional/return arrows,
 tree connectors such as `↳` and `⎿`, all Braille patterns, and keyboard symbols.
-Braille patterns use a taller view box to space the round dots across the row.
+Braille patterns draw 36-unit dots in a 128 × 192 view box. The dot centers
+are 44 units apart horizontally and 48 units apart vertically.
 The eight encoded bits determine which dots appear, and the blank pattern has
 no visible ink. Concentric rings and partially filled circles use opposite
 contour directions for their openings. Solid paths fit the full cell drawing
