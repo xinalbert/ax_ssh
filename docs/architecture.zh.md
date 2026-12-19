@@ -1622,7 +1622,8 @@ version 保持 `YYYY.M.D`。`scripts/release_version.py sync` 会在提交前更
 再由 `scripts/release_version.py` 严格校验日期和所有版本表示后构建。不存在 Create 或 Retry workflow、tag CI
 dispatch 或轮询链路；失败时可在 GitHub Actions 中重跑同一 tag 的 Release run，tag 不会被移动。
 发布 workflow 构建 Windows x86_64/ARM64、Linux x86_64/aarch64，以及 arm64/x86_64 macOS 二进制；随后合并
-macOS 通用 bundle，并在适用的发行包中保留 `assets/fonts/`、图标和独立许可证声明。CI 会分别检查、
+macOS 通用 bundle，并在适用的发行包中保留 `assets/fonts/`、图标和独立许可证声明。Linux 发布任务为每个架构
+的原生二进制生成 TAR.GZ、DEB 和 RPM，安装包使用从已验证 tag 解析的版本元数据。CI 会分别检查、
 lint 并链接 Windows x86_64/ARM64、Linux x86_64/aarch64 和 macOS arm64/x86_64 target。每个 matrix job
 执行 target 专属的 `cargo check`、严格的 all-target Clippy 与 `cargo build`；仅当 target 与 GitHub
 runner 原生匹配时运行测试，因此 Intel macOS job 会编译，但不会在 Apple Silicon runner 上执行。

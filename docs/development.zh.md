@@ -369,6 +369,9 @@ Windows 由 `crates/axssh-desktop/build.rs` 嵌入可执行文件资源。Linux 
 `target/release/ax_ssh` 前缀，cargo-deb 会解析为目标构建目录；运行库依赖在原生 Linux runner
 上自动发现。规则见[上游 asset 合约](https://github.com/kornelski/cargo-deb#packagemetadatadeb-options)。macOS bundle 把两份声明放在 `Contents/Resources`；Windows 发行包
 必须把它们放在可执行文件旁或安装器文档中。替换图标后，平台 shell 可能需要刷新缓存才会显示新图标。
+[RPM spec](../packaging/linux/axssh.spec) 将同一个 Linux release 可执行文件与桌面入口、hicolor 图标、
+字体和许可证打包。在 Rocky Linux 下载对应架构的 RPM 后，运行
+`sudo dnf install ./AxSSH-YYYY-MM-DD-linux-x86_64.rpm`，把示例文件名替换成实际下载的文件名。
 
 ## GitHub 发布
 
@@ -391,7 +394,8 @@ git push origin 2026-08-12
 和已提交的版本元数据，再构建并生成：
 
 - Windows x86_64 与 ARM64 ZIP（`windows-x86_64` 和 `windows-aarch64`），包含可执行文件、自带字体和许可证声明
-- Linux x86_64 与 aarch64 TAR.GZ，以及对应的 `.deb`
+- Linux x86_64 与 aarch64 TAR.GZ，以及对应的 `.deb` 和 `.rpm`。RPM Version 使用 `YYYY.M.D`，
+  Release 从 `1` 开始，有同日 tag 后缀 `-N` 时使用 `N+1`
 - macOS Apple Silicon（`macos-aarch64`）、Intel（`macos-x86_64`）和从两个原生
   二进制合并的通用 `.app` ZIP；三种 bundle 都包含相同的图标、运行时字体和许可证声明
 

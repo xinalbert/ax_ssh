@@ -2951,7 +2951,9 @@ metadata validator. There is no Create or Retry workflow, tag CI dispatch, or
 polling chain. The release workflow builds Windows x86_64/ARM64, Linux
 x86_64/aarch64, and arm64/x86_64 macOS binaries; it assembles a universal macOS
 bundle and retains `assets/fonts/`, icons, and the independent license notices
-in each applicable package. CI independently checks, lints, and links the
+in each applicable package. The Linux release jobs package each native binary
+as TAR.GZ, DEB, and RPM. The package formats use the date metadata resolved
+from the verified tag. CI independently checks, lints, and links the
 Windows x86_64/ARM64, Linux x86_64/aarch64, and macOS arm64/x86_64 targets. Each
 matrix job runs target-specific `cargo check`, strict all-target Clippy, and
 `cargo build`; tests run only when the target is native to its GitHub runner,

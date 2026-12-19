@@ -495,6 +495,10 @@ on the native Linux runner. See the [upstream asset contract](https://github.com
 `Contents/Resources`. A Windows distribution must ship them beside the
 executable or in its installer documentation. Platform shell caches may need
 to be refreshed before a replaced icon appears.
+The [RPM spec](../packaging/linux/axssh.spec) packages the same Linux release
+executable with the desktop entry, hicolor icons, fonts, and license notices.
+On Rocky Linux, download the RPM for your architecture and install it with
+`sudo dnf install ./AxSSH-YYYY-MM-DD-linux-x86_64.rpm`, using the downloaded filename.
 
 ## GitHub releases
 
@@ -521,7 +525,9 @@ publishes these assets:
 
 - Windows x86_64 and ARM64 ZIPs (`windows-x86_64` and `windows-aarch64`) with the
   executable, bundled fonts, and license notices
-- Linux x86_64 and aarch64 TAR.GZ archives plus matching `.deb` packages
+- Linux x86_64 and aarch64 TAR.GZ archives plus matching `.deb` and `.rpm`
+  packages. The RPM Version is `YYYY.M.D` and its Release starts at `1`,
+  increasing to `N+1` for a same-day tag suffix `-N`
 - macOS Apple Silicon (`macos-aarch64`), Intel (`macos-x86_64`), and universal
   `.app` ZIPs; every bundle contains the same icon, runtime fonts, and license
   notices, while the universal executable is assembled from the two native

@@ -63,9 +63,9 @@ see the [development guide](docs/development.md).
 
 ## Releases
 
-GitHub Releases provide Windows x86_64/ARM64, Linux x86_64/aarch64, and macOS Apple
-Silicon, Intel, and universal application bundles. Release tags use
-`YYYY-MM-DD` or `YYYY-MM-DD-N`; the annotated tag starts the release workflow
+GitHub Releases provide Windows x86_64/ARM64 ZIPs, Linux x86_64/aarch64 TAR.GZ,
+DEB, and RPM packages, and macOS Apple Silicon, Intel, and universal bundles.
+Release tags use `YYYY-MM-DD` or `YYYY-MM-DD-N`. The annotated tag starts the release workflow
 after version metadata is synchronized on the default branch. See the
 [release guide](docs/development.md#github-releases) for the required commands.
 
