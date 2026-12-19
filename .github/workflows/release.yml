@@ -146,9 +146,9 @@ jobs:
         if: matrix.target == 'aarch64-pc-windows-msvc'
         uses: ./.github/actions/setup-windows-arm64-build
 
-      - name: Install Debian packaging dependencies
+      - name: Install Linux packaging dependencies
         if: runner.os == 'Linux'
-        run: sudo apt-get install -y --no-install-recommends dpkg-dev
+        run: sudo apt-get install -y --no-install-recommends dpkg-dev file rpm
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -199,29 +199,49 @@ jobs:
           Compress-Archive -Path $stage -DestinationPath "$stage.zip"
           "ASSET_PATH=$stage.zip" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
-      - name: Package Linux archives
+      - name: Package Linux archive, DEB, and RPM
         if: runner.os == 'Linux'
         shell: bash
         run: |
           set -euo pipefail
           stage="AxSSH-${RELEASE_PUBLIC_VERSION}-${{ matrix.name }}"
+          target="${{ matrix.target }}"
+          binary="target/${target}/release/${{ matrix.binary }}"
           mkdir -p "$stage/assets/fonts"
-          cp "target/${{ matrix.target }}/release/${{ matrix.binary }}" "$stage/ax_ssh"
+          cp "$binary" "$stage/ax_ssh"
           cp -R assets/fonts/. "$stage/assets/fonts/"
           cp LICENSE THIRD_PARTY_NOTICES.md "$stage/"
           tar -czf "${stage}.tar.gz" "$stage"
 
           cargo deb --package ax_ssh --locked --no-build --no-strip \
-            --target "${{ matrix.target }}" \
+            --target "$target" \
             --deb-version "$RELEASE_DEBIAN_VERSION" \
             --output "${stage}.deb"
           test "$(dpkg-deb --field "${stage}.deb" Package)" = axssh
           test "$(dpkg-deb --field "${stage}.deb" Version)" = "$RELEASE_DEBIAN_VERSION"
           test "$(dpkg-deb --field "${stage}.deb" Architecture)" = "$(dpkg --print-architecture)"
+
+          rpm_arch="${target%%-*}"
+          rpm_topdir="$(mktemp -d "$RUNNER_TEMP/axssh-rpm.XXXXXX")"
+          trap 'rm -rf "$rpm_topdir"' EXIT
+          rpmbuild -bb --nodebuginfo \
+            --define "_topdir $rpm_topdir" \
+            --define "_tmppath $rpm_topdir" \
+            --define "_sourcedir $PWD" \
+            --define "axssh_binary $PWD/$binary" \
+            --define "axssh_version $RELEASE_RPM_VERSION" \
+            --define "axssh_release $RELEASE_RPM_RELEASE" \
+            packaging/linux/axssh.spec
+          rpm_path="$rpm_topdir/RPMS/$rpm_arch/axssh-$RELEASE_RPM_VERSION-$RELEASE_RPM_RELEASE.$rpm_arch.rpm"
+          test "$(rpm -qp --queryformat '%{NAME} %{VERSION} %{RELEASE} %{ARCH}' "$rpm_path")" \
+            = "axssh $RELEASE_RPM_VERSION $RELEASE_RPM_RELEASE $rpm_arch"
+          cp "$rpm_path" "${stage}.rpm"
+
           {
             echo "ASSET_PATHS<<EOF"
             echo "${stage}.tar.gz"
             echo "${stage}.deb"
+            echo "${stage}.rpm"
             echo "EOF"
           } >> "$GITHUB_ENV"
 

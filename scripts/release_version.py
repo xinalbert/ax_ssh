@@ -23,6 +23,8 @@ class ReleaseVersion:
     public_version: str
     cargo_version: str
     debian_version: str
+    rpm_version: str
+    rpm_release: int
     macos_short_version: str
     macos_bundle_version: str
     tag: str
@@ -67,6 +69,8 @@ def release_version_from_date(raw_date: str, revision: int = 0) -> ReleaseVersio
         public_version=public_version,
         cargo_version=cargo_version,
         debian_version=debian_version,
+        rpm_version=package_date,
+        rpm_release=revision + 1,
         macos_short_version=package_date,
         macos_bundle_version=macos_bundle_version,
         tag=public_version,
@@ -191,6 +195,8 @@ def print_environment(version: ReleaseVersion) -> None:
     print(f"RELEASE_PUBLIC_VERSION={version.public_version}")
     print(f"RELEASE_CARGO_VERSION={version.cargo_version}")
     print(f"RELEASE_DEBIAN_VERSION={version.debian_version}")
+    print(f"RELEASE_RPM_VERSION={version.rpm_version}")
+    print(f"RELEASE_RPM_RELEASE={version.rpm_release}")
     print(f"RELEASE_MACOS_SHORT_VERSION={version.macos_short_version}")
     print(f"RELEASE_MACOS_BUNDLE_VERSION={version.macos_bundle_version}")
     print(f"RELEASE_TAG={version.tag}")
