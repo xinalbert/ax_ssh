@@ -189,16 +189,44 @@ fn local_selection_alt_override_reports_an_unmodified_mouse_gesture() {
 }
 
 #[test]
-fn recognized_terminal_targets_preempt_remote_mouse_reporting() {
+fn recognized_terminal_targets_require_the_primary_modifier() {
     for detached in [false, true] {
         std::thread::spawn(move || {
+            use crate::app::{MAIN_WINDOW_ID, terminal_bridge, window_router::WindowRouter};
+            use ax_ssh::config::{ConfigStore, SessionStore};
+
             let harness = LayoutTestHarness::new();
             let ui = &harness.ui;
-            let id = Uuid::from_u128(47);
             let color = slint::Color::from_rgb_u8(0x12, 0x78, 0x9a);
-            let mut terminal = TerminalModel::new(80, 24, 10);
-            terminal.process(b"\x1b]12;#12789a\x07\x1b[?12l\x1b[?1000h\x1b[?1006h");
-            mount(&harness, detached, id, &mut terminal);
+            let mut app = crate::app::AppState::new(
+                ConfigStore::new(
+                    std::env::temp_dir().join(format!("axssh-links-{}.json", Uuid::new_v4())),
+                ),
+                SessionStore::default(),
+            );
+            let id = app.open_local_shell_tab();
+            let tab = app.terminal_mut(id).unwrap();
+            tab.connected = true;
+            let terminal = tab.terminal.as_mut().unwrap();
+            terminal.process(
+                b"https://example.test/\x1b[H\x1b]12;#12789a\x07\x1b[?12l\x1b[?1000h\x1b[?1006h",
+            );
+            mount(&harness, detached, id, terminal);
+            let router = WindowRouter::new(ui.as_weak());
+            assert!(router.activate_tab(MAIN_WINDOW_ID, id, &mut app));
+            // The current-thread runtime stays idle so URL handler tasks are never run.
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .build()
+                .unwrap();
+            terminal_bridge::wire_terminal(
+                ui,
+                Arc::new(std::sync::Mutex::new(app)),
+                runtime.handle().clone(),
+                Arc::new(std::sync::Mutex::new(font_bridge::FontRegistry::new())),
+                Arc::default(),
+                router,
+                MAIN_WINDOW_ID,
+            );
             let cursor = cursor_item(&harness, color);
             let geometry = cursor.geometry();
             let origin = cursor.map_to_window(geometry.origin);
@@ -206,12 +234,6 @@ fn recognized_terminal_targets_preempt_remote_mouse_reporting() {
                 origin.x + geometry.size.width / 4.0,
                 origin.y + geometry.size.height / 2.0,
             );
-            let target_clicks = Rc::new(RefCell::new(Vec::new()));
-            let clicked = target_clicks.clone();
-            ui.on_activate_terminal_target(move |_, _, _, control, meta| {
-                clicked.borrow_mut().push((control, meta));
-                true
-            });
             let target_previews = Rc::new(Cell::new(0));
             let previews = target_previews.clone();
             ui.on_terminal_target_at_cell(move |_, _, _, control, _| {
@@ -232,6 +254,15 @@ fn recognized_terminal_targets_preempt_remote_mouse_reporting() {
                 position: point,
                 button: PointerEventButton::Left,
             });
+            assert_eq!(
+                pointer_inputs
+                    .borrow_mut()
+                    .drain(..)
+                    .filter(|event| event.button == 0 && event.kind != 2)
+                    .map(|event| event.kind)
+                    .collect::<Vec<_>>(),
+                [0, 1]
+            );
 
             ui.window().dispatch_event(WindowEvent::KeyPressed {
                 text: Key::Control.into(),
@@ -254,7 +285,6 @@ fn recognized_terminal_targets_preempt_remote_mouse_reporting() {
                 text: Key::Control.into(),
             });
 
-            assert_eq!(*target_clicks.borrow(), [(false, false), (true, false)]);
             assert!(pointer_inputs.borrow().iter().all(|event| event.kind == 2));
             ui.hide().unwrap();
         })

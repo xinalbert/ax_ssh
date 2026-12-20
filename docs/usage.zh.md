@@ -489,12 +489,12 @@ OSC 设置/查询调色板保持不变。`CSI ! p` 软重置已支持的输入/�
 `CSI Ps b` 会重复前一个可打印 Unicode 码点，零宽附标不会替换重复目标。控制/转义序列和 REP 本身会结束重复链。
 多码点 emoji 只重复其中最后一个可打印码点，不会重放整个字素。
 全屏程序的 application-cursor 模式会正确影响 Home 与 End。普通
-启用 xterm mouse reporting 的全屏程序可以收到未命中可识别目标的按下、释放、滚轮、拖动和 cell motion，编码按程序选择的
-SGR、UTF-8 或传统格式发送。左键点击可识别的 URL、Unix 路径或有效 OSC 8 链接时，AxSSH 会先处理目标，再执行鼠标路由策略；
-是否按住 `Alt`/`Option` 不影响目标打开。`Shift` 跳过目标打开并绕过 reporting 进入本地选区。默认使用 **标准 xterm 鼠标路由**：
+启用 xterm mouse reporting 的全屏程序可以收到按下、释放、滚轮、拖动和 cell motion，编码按程序选择的
+SGR、UTF-8 或传统格式发送。macOS 按住 `Cmd`，Windows/Linux 按住 `Ctrl`，再用左键点击可识别的 URL、Unix 路径或 OSC 8 链接，可优先由 AxSSH 打开。
+`Shift` 跳过目标打开并绕过 reporting 进入本地选区。默认使用 **标准 xterm 鼠标路由**：
 其它普通点击、释放、拖动和 motion 按 reporting 转发，`Alt`/`Option` 只作为上报的 modifier bit。在
 **Settings > Terminal** 开启 **Local selection priority** 后，其它普通左键单击、双击、三击和拖选都留在本地；
-按住 `Alt`（macOS 为 `Option`）才把非目标鼠标按键手势交给已启用鼠标上报的 TUI。AxSSH 用这个键切换鼠标路由，
+按住 `Alt`（macOS 为 `Option`）可将普通鼠标手势交给已启用鼠标上报的 TUI。AxSSH 用这个键切换鼠标路由，
 上报时省略它的修饰位，让 TUI 能按普通点击处理。
 本地点击不会在释放时补发给远端，因此同一次双击不会同时创建本地和远端选区。
 两种模式下滚轮在 reporting 开启时都交给 TUI，`Shift` + 滚轮
@@ -505,9 +505,9 @@ SGR、UTF-8 或传统格式发送。左键点击可识别的 URL、Unix 路径�
 最终光标位置由程序的按键绑定决定；此设置不改变键盘输入，也不在本地修改绘制光标的位置。启用鼠标上报的程序仍接收原鼠标事件，不追加 Home。
 设置立即生效，并在关闭设置页时保存。
 这些鼠标和滚轮规则在主窗口、独立 Terminal 窗口及其分屏中一致生效。
-在普通屏幕且没有 reporting 时，直接左键拖选和滚轮由本地处理。点击可识别的 URL、Unix 路径或可用 OSC 8 文件链接时，AxSSH 本地打开目标并优先于远端鼠标上报。
+在普通屏幕且没有 reporting 时，直接左键拖选和滚轮由本地处理。
 点击未打开可识别目标时，左键双击会按终端核心的标点、空白、宽字符和匹配括号边界选中一个语义词；
-选区留在当前 pane。要在可识别链接上或远端程序开启鼠标上报时选择文字，请按住 Shift 双击或三击。
+选区留在当前 pane。远端程序开启鼠标上报时，可以按住 Shift 双击或三击来选择文字。
 既有 copy-on-select 偏好会对语义选区生效。同一短点击序列内第三次左键点击会选中完整的逻辑终端行，
 包括软换行 cell；行边界仍由终端核心计算。行选区留在本地，并沿用语义选区相同的 reporting、修饰键、焦点、刷新和复制规则。
 终端会有意保持未实现上报无响应：DA3/tertiary device attributes、除状态和光标位置外的 DSR 查询，以及没有对应设备或几何数据时的窗口位置/完整屏幕查询。Sixel、Kitty graphics 和 iTerm2 inline images 保持关闭。Telnet 通过 TTYPE 回报 `xterm-256color`，只在协商后发送 NAWS；Serial 是原始字节流，没有 TERM/PTY/NAWS 契约。前台程序通过本地或远端 PTY 控制 Raw Mode，AxSSH 通过对应传输转发终端输入字节。
@@ -528,10 +528,9 @@ Windows/Linux 中普通 `Ctrl+A`、`Ctrl+C`、`Ctrl+V` 继续作为终端输入�
 仅适用于主页面的管理动作在独立窗口中禁用，macOS 应用菜单的 Settings/About 由主窗口承接。
 阻塞弹窗期间终端菜单动作禁用。普通非秘密文本字段继续使用原生编辑快捷键和右键菜单；
 秘密字段可粘贴但仍不可复制。
-点击可见终端中的 URL 或路径即可由 AxSSH 打开，即使远端 TUI 已启用鼠标上报也一样。
-这次本地目标操作会优先于发给远端程序的鼠标点击，直接显示或经 tmux 显示都适用。
+在 macOS 按住 `Cmd`，或在 Windows/Linux 按住 `Ctrl`，再用左键点击终端中的 URL、路径或 OSC 8 链接。
+按住修饰键会给识别出的完整目标加下划线。由 AxSSH 打开时优先于发给远端程序的鼠标点击，直接显示或经 tmux 显示都适用。
 Shift+点击跳过目标打开并按原有 Shift 本地选区规则处理。
-在 macOS 按住 `Cmd`，或在 Windows/Linux 按住 `Ctrl`，可在点击前给完整识别目标显示下划线，远端启用鼠标上报时也适用。
 松开修饰键或开始文本选择时提示消失。AxSSH 识别 `http://` 和 `https://` URL，并交给本机默认程序；不会自行请求这些 URL。
 它也识别以 `/`、`./` 或 `../` 开头的 Unix 远端路径，包括
 `/srv/app/main.rs:42:7` 这类诊断位置。点击绝对路径会激活对应 SSH Tab 的 SFTP companion，
@@ -559,7 +558,7 @@ OSC 8 可以把文件或目录绑定到任意文字，包括一个符号。下�
 printf '\033]8;id=report;file:///srv/project/my%%20report.md\033\\↗\033]8;;\033\\\n'
 ```
 
-点击符号即可由 AxSSH 打开。Shift+点击跳过目标打开并按原有 Shift 本地选区规则处理。
+按住所用平台的 `Cmd` 或 `Ctrl` 再点击符号，即可由 AxSSH 打开。Shift+点击沿用本地选区规则。
 本地终端用系统默认程序打开文档或目录。Windows 本地路径采用 `file:///C:/project/report.md`。
 SSH 终端会在当前连接的 SFTP 中选中文件，或直接进入目标目录。URI 省略主机名时沿用输出所在会话。
 如果写了主机名，本地终端要求匹配本机名或 `localhost`，SSH 则要求匹配连接主机。

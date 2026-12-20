@@ -854,17 +854,17 @@ the current viewport. If no history is available, existing output stays at the
 top and the added blank rows remain below it.
 When a resize wraps a wide character onto the next row, the cursor keeps its
 position in the text and subsequent output continues from that position.
-Full-screen programs that enable xterm mouse reporting receive unmatched
+Full-screen programs that enable xterm mouse reporting can receive
 clicks, releases, wheel events, drag motion, and cell motion using their
-selected SGR, UTF-8, or legacy encoding. A left click on a recognized URL,
-Unix path, or active OSC 8 link opens the target through AxSSH before either
-mouse-routing policy, regardless of `Alt`/`Option`. `Shift` skips target opening
+selected SGR, UTF-8, or legacy encoding. Hold `Cmd` on macOS or `Ctrl` on
+Windows/Linux and left-click a recognized URL, Unix path, or active OSC 8 link
+to open it through AxSSH before either mouse-routing policy. `Shift` skips target opening
 and bypasses reporting for local selection. **Standard xterm mouse routing**
 is the default: reporting receives other clicks, releases, drags, and motion,
 and `Alt`/`Option` is only a reported modifier. Enable **Local selection
 priority** in **Settings > Terminal** when ordinary left clicks, double/triple
-clicks and drags should stay local. Hold `Alt` (`Option` on macOS) to send a
-non-target button gesture to a reporting TUI. AxSSH uses the key to choose the
+clicks and drags should stay local. Hold `Alt` (`Option` on macOS) to send an
+ordinary button gesture to a reporting TUI. AxSSH uses the key to choose the
 mouse route and leaves it out of the report, so the TUI can handle an ordinary
 click. A local
 click is never replayed to the remote program on release, so a double-click
@@ -896,8 +896,8 @@ cell per display frame, while the final motion is flushed before release.
 When a click does not open a recognized target, left-button double-click selects
 one semantic terminal word using the terminal core's punctuation, whitespace,
 wide-character, and matching-bracket boundaries. The range stays local to the
-pane. Hold Shift while double-clicking or triple-clicking to select locally on
-a recognized link or while a remote program has enabled mouse reporting.
+pane. Hold Shift while double-clicking or triple-clicking to select locally
+while a remote program has enabled mouse reporting.
 The existing copy-on-select preference applies to semantic selection. A third
 left click in the same short click sequence selects the
 complete logical terminal line, including soft-wrapped cells; the terminal core
@@ -932,11 +932,10 @@ application menu's Settings/About commands open their pages in the main window.
 Blocking dialogs disable terminal menu actions. Non-secret text fields retain
 their native editing shortcuts and themed context menus; secret fields allow
 paste but remain non-copyable.
-Click a visible terminal URL or path to open it through AxSSH, including while
-a TUI has mouse reporting enabled. This local target action takes priority over
-remote mouse routing, whether the output is shown directly or through tmux.
-Hold `Cmd` on macOS, or `Ctrl` on Windows/Linux, to underline the complete
-recognized URL or path before clicking, including while mouse reporting is active.
+Hold `Cmd` on macOS or `Ctrl` on Windows/Linux and left-click a visible terminal
+URL, path, or OSC 8 link to open it through AxSSH. Holding the key underlines
+the recognized target. A successful activation takes priority over remote mouse
+routing, whether the output is shown directly or through tmux.
 Releasing the modifier or starting a selection clears the underline.
 AxSSH recognizes `http://` and `https://` URLs and opens them with the local
 default application, which handles the request. It also recognizes remote
@@ -993,7 +992,8 @@ For example, this prints a link to an absolute path with a space in its name.
 printf '\033]8;id=report;file:///srv/project/my%%20report.md\033\\↗\033]8;;\033\\\n'
 ```
 
-Click the label to open it through AxSSH. In a local shell, AxSSH opens a local
+Hold `Cmd` or `Ctrl` as appropriate for your platform and click the label.
+In a local shell, AxSSH opens a local
 document or directory with the system default handler. A Shift-click skips
 target opening and follows the usual local-selection bypass.
 On Windows, use a drive URI such as `file:///C:/project/report.md`. In an SSH

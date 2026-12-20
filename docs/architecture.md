@@ -224,8 +224,8 @@ connection state.
 While a local selection or drag is active, `TerminalPane` pauses its blink timer
 and resets the cursor phase to visible so the cursor does not flicker through the
 selection highlight.
-In either mouse-routing mode, a left click on a recognized target opens it
-through AxSSH before mouse routing, unless `Shift` requests local selection.
+In either mouse-routing mode, a left click with the platform primary modifier
+opens a recognized target through AxSSH. `Shift` requests local selection.
 For other clicks, Local selection priority keeps ordinary left clicks,
 double/triple clicks and drags local; only Alt/Option button gestures reach a
 reporting TUI. AxSSH consumes Alt/Option when it serves as the routing key.
@@ -573,10 +573,9 @@ Terminal target activation follows the same boundary. While the platform primary
 modifier is held (`Cmd` on macOS and `Ctrl` elsewhere), a pointer move or primary
 modifier press asks the application bridge about the current visible row and
 cell to show a complete-target underline while local or remote mouse routing is
-active. A left click also asks the bridge to resolve the target regardless of
-modifier or mouse-reporting mode. A recognized
-target opens through the local URL/file handler or the SSH SFTP companion, and
-the click is not sent to the remote TUI. A handled click also skips the source
+active. The bridge uses the same primary modifier check when handling a left
+click. A recognized target opens through the local URL/file handler or the SSH
+SFTP companion and consumes the click. A handled click also skips the source
 pane focus callback, so the companion can remain the active tab. The private
 parser returns the complete bounded target character range,
 which `TerminalModel` maps back to a half-open cell range; `TerminalPane` holds
@@ -1160,7 +1159,8 @@ tab-local terminal connection notice deliberately remains non-blocking.
    hyperlinks are bounded to a 2 KiB URI and an optional 256-byte ID before
    entering the grid. The modifier-key highlight groups visible cells with
    the same ID and URI, up to 128 spans. An omitted ID is unique to each
-   opening sequence. Activation requires an explicit click. File links carry a
+   opening sequence. Activation requires a left click with the platform primary
+   modifier. File links carry a
    runtime scope that expires on reconnect and workspace restore. `OSC 22`
    carries a single requested mouse pointer shape per screen in the normal
    terminal snapshot. A pointer-only update leaves the rendered rows intact.

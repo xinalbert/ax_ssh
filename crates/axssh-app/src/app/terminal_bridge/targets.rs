@@ -729,7 +729,10 @@ pub(super) fn wire_targets(
     let font_registry_for_target_open = font_registry.clone();
     let terminal_font_started_for_target_open = terminal_font_started.clone();
     let router_for_target_open = window_router.clone();
-    ui.on_activate_terminal_target(move |tab_id, row, column, _control, _meta| {
+    ui.on_activate_terminal_target(move |tab_id, row, column, control, meta| {
+        if !terminal_target_modifier_held(control, meta) {
+            return false;
+        }
         let Some(tab_id) = parse_uuid(tab_id.as_str(), "terminal", &ui_for_target_open) else {
             return false;
         };

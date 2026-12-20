@@ -169,7 +169,7 @@ Rust
 选区坐标读取最新 cell。重复的同尺寸 resize、零增量/已夹位滚动和空输出不会推进 revision。该 revision
 不携带选区坐标或文字，pane 也不拥有 worker、终端缓冲区或连接状态。进行本地选区或拖选时，
 `TerminalPane` 会暂停闪烁 Timer 并把光标相位重置为可见，避免光标在选区高亮上闪动。
-两种鼠标路由模式下，点击可识别目标时都会先由 AxSSH 打开，再决定鼠标路由；按住 `Shift` 时跳过打开并进入本地选区。
+两种鼠标路由模式下，按住平台主修饰键并左键点击可识别目标时，都会由 AxSSH 优先打开。按住 `Shift` 时进入本地选区。
 未命中目标的点击在 Local selection priority 模式下由本地处理普通左键单击、双击、三击和拖选，只有
 Alt/Option button 手势交给启用 mouse reporting 的 TUI，释放时不再补发点击。
 AxSSH 在上报时省略作为路由键的 Alt/Option 修饰位。
@@ -361,9 +361,9 @@ resize 生命周期仍由 `TerminalPane` 保留。指针 callback 同时携带�
 再统一将该草稿规范化成绘制和剪贴板读取共用的包含式首末格。Rust 边界返回的语义单词和逻辑行范围仍为
 包含式，并显式转换到同一本地半开表示。
 终端目标激活遵循相同边界。按住平台主修饰键时（macOS 为 `Cmd`，其它平台为 `Ctrl`），指针移动或
-按下主修饰键会让 application bridge 检查当前可见行和单元格并显示完整目标的下划线，远端鼠标上报开启时也适用。左键点击也会在
-任何修饰键或鼠标上报模式下请求 application bridge 解析目标。识别出的目标交给本地 URL/文件处理器或 SSH SFTP companion，
-该点击不会再转发给远端 TUI。目标处理成功后跳过源终端的焦点回调，让 companion 标签保持激活。
+按下主修饰键会让 application bridge 检查当前可见行和单元格并显示完整目标的下划线，远端鼠标上报开启时也适用。
+左键点击时，application bridge 使用同一修饰键检查。识别出的目标交给本地 URL/文件处理器或 SSH SFTP companion，并消费该次点击。
+目标处理成功后跳过源终端的焦点回调，让 companion 标签保持激活。
 私有 parser 返回完整、有界目标的字符区间，`TerminalModel` 再将其映射回半开 cell 区间；`TerminalPane` 只短暂保存
 `TerminalTargetHighlight`，`TerminalGrid` 在完整目标下绘制 accent 下划线并切换鼠标指针。松开
 修饰键、指针离开、开始文本选择或滚动时会清除提示。目标点击仍会再次校验 pane UUID，并从
@@ -687,7 +687,7 @@ callback 竞争。按 Tab 归属的 terminal connection notice 刻意继续保�
    只更新运行时 Terminal Tab 标题；`CSI 22 t` 与 `CSI 23 t` 保存和恢复标题栈，空标题也是合法值。
    动态标题不会写入 profile 或 workspace。`BEL` 只产生短暂视觉提示。`OSC 8` 链接进入字符格前限制 URI 为
    2 KiB、可选 ID 为 256 字节。修饰键高亮按 ID 和 URI 分组，最多覆盖 128 个可见区间。省略 ID 时，每个开始序列拥有独立身份。
-   链接须经用户显式点击激活。文件链接的运行时代次在重连和恢复工作区时失效。
+   链接由按住平台主修饰键的左键点击激活。文件链接的运行时代次在重连和恢复工作区时失效。
    `OSC 22` 按屏幕保存单个鼠标指针形状，通过终端快照传给 Slint。仅改变指针时复用现有渲染行。
    Slint 只在终端网格内应用该形状，链接悬停和本地拖选使用各自的指针。RIS 与输入流替换会清除两个屏幕的请求。
    `OSC 52` 剪贴板访问必须在 **Settings > Terminal** 中显式开启。有效目标为单个 `c` 或空目标别名，
