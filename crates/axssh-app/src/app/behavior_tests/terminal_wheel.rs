@@ -122,7 +122,6 @@ impl server::Handler for Receiver {
 
 #[derive(Clone, Copy, Debug)]
 struct Geometry {
-    top_offset: f32,
     cell_width: f32,
     cell_height: f32,
 }
@@ -266,10 +265,9 @@ impl Fixture {
         let recorded = geometry.clone();
         harness
             .ui
-            .on_terminal_geometry(move |id, _, _, _, _, _, _, _, height, cw, ch, _, rows| {
+            .on_terminal_geometry(move |id, _, _, _, _, _, _, _, _, cw, ch, _, _| {
                 assert_eq!(id.as_str(), tab.to_string());
                 *recorded.borrow_mut() = Some(Geometry {
-                    top_offset: height - rows as f32 * ch,
                     cell_width: cw,
                     cell_height: ch,
                 });
@@ -387,11 +385,11 @@ impl Fixture {
                 std::ops::ControlFlow::Continue(())
             })
             .expect("terminal body in the single-pane fixture");
-        // Map from the input item so pane headers and desktop chrome cannot
-        // accidentally put the synthetic wheel outside the terminal.
+        // The first cell starts at the input item's upper-left corner. Any
+        // height left after laying out complete rows is below the last row.
         let point = touch.map_to_window(i_slint_core::lengths::LogicalPoint::new(
             geometry.cell_width * 2.25,
-            geometry.top_offset + geometry.cell_height * 1.25,
+            geometry.cell_height * 1.25,
         ));
         let position = slint::LogicalPosition::new(point.x, point.y);
         let window = self.harness.ui.window();
