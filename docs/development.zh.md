@@ -118,6 +118,18 @@ python3 -m unittest scripts/test_translations.py -v
 新增语言和 context、占位符、本名、稳定 locale 的规则见[翻译维护说明](../translations/README.zh.md)。
 各目录的 `language.json` 驱动构建期注册表与 Settings 选项，无需逐语言修改 Rust/Slint。
 
+## egui 工作区预览
+
+在 `egui` 分支开发或验收界面时，从仓库根目录运行以下命令，只启用 egui 前端。
+
+```bash
+cargo run --locked --no-default-features --features egui-preview --bin ax_ssh_egui
+```
+
+默认 `cargo run` 和当前发布打包仍通过 `slint-ui` 使用现有 Slint 可执行程序。修改界面或共享代码时，按 [项目约束](../AGENTS.md#frontend-development-on-the-egui-branch) 单独核对 egui 依赖图并运行 Clippy。
+
+预览可以启动真实的本地终端，也可以点击侧栏中的已保存 SSH 会话连接。已接入标签、窗口缩放、回滚、拖选、复制粘贴和 IME 输入。关闭 SSH 标签即可断开连接。字体使用自带 JetBrains Mono，并用 Maple Mono 和 Nerd Font 补字。已保存服务器旁的 SFTP 按钮打开远端和本地两栏，支持目录导航、远端分页、多选和文件或目录树的批量上传下载。传输区提供批次进度、暂停、继续、取消及重名处理。两栏之间可拖放上传下载。从系统文件管理器拖入后可确认目标并上传。拖出到系统文件管理器、文件编辑和传输恢复仍使用 Slint。Telnet、Serial、原生菜单、终端分屏和内联图像留待后续迁移。焦点、输入法和字符格效果应在原生窗口中与 Slint 对照验收。
+
 ## Renderer 选择
 
 AxSSH 同时启用 Slint 的 Skia 和 software renderer。**Settings > Appearance >

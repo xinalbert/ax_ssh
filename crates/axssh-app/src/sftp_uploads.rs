@@ -1,8 +1,10 @@
 //! Bounded local upload-tree discovery without UI or worker state.
 
-use super::*;
 use std::fs::ReadDir;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+
+use anyhow::{Context, Result};
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
@@ -15,18 +17,18 @@ fn join_remote_upload_path(directory: &str, name: &str) -> String {
 }
 
 #[derive(Clone)]
-pub(in crate::app) struct PreparedLocalUpload {
-    pub(in crate::app) id: Uuid,
-    pub(in crate::app) local_path: PathBuf,
-    pub(in crate::app) remote_path: String,
-    pub(in crate::app) remote_directories: Vec<String>,
-    pub(in crate::app) size: u64,
+pub(crate) struct PreparedLocalUpload {
+    pub(crate) id: Uuid,
+    pub(crate) local_path: PathBuf,
+    pub(crate) remote_path: String,
+    pub(crate) remote_directories: Vec<String>,
+    pub(crate) size: u64,
 }
 
-pub(in crate::app) struct UploadDiscoverySummary {
-    pub(in crate::app) discovered_files: usize,
-    pub(in crate::app) skipped_entries: usize,
-    pub(in crate::app) first_issue: Option<String>,
+pub(crate) struct UploadDiscoverySummary {
+    pub(crate) discovered_files: usize,
+    pub(crate) skipped_entries: usize,
+    pub(crate) first_issue: Option<String>,
 }
 
 fn record_upload_discovery_issue(
@@ -50,7 +52,7 @@ enum UploadWalkFrame {
     ReadDirectory(Box<ReadDir>, Arc<UploadDirectoryNode>),
 }
 
-pub(in crate::app) fn discover_local_uploads_streaming(
+pub(crate) fn discover_local_uploads_streaming(
     paths: Vec<PathBuf>,
     remote_directory: &str,
     filters: &[String],
@@ -62,7 +64,6 @@ pub(in crate::app) fn discover_local_uploads_streaming(
     let mut first_issue = None;
     for path in paths.into_iter().rev() {
         if let Err(error) = upload_local_name(&path) {
-            let error = error;
             record_upload_discovery_issue(
                 &mut skipped_entries,
                 &mut first_issue,
@@ -125,7 +126,7 @@ pub(in crate::app) fn discover_local_uploads_streaming(
                         continue;
                     }
                 };
-                if ax_ssh::sftp::transfer_name_matches_filter(&name, filters) {
+                if axssh_transport::sftp::transfer_name_matches_filter(&name, filters) {
                     record_upload_discovery_issue(
                         &mut skipped_entries,
                         &mut first_issue,

@@ -1,5 +1,4 @@
-mod upload;
-pub(super) use upload::{PreparedLocalUpload, discover_local_uploads_streaming};
+pub(super) use crate::sftp_uploads::{PreparedLocalUpload, discover_local_uploads_streaming};
 
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};

@@ -1,0 +1,218 @@
+use super::*;
+use crate::egui_preview::sftp::directory::Listing;
+
+fn folder(path: &str, entries: Vec<Entry>) -> Directory {
+    let mut directory = Directory::default();
+    directory.complete(Listing {
+        path: path.into(),
+        entries: Arc::new(entries),
+        ..Listing::default()
+    });
+    directory
+}
+
+fn entry(path: &str, directory: bool) -> Entry {
+    Entry {
+        name: path.rsplit('/').next().unwrap().into(),
+        path: path.into(),
+        directory,
+        regular_file: !directory,
+        size: 1,
+        modified: String::new(),
+    }
+}
+
+#[test]
+fn batch_revalidates_the_selection_and_destination_and_deduplicates_entries() {
+    let local = folder("/local", Vec::new());
+    let remote = folder(
+        "/remote",
+        vec![
+            entry("/remote/folder", true),
+            entry("/remote/file", false),
+            entry("/remote/file", false),
+            entry("/remote/.DS_Store", false),
+        ],
+    );
+    let request = |revision, target: &str| Request::Selection {
+        from: Side::Remote,
+        source_revision: revision,
+        sources: vec![
+            "/remote/folder".into(),
+            "/remote/file".into(),
+            "/remote/.DS_Store".into(),
+        ],
+        destination: Destination::capture(&folder(target, Vec::new())).unwrap(),
+    };
+    assert!(Batch::start(request(0, "/local"), &local, &remote, &[], 2).is_err());
+    assert!(
+        Batch::start(
+            request(remote.revision, "/elsewhere"),
+            &local,
+            &remote,
+            &[],
+            2
+        )
+        .is_err()
+    );
+    let batch = Batch::start(
+        request(remote.revision, "/local"),
+        &local,
+        &remote,
+        &[".DS_Store".into()],
+        2,
+    )
+    .unwrap();
+    assert_eq!(batch.downloads.len(), 2);
+    assert!(batch.downloads[0].directory);
+    assert_eq!(batch.skipped, 1);
+}
+
+#[tokio::test]
+async fn recursive_download_keeps_the_batch_until_the_final_root_summary() {
+    let local = folder("/local", Vec::new());
+    let remote = folder("/remote", vec![entry("/remote/folder", true)]);
+    let mut batch = Batch::start(
+        Request::Selection {
+            from: Side::Remote,
+            source_revision: remote.revision,
+            sources: vec!["/remote/folder".into()],
+            destination: Destination::capture(&local).unwrap(),
+        },
+        &local,
+        &remote,
+        &[],
+        1,
+    )
+    .unwrap();
+    let Input::Download(root) = batch.next().await else {
+        panic!("expected an admitted download root");
+    };
+    let root_id = Uuid::new_v4();
+    batch.rows.push(Row::new(
+        root_id,
+        root.name,
+        "/local/folder".into(),
+        true,
+        0,
+        None,
+    ));
+    let child = Uuid::new_v4();
+    let queue = SftpTransferEvent::Queued {
+        transfer_id: child,
+        root_transfer_id: Some(root_id),
+        remote_path: "/remote/folder/nested.txt".into(),
+        local_path: Some("/local/folder/nested.txt".into()),
+        upload: false,
+        name: "nested.txt".into(),
+        total_bytes: 4,
+    };
+    assert!(batch.event(queue));
+    assert_eq!(batch.rows[1].target, "/local/folder/nested.txt");
+    assert!(!batch.event(SftpTransferEvent::Cancelled {
+        transfer_id: Uuid::new_v4()
+    }));
+    assert!(batch.event(SftpTransferEvent::Completed {
+        transfer_id: child,
+        local_path: "/local/folder/nested.txt".into(),
+        total_bytes: 4,
+    }));
+    assert_eq!(batch.completed, 1);
+    assert!(!batch.ready_to_finish());
+    assert!(batch.event(SftpTransferEvent::DiscoveryFinished {
+        transfer_id: root_id,
+        discovered_files: 1,
+        skipped_entries: 0,
+        filtered_entries: 1,
+        skipped_files: 0,
+        failed_files: 0,
+        cancelled: false,
+        message: None,
+    }));
+    assert!(batch.ready_to_finish());
+    let (message, destination) = batch.finish();
+    assert!(message.contains("1 completed, 1 skipped"));
+    assert!(matches!(destination, Some((Side::Local, path)) if path == "/local"));
+}
+
+#[tokio::test]
+async fn nested_upload_uses_the_shared_scan_and_releases_backpressure_on_cancel() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("folder");
+    let nested = root.join("subdir");
+    std::fs::create_dir_all(&nested).unwrap();
+    for index in 0..40 {
+        std::fs::write(nested.join(format!("file-{index}.txt")), "fixture").unwrap();
+    }
+    let root_text = root.to_str().unwrap();
+    let local = folder(temp.path().to_str().unwrap(), vec![entry(root_text, true)]);
+    let remote = folder("/remote", Vec::new());
+    let mut batch = Batch::start(
+        Request::Selection {
+            from: Side::Local,
+            source_revision: local.revision,
+            sources: vec![root_text.into()],
+            destination: Destination::capture(&remote).unwrap(),
+        },
+        &local,
+        &remote,
+        &[],
+        2,
+    )
+    .unwrap();
+    let Input::Upload(file) = batch.next().await else {
+        panic!("expected an uploaded file in the discovered subtree");
+    };
+    assert!(file.remote_path.starts_with("/remote/folder/subdir/file-"));
+    assert_eq!(
+        file.remote_directories,
+        ["/remote/folder", "/remote/folder/subdir"]
+    );
+    batch.stop_feed();
+    tokio::time::timeout(std::time::Duration::from_secs(5), batch.join())
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn dropped_files_outside_the_local_pane_use_the_existing_upload_batch() {
+    let temp = tempfile::tempdir().unwrap();
+    let dropped = temp.path().join("document.txt");
+    std::fs::write(&dropped, b"content").unwrap();
+    let local = Directory::default();
+    let mut remote = folder("/remote", Vec::new());
+    let destination = Destination::capture(&remote).unwrap();
+    let mut batch = Batch::start(
+        Request::DroppedUpload {
+            paths: vec![dropped.clone()],
+            destination: destination.clone(),
+        },
+        &local,
+        &remote,
+        &[],
+        2,
+    )
+    .unwrap();
+    let Input::Upload(file) = batch.next().await else {
+        panic!("expected the explicitly dropped file in the upload batch");
+    };
+    assert_eq!(file.remote_path, "/remote/document.txt");
+    assert_eq!(file.local_path, dropped);
+    batch.stop_feed();
+    batch.join().await;
+
+    remote.complete(remote.listing.clone());
+    assert!(
+        Batch::start(
+            Request::DroppedUpload {
+                paths: vec![dropped],
+                destination,
+            },
+            &local,
+            &remote,
+            &[],
+            2,
+        )
+        .is_err()
+    );
+}

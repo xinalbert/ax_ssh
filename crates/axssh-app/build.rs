@@ -1,12 +1,21 @@
-use std::collections::{BTreeMap, HashSet};
-use std::fmt::Write as _;
-use std::fs;
-use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
+#[cfg(feature = "slint-ui")]
+use std::{
+    collections::{BTreeMap, HashSet},
+    fmt::Write as _,
+    fs,
+    io::ErrorKind,
+    path::{Path, PathBuf},
+};
 
+#[cfg(feature = "slint-ui")]
 const UI_ENTRY: &str = "ui/app.slint";
+#[cfg(feature = "slint-ui")]
 const TRANSLATIONS_DIR: &str = "../../translations";
 
+#[cfg(not(feature = "slint-ui"))]
+fn main() {}
+
+#[cfg(feature = "slint-ui")]
 fn main() {
     let manifest_dir = PathBuf::from(
         std::env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR is missing"),
@@ -33,6 +42,7 @@ fn main() {
     slint_build::compile_with_config(UI_ENTRY, slint_config).expect("failed to compile Slint UI");
 }
 
+#[cfg(feature = "slint-ui")]
 fn prepare_nerd_icon_metrics(root: &Path, out_dir: &Path) {
     // Measure the bundled faces at build time so terminal output never
     // triggers a font-file read for ink bounds.
@@ -92,6 +102,7 @@ fn prepare_nerd_icon_metrics(root: &Path, out_dir: &Path) {
         .unwrap_or_else(|error| panic!("failed to write {}: {error}", path.display()));
 }
 
+#[cfg(feature = "slint-ui")]
 fn prepare_translations(source: &Path, destination: &Path) {
     fs::create_dir_all(destination).unwrap_or_else(|error| {
         panic!(

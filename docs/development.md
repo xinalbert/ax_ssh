@@ -143,6 +143,18 @@ preserving context, placeholders, native names, and stable locale identifiers.
 Catalog-local `language.json` metadata drives the build-generated registry and
 Settings options; adding a locale requires no language-specific Rust/Slint edits.
 
+## egui workspace preview
+
+Use the egui-only command from the repository root when developing or evaluating the frontend on the `egui` branch.
+
+```bash
+cargo run --locked --no-default-features --features egui-preview --bin ax_ssh_egui
+```
+
+The default `cargo run` command and current release packaging use the existing Slint executable through `slint-ui`. Follow the [repository instructions](../AGENTS.md#frontend-development-on-the-egui-branch) for egui-only dependency and lint checks when changing the frontend or shared code.
+
+The preview opens a real local shell and can connect to a saved SSH profile from the sidebar. It provides tabs, window resize, scrollback, drag selection, copy/paste, and an IME input path. Close an SSH tab to disconnect. The preview uses bundled JetBrains Mono with Maple Mono and Nerd Font fallback. The SFTP button beside a saved server opens remote and local directory panes, with navigation, remote pagination, multi-selection, and batch upload and download of files or directory trees. The transfer panel provides batch progress, pause, resume, cancel, and conflict decisions. Drag between file lists for upload or download, or drop local files from the system file manager and confirm the destination to upload. External drag-out, file editing, and transfer recovery remain in Slint. Telnet, Serial, split terminals, native menus, and terminal image rendering are also pending. Compare focus, IME, and grid rendering against Slint in a native window.
+
 ## Renderer selection
 
 AxSSH enables Slint's Skia and software renderers. **Settings > Appearance >

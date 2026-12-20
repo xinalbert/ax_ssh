@@ -13,7 +13,7 @@ fn local_upload_names_have_no_client_character_count_cap() {
 
 #[tokio::test]
 async fn default_upload_filters_skip_system_entries_and_preserve_user_dotfiles() {
-    use ax_ssh::config::SftpTransferFilterSettings;
+    use axssh_config::config::SftpTransferFilterSettings;
 
     let root = std::env::temp_dir().join(format!("ax-ssh-filter-upload-{}", Uuid::new_v4()));
     for directory in [".ssh", ".git", ".Trash-1000"] {

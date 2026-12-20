@@ -24,7 +24,7 @@ axssh-config = { path = "crates/axssh-config" }
 axssh-media = { path = "crates/axssh-media" }
 axssh-terminal = { path = "crates/axssh-terminal" }
 axssh-transport = { path = "crates/axssh-transport" }
-axssh-app = { path = "crates/axssh-app" }
+axssh-app = { path = "crates/axssh-app", default-features = false }
 alacritty_terminal = "=0.26.1-dev"
 anyhow = "1"
 base64 = "0.23.1"

@@ -37,14 +37,32 @@ axssh-terminal   -> axssh-core
 axssh-transport  -> axssh-core, axssh-config, axssh-media, axssh-terminal
 ```
 
-`axssh-app` owns the Slint sources, application state, and callback wiring. Its
-build script compiles `crates/axssh-app/ui/app.slint`, and
+`axssh-app` owns the Slint sources, application state, and callback wiring. With
+the default `slint-ui` feature, its build script compiles `crates/axssh-app/ui/app.slint`, and
 `crates/axssh-app/src/app.rs` includes the generated types. The repository root
 provides shared assets, translations, and packaging inputs. The desktop package
 initializes the process and logging and passes the executable's version and
 build revision to `axssh-app`. Its `src/lib.rs` re-exports the existing library
 modules. The transport crate owns the authenticated connection, channel pool,
 and worker shutdown shared by SSH and SFTP.
+
+## Experimental egui workspace
+
+On the `egui` branch, egui is the target for new frontend work and migration. The existing Slint frontend is the behavior reference and current release path. New egui features must build and be testable with `slint-ui` disabled. Shared application and domain code uses owned snapshots, commands, and settings without depending on either UI toolkit. A release cutover changes the default executable, packaging inputs, and validation together.
+
+The `egui-preview` feature adds a separate `ax_ssh_egui` executable for evaluating the current AxSSH workspace in egui. `axssh-desktop` provides its startup and logging. `axssh-app` owns the egui layout, keyboard focus, clipboard gestures, and session coordination. The default `ax_ssh` executable requires `slint-ui`. Selecting only `egui-preview` builds the preview without Slint runtime or build dependencies. Both frontends use the session grouping and terminal color and row rendering logic in `axssh-app`. Slint-specific markup, font metrics generation, and the Slint compiler are gated by `slint-ui`.
+
+The preview uses the Slint window size, sidebar and tab layout, AxSSH palettes, and terminal font size and line height. It reads saved profiles from `axssh-config` and opens saved SSH profiles in terminal or standalone SFTP tabs. Profile editing, workspace persistence, other remote protocols and automatic reconnect remain outside the preview.
+
+The sidebar uses saved profile UUIDs to group SSH and SFTP tabs. The workspace handles switching and closing by tab ID. The sidebar keeps group and server disclosure state across layout changes and temporarily expands search results.
+
+Each terminal tab uses a bounded command queue and receives the latest owned terminal snapshot. A background task owns the `TerminalModel` and the existing local PTY or SSH worker handle. It parses output and sends protocol replies independently of frame publication. Hidden tabs use the configured unfocused presentation rate. The first and final snapshots wake the window to update connection status in the sidebar. Output-only snapshots from hidden tabs are coalesced without waking the window. Closing a tab drops the snapshot receiver, cancels the connection flow, and shuts down and joins the worker. The application waits for worker cleanup after the event loop exits.
+
+The SSH preview uses the transport host probe and still runs the worker's host-key check in the real handshake. The first-time confirmation pins the exact fingerprint in a per-tab profile copy. It leaves the saved profile and `known_hosts` unchanged. A mismatched or revoked host key blocks authentication. The dialog sends transient secrets via a bounded reply channel. Both frontends use the same background credential reads. The preview supports saved passwords, password entry, private keys and runtime agent authentication. It does not request X11 or agent forwarding.
+
+Each egui SFTP tab owns an independently authenticated SFTP worker. The adapter retains the first remote directory page sent before the worker reports readiness. It scopes later pages to their directory request IDs. Local directory reads run on the blocking pool. The adapter publishes bounded listings to egui, with up to 2,000 entries displayed per pane. A selection or a drop on the opposite file list creates a batch bound to the displayed directory revisions. Internal drag payloads retain the originating tab and source selection. Native drop events carry paths only. The active SFTP tab confirms the server and current remote directory before queueing an upload from those paths. The batch adapter revalidates the destination before scanning. The adapter streams local upload discovery through a bounded channel and queues remote download roots through the existing worker. The worker handles recursive downloads, relative paths, transfer policy, filters, and conflict validation. A directory stays in the transfer list until its final summary arrives. Pause, resume, and cancel target the active batch. Conflict decisions can apply to an individual file or its batch. Closing the tab cancels pending authentication or shuts down discovery and transfer tasks.
+
+See the [development instructions](development.md#egui-workspace-preview) for the launch command and current scope.
 
 ## Shared application flows
 
@@ -114,9 +132,10 @@ and worker shutdown shared by SSH and SFTP.
 | `crates/axssh-app/src/app/workspace.rs` and `crates/axssh-app/src/app/workspace/` | Private workspace facade plus focused Tab lifecycle, Session Editor transaction, and profile/group management wiring | Generated type declaration, transport implementation, persistence schema, or broader public API |
 | `crates/axssh-app/src/app/{connection,connection_monitor,terminal_bridge,settings_bridge,view,serial_bridge,sftp_bridge}.rs`, `crates/axssh-app/src/app/{connection,view,sftp_bridge,terminal_bridge}/` | Private application-bridge feature wiring and cohesive snapshot/Slint mapping modules, including protocol dispatch, SSH trust/authentication, direct workers, serial discovery, SFTP intents, detached opener dispatch, pane models and settings/options mapping | Generated type declaration, transport implementation, or persistence schema |
 | `crates/axssh-app/src/app/file_icons.rs` and `crates/axssh-app/src/app/file_icons/platform/` | Bounded process-local file-icon keys/cache and owned RGBA fallbacks; cfg-scoped platform resolvers | Slint models, SFTP sessions, arbitrary path inspection, or persistent cache state |
-| `crates/axssh-app/src/app/local_files.rs` | Bounded local directory metadata, upload-tree discovery and regular-file revalidation without UI state | Slint types, file mutation, persistence, or SSH handles |
+| `crates/axssh-app/src/app/local_files.rs` | Local directory metadata and regular-file revalidation without UI state | Slint types, file mutation, persistence, or SSH handles |
+| `crates/axssh-app/src/sftp_uploads.rs` | Streaming local upload discovery shared by both frontends | UI state, worker handles, or network I/O |
 | `crates/axssh-app/src/app/state.rs` and `crates/axssh-app/src/app/state/` | UI-independent workspace tabs, per-tab terminal/worker state, attempt transitions, and their tests | Slint component/model types or russh protocol details |
-| `crates/axssh-app/src/app/{input,session_groups,terminal_render,credential_tasks}.rs` | Testable input/group/render mapping, theme-aware terminal defaults, and blocking credential task boundary | Window ownership, transport handles, or mutable UI state |
+| `crates/axssh-app/src/{session_groups,terminal_render}.rs` and `crates/axssh-app/src/app/{input,credential_tasks}.rs` | Testable input/group/render mapping, theme-aware terminal defaults, and blocking credential task boundary | Window ownership, transport handles, or mutable UI state |
 | `crates/axssh-app/src/app/diagnostics.rs` | Redacted keyboard classification, fixed diagnostic route/action fields, and the dedicated tracing target | Raw terminal/clipboard text, paths, profile labels, hosts, credentials, or transport state |
 | `crates/axssh-core/` | Bounded terminal I/O values, grid dimensions, input limits, and audio format | UI types, runtime tasks, transport handles |
 | `crates/axssh-media/` | Audio capture, conversion, transcription payloads, and image/clipboard preparation | Slint state, transport handles |
@@ -135,7 +154,7 @@ and worker shutdown shared by SSH and SFTP.
 | `crates/axssh-desktop/src/logging.rs` | Global tracing subscriber, log directory, daily rolling writer, retention and flush guard | Credentials, feature state, UI or SSH handles |
 | `crates/axssh-desktop/src/main.rs` | Process startup and logging-guard lifetime | Feature logic |
 
-The SFTP application facade composes private `sftp_bridge/{navigation,files,drag,transfers}.rs` modules; local upload discovery belongs to `local_files/upload.rs`. The terminal facade composes input, native events, geometry, output, clipboard, targets, pane actions and local-shell monitoring. `workspace/startup.rs` owns checkpoint recovery and recent-file reconciliation. Generated Slint types remain declared only in `crates/axssh-app/src/app.rs`.
+The SFTP application facade composes private `sftp_bridge/{navigation,files,drag,transfers}.rs` modules; both frontends use the local upload discovery in `crates/axssh-app/src/sftp_uploads.rs`. The terminal facade composes input, native events, geometry, output, clipboard, targets, pane actions and local-shell monitoring. `workspace/startup.rs` owns checkpoint recovery and recent-file reconciliation. Generated Slint types remain declared only in `crates/axssh-app/src/app.rs`.
 
 `config/settings.rs` aggregates category modules with explicit exports; `state/tabs.rs` keeps Tab lifecycle while its children own refresh batching, snapshots and terminal state. SFTP transfer children own control, upload, download and discovery; worker handles and public DTOs retain their existing facade. `crates/axssh-app/ui/sftp/{types,directory,transfers}.slint` are imported explicitly by the pane. These moves preserve schema, callback payloads, layout and transport ownership.
 
@@ -622,7 +641,7 @@ completion time. Plain source references such as `src/app.rs:42` require a
 verified working directory attached to their cells.
 The private terminal render mapper can add bounded semantic color to plain
 visible cells only when that option is enabled. Its private
-`crates/axssh-app/src/app/terminal_render/highlighting.rs` uses one `regex` matcher with named
+`crates/axssh-app/src/terminal_render/highlighting.rs` uses one `regex` matcher with named
 captures, compiled once before the first window is created; captures supply
 ordered, disjoint byte spans instead of a per-byte classification array.
 Log names follow [OpenTelemetry](https://opentelemetry.io/docs/specs/otel/logs/data-model/#severity-fields)
@@ -2753,7 +2772,7 @@ long probe bounds that rounding error below 0.001 logical pixel per cell;
 short probes can visibly diverge from a long box-drawing glyph run. The terminal
 grid uses that Latin monospace advance as its logical cell width; registered
 Han fallback draws from the left edge of its allocated two-cell span instead
-of enlarging every column. `crates/axssh-app/src/app/terminal_render/typography.rs` keeps source
+of enlarging every column. `crates/axssh-app/src/terminal_render/typography.rs` keeps source
 Unicode and protocol columns intact while drawing selected single-cell symbols
 as cell geometry. The six basic arrows share a shaft length, and the long
 arrows `⟵ ⟶ ⟷ ⟸ ⟹ ⟺` extend further within one cell. The gapped circles `⟳ ⟲`,
@@ -2852,7 +2871,7 @@ native Monospace and original Common/Han candidates, bounded background
 discovery, and registered bundled fallbacks. The bridge caches eight family
 names by selected family and font generation. Geometry and font rendering both
 preserve protocol columns, input, and copied Unicode.
-`crates/axssh-app/src/app/terminal_render/geometry.rs` independently generates bounded paths in
+`crates/axssh-app/src/terminal_render/geometry.rs` independently generates bounded paths in
 128-unit-wide cell coordinates for light, heavy, mixed-weight, double, single/double,
 rounded, and dashed box drawing,
 block elements, Powerline U+E0B0–U+E0B7, and single-cell circles including

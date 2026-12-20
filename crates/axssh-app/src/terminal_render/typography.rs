@@ -1,17 +1,25 @@
 //! Terminal presentation decisions; source cells and their Unicode stay intact.
 
 use super::{
-    RenderedTerminalRun, RenderedTerminalShapedRun, RgbColor,
+    RenderedTerminalRun,
     geometry::{GlyphPaths, arrow_path, keyboard_path},
 };
-use ax_ssh::terminal::TerminalStyledLine;
+#[cfg(feature = "slint-ui")]
+use super::{RenderedTerminalShapedRun, RgbColor};
+#[cfg(feature = "slint-ui")]
+use axssh_terminal::terminal::TerminalStyledLine;
+#[cfg(feature = "slint-ui")]
 use icu_properties::{
-    CodePointMapData, CodePointSetData,
-    props::{BidiClass, Emoji, EmojiPresentation, Script},
+    CodePointMapData,
+    props::{BidiClass, Script},
+};
+use icu_properties::{
+    CodePointSetData,
+    props::{Emoji, EmojiPresentation},
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(in crate::app) enum FontRole {
+pub(crate) enum FontRole {
     #[default]
     Primary,
     Symbol,
@@ -41,9 +49,11 @@ pub(super) fn font_role(text: &str) -> FontRole {
     }
 }
 
+#[cfg(feature = "slint-ui")]
 include!(concat!(env!("OUT_DIR"), "/nerd_icon_metrics.rs"));
 
-pub(in crate::app) fn nerd_icon_ink(text: &str, bold: bool) -> Option<(f32, f32, bool)> {
+#[cfg(feature = "slint-ui")]
+pub(crate) fn nerd_icon_ink(text: &str, bold: bool) -> Option<(f32, f32, bool)> {
     let mut characters = text.chars();
     let point = characters.next()? as u32;
     if characters.next().is_some()
@@ -132,6 +142,7 @@ pub(super) fn prepare(runs: Vec<RenderedTerminalRun>) -> Vec<RenderedTerminalRun
     result
 }
 
+#[cfg(feature = "slint-ui")]
 struct ShapingRun {
     index: usize,
     script: Script,
@@ -140,6 +151,7 @@ struct ShapingRun {
     rtl: bool,
 }
 
+#[cfg(feature = "slint-ui")]
 pub(super) fn shape_complex_text(
     runs: &[RenderedTerminalRun],
     line: &TerminalStyledLine,
@@ -184,6 +196,7 @@ pub(super) fn shape_complex_text(
     shaped
 }
 
+#[cfg(feature = "slint-ui")]
 fn shaping_run(
     index: usize,
     run: &RenderedTerminalRun,
@@ -246,6 +259,7 @@ fn shaping_run(
     })
 }
 
+#[cfg(feature = "slint-ui")]
 fn shaping_script(text: &str) -> Option<Script> {
     let scripts = CodePointMapData::<Script>::new();
     let mut script = None;
@@ -265,6 +279,7 @@ fn shaping_script(text: &str) -> Option<Script> {
     script
 }
 
+#[cfg(feature = "slint-ui")]
 fn same_shaping_style(left: &RenderedTerminalRun, right: &RenderedTerminalRun) -> bool {
     left.bold == right.bold
         && left.italic == right.italic
@@ -272,6 +287,7 @@ fn same_shaping_style(left: &RenderedTerminalRun, right: &RenderedTerminalRun) -
         && left.font_role == right.font_role
 }
 
+#[cfg(feature = "slint-ui")]
 fn finish_shaping_group(
     runs: &[RenderedTerminalRun],
     group: &[ShapingRun],
@@ -320,6 +336,7 @@ fn finish_shaping_group(
     }
 }
 
+#[cfg(feature = "slint-ui")]
 fn append_shaping_span(text: &mut String, markup: &mut String, run: &RenderedTerminalRun) {
     use std::fmt::Write as _;
 
@@ -330,6 +347,7 @@ fn append_shaping_span(text: &mut String, markup: &mut String, run: &RenderedTer
     markup.push_str("</font>");
 }
 
+#[cfg(feature = "slint-ui")]
 fn escape_markup_text(output: &mut String, text: &str) {
     // Terminal output is untrusted text inside Slint's Markdown-based StyledText.
     for character in text.chars() {
@@ -473,7 +491,7 @@ const FIXED_SYMBOL_RANGES: &[(u32, u32)] = &[
     (0x2be8, 0x2beb),
 ];
 
-#[cfg(test)]
+#[cfg(all(test, feature = "slint-ui"))]
 mod tests {
     #[test]
     fn styled_terminal_content_escapes_markdown_syntax() {

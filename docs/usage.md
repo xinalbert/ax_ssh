@@ -11,6 +11,16 @@ Slint's winit backend. From the repository root, run:
 cargo run --locked
 ```
 
+### Connect from the egui preview
+
+Start the [egui preview](development.md#egui-workspace-preview) and click a saved SSH server in the sidebar. The preview supports password, private key and SSH agent authentication, including existing passwords in the platform keyring or encrypted vault. To connect to a previously unknown host, verify the displayed fingerprint and choose **Trust once and connect**. The prompt applies to the current connection. Resolve changed or revoked host keys from the Slint frontend. Close the tab to disconnect. Create and edit saved profiles in the Slint frontend.
+
+Open SSH and SFTP tabs appear beneath their saved server. Use the arrow beside the server to show or hide these tabs, click a tab row to switch to it, or click its **×** to disconnect and close it. The compact sidebar shows tab numbers and reveals titles and connection status on hover. Search by group, server, address, tab title, or a tab number such as `#2`. Clearing the search restores the previous group and server disclosure states.
+
+Choose **SFTP** beside a saved server to browse remote files on the left and local files on the right. Double-click a folder or enter a directory path and choose **Go**. Use **Load more** when the remote directory has another page. Select files or folders and choose **Upload** or **Download** to copy them into the other pane's displayed directory. Folder upload creates the relative directories needed by the files it finds. Use Cmd/Ctrl-click to toggle a row, Shift-click to select a range, or **Select all** for the loaded list. The transfer panel shows progress and lets you pause, resume, or cancel the batch. For an existing destination file, choose **Skip**, **Keep both**, or **Overwrite**. **Apply to this batch** reuses that choice for its other conflicts. Close the SFTP tab to disconnect and cancel the active batch.
+
+Drag a file, folder, or selection onto the opposite file list to start a batch. To upload items from Finder or another system file manager, open the destination directory in the SFTP tab, drop the items into the window, and confirm the server and directory with **Upload**.
+
 ## Create and connect to a session
 
 Use the arrow beside a server to expand or collapse its open connections. The server keeps that setting when you switch sidebar modes or fold its group. Click the server row to open a new connection, or choose a child row to switch to its tab. In the compact sidebar, child rows show tab numbers and reveal their titles on hover. The sidebar search also matches open connection titles and expands matching results under their server.

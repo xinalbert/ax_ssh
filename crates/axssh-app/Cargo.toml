@@ -6,6 +6,11 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+default = ["slint-ui"]
+slint-ui = ["dep:i-slint-core", "dep:slint", "dep:slint-build", "dep:softbuffer", "dep:ttf-parser"]
+egui-preview = ["dep:eframe"]
+
 [dependencies]
 axssh-config.workspace = true
 axssh-core.workspace = true
@@ -16,10 +21,11 @@ anyhow.workspace = true
 arboard = { version = "3.7.0", features = ["wayland-data-control"] }
 base64.workspace = true
 directories.workspace = true
+eframe = { version = "=0.36.2", optional = true, default-features = false, features = ["accesskit", "default_fonts", "wgpu", "wayland", "x11"] }
 fontdb = "0.24.0"
 icu_properties.workspace = true
 image.workspace = true
-i-slint-core = "=1.19.1"
+i-slint-core = { version = "=1.19.1", optional = true }
 jiff.workspace = true
 notify = "=9.0.0"
 regex.workspace = true
@@ -27,7 +33,7 @@ sha1.workspace = true
 open = "5.3.6"
 serde.workspace = true
 serde_json.workspace = true
-slint.workspace = true
+slint = { workspace = true, optional = true }
 sys-locale = "0.3.2"
 tempfile = "=3.27.0"
 rand.workspace = true
@@ -53,7 +59,7 @@ x11-dl = "2.21.0"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 mac-notification-sys = "=0.6.16"
-softbuffer = { path = "../../vendor/softbuffer" }
+softbuffer = { path = "../../vendor/softbuffer", optional = true }
 objc2 = "0.6.4"
 block2 = "0.6.2"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSApplication", "NSBitmapImageRep", "NSButton", "NSCell", "NSColor", "NSControl", "NSDragging", "NSDraggingItem", "NSDraggingSession", "NSEvent", "NSFilePromiseProvider", "NSFilePromiseReceiver", "NSGraphics", "NSGraphicsContext", "NSImage", "NSImageRep", "NSImageView", "NSMenu", "NSMenuItem", "NSPasteboard", "NSResponder", "NSView", "NSWindow", "NSWorkspace", "block2", "objc2-core-graphics", "objc2-uniform-type-identifiers", "std"] }
@@ -63,8 +69,8 @@ objc2-uniform-type-identifiers = { version = "0.3.2", default-features = false, 
 raw-window-handle = "0.6.2"
 
 [build-dependencies]
-slint-build = "=1.19.1"
-ttf-parser = "0.25.1"
+slint-build = { version = "=1.19.1", optional = true }
+ttf-parser = { version = "0.25.1", optional = true }
 
 [dev-dependencies]
 axssh-terminal = { workspace = true, features = ["test-support"] }

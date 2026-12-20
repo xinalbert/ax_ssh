@@ -1,0 +1,321 @@
+use std::sync::Arc;
+
+use anyhow::{Result, ensure};
+use axssh_config::config::SftpTransferPolicy;
+use axssh_transport::sftp::{SftpBrowserEvent, SftpConflictChoice, SftpTransferAction};
+use axssh_transport::ssh::{SshSessionEvent, SshSessionHandle};
+use tokio::runtime::Handle;
+use tokio::sync::{OwnedSemaphorePermit, mpsc, watch};
+use tokio::task::JoinSet;
+use uuid::Uuid;
+
+use super::directory::{
+    Directory, Entry, Listing, Navigate, Side, modified, read_local, sort_entries, validate_path,
+};
+use super::transfers::{Batch, Request, View};
+use crate::egui_preview::session::ssh::{self, Target};
+
+pub(super) enum Intent {
+    Navigate(Side, Navigate),
+    Transfer(Request),
+    Control(Uuid, SftpTransferAction),
+    Resolve {
+        id: Uuid,
+        choice: SftpConflictChoice,
+        apply_to_batch: bool,
+    },
+}
+
+#[derive(Clone, Default)]
+pub(super) struct Frame {
+    pub(super) local: Directory,
+    pub(super) remote: Directory,
+    pub(super) error: Option<String>,
+    pub(super) batch: Option<View>,
+    pub(super) transfer_message: Option<String>,
+}
+
+pub(in crate::egui_preview) struct Options {
+    pub(in crate::egui_preview) local_path: String,
+    pub(in crate::egui_preview) policy: SftpTransferPolicy,
+    pub(in crate::egui_preview) filters: Vec<String>,
+}
+
+pub(in crate::egui_preview) struct Session {
+    pub(super) intents: mpsc::Sender<Intent>,
+    pub(super) frames: watch::Receiver<Option<Frame>>,
+}
+
+impl Session {
+    pub(in crate::egui_preview) fn start(
+        runtime: &Handle,
+        permit: OwnedSemaphorePermit,
+        job: ssh::Job,
+        options: Options,
+        wake_ui: impl Fn() + Send + Sync + 'static,
+    ) -> Self {
+        let (intents, commands) = mpsc::channel(8);
+        let (updates, frames) = watch::channel(None);
+        runtime.spawn(async move {
+            let _permit = permit;
+            run(job, options, commands, updates, &wake_ui).await;
+        });
+        Self { intents, frames }
+    }
+}
+
+type LocalReads = JoinSet<Result<Listing>>;
+
+async fn run(
+    job: ssh::Job,
+    options: Options,
+    mut commands: mpsc::Receiver<Intent>,
+    updates: watch::Sender<Option<Frame>>,
+    wake_ui: &impl Fn(),
+) {
+    let mut frame = Frame::default();
+    let ssh::Connection {
+        worker,
+        mut events,
+        initial_directory,
+    } = match job
+        .connect(Target::Sftp(options.policy), &updates, wake_ui)
+        .await
+    {
+        Ok(connection) => connection,
+        Err(error) => {
+            frame.error = Some(error);
+            publish(&updates, wake_ui, &frame);
+            return;
+        }
+    };
+
+    let mut reads = LocalReads::new();
+    let mut batch: Option<Batch> = None;
+    let mut next_id = 0u64;
+    frame.local.begin_initial_read();
+    reads.spawn_blocking(move || read_local(&options.local_path));
+    if let Some(event) = initial_directory {
+        browser_event(&mut frame.remote, event);
+    }
+    publish(&updates, wake_ui, &frame);
+    let reason = loop {
+        tokio::select! {
+            _ = updates.closed() => break None,
+            result = reads.join_next(), if !reads.is_empty() => {
+                match result {
+                    Some(Ok(Ok(listing))) => frame.local.complete(listing),
+                    Some(Ok(Err(error))) => frame.local.fail(format!("{error:#}")),
+                    Some(Err(error)) => frame.local.fail(format!("Local directory task failed: {error}")),
+                    None => {}
+                }
+            }
+            input = async {
+                match &mut batch {
+                    Some(batch) => batch.next().await,
+                    None => std::future::pending().await,
+                }
+            }, if batch.is_some() => {
+                if let Some(batch) = &mut batch {
+                    batch.admit(&worker, input, &options.filters);
+                }
+            }
+            event = events.recv() => match event {
+                Some(SshSessionEvent::Sftp(event)) => browser_event(&mut frame.remote, event),
+                Some(SshSessionEvent::SftpTransfer(event)) => {
+                    if let Some(batch) = &mut batch {
+                        if !batch.event(event) {
+                            continue;
+                        }
+                    } else {
+                        continue;
+                    }
+                }
+                Some(SshSessionEvent::Failed(reason)) => break Some(reason),
+                Some(SshSessionEvent::Disconnected) | None => break Some("SFTP disconnected.".into()),
+                _ => continue,
+            },
+            command = commands.recv() => match command {
+                Some(Intent::Navigate(side, action)) => {
+                    next_id = next_id.wrapping_add(1);
+                    navigate(&mut frame, &worker, &mut reads, side, action, next_id);
+                }
+                Some(Intent::Transfer(request)) => {
+                    let result = start_batch(&mut batch, request, &frame, &options.filters, options.policy);
+                    frame.transfer_message = result.err().map(|error| format!("{error:#}"));
+                }
+                Some(Intent::Control(id, action)) => {
+                    if let Some(batch) = batch.as_mut() {
+                        frame.transfer_message = batch.control(&worker, id, action)
+                            .err().map(|error| format!("{error:#}"));
+                    }
+                }
+                Some(Intent::Resolve { id, choice, apply_to_batch }) => {
+                    if let Some(batch) = batch.as_mut() {
+                        frame.transfer_message = batch.resolve(&worker, id, choice, apply_to_batch)
+                            .err().map(|error| format!("{error:#}"));
+                    }
+                }
+                None => break None,
+            },
+        }
+        if batch.as_ref().is_some_and(Batch::ready_to_finish)
+            && let Some(finished) = batch.take()
+        {
+            let (message, refresh) = finished.finish();
+            frame.transfer_message = Some(message);
+            if let Some((side, destination)) = refresh {
+                let current = match side {
+                    Side::Local => &frame.local,
+                    Side::Remote => &frame.remote,
+                };
+                if current.listing.path == destination {
+                    next_id = next_id.wrapping_add(1);
+                    navigate(
+                        &mut frame,
+                        &worker,
+                        &mut reads,
+                        side,
+                        Navigate::Refresh,
+                        next_id,
+                    );
+                }
+            }
+        }
+        frame.batch = batch.as_ref().map(Batch::view);
+        publish(&updates, wake_ui, &frame);
+    };
+
+    if let Some(reason) = reason {
+        frame.local.available = false;
+        frame.remote.available = false;
+        frame.local.pending = None;
+        frame.remote.pending = None;
+        frame.batch = None;
+        frame.error = Some(reason);
+        publish(&updates, wake_ui, &frame);
+    }
+    if let Some(batch) = &mut batch {
+        batch.stop_feed();
+    }
+    drop(events);
+    if let Err(error) = worker.shutdown().await {
+        tracing::warn!(%error, "egui preview could not finish SFTP shutdown");
+    }
+    if let Some(batch) = batch {
+        batch.join().await;
+    }
+    reads.shutdown().await;
+}
+
+fn publish(updates: &watch::Sender<Option<Frame>>, wake_ui: &impl Fn(), frame: &Frame) {
+    updates.send_replace(Some(frame.clone()));
+    wake_ui();
+}
+
+fn navigate(
+    frame: &mut Frame,
+    worker: &SshSessionHandle,
+    reads: &mut LocalReads,
+    side: Side,
+    action: Navigate,
+    id: u64,
+) {
+    let directory = match side {
+        Side::Local if reads.is_empty() => &mut frame.local,
+        Side::Local => return,
+        Side::Remote => &mut frame.remote,
+    };
+    let Some((path, more)) = directory.request(side, action, id) else {
+        return;
+    };
+    let result = match side {
+        Side::Local => {
+            reads.spawn_blocking(move || read_local(&path));
+            Ok(())
+        }
+        Side::Remote if more => worker.request_load_more_sftp(id),
+        Side::Remote => worker.request_list_sftp(id, path),
+    };
+    if let Err(error) = result {
+        directory.fail(format!("{error:#}"));
+    }
+}
+
+fn browser_event(directory: &mut Directory, event: SftpBrowserEvent) {
+    match event {
+        SftpBrowserEvent::DirectoryPage {
+            request_id,
+            path,
+            entries,
+            append,
+            has_more,
+            truncated,
+        } if directory.accepts(request_id, append) => {
+            if let Err(error) = validate_path(&path) {
+                directory.available = false;
+                directory.fail(error.to_string());
+                return;
+            }
+            let mut rows: Vec<_> = entries
+                .into_iter()
+                .filter(|entry| validate_path(&entry.path).is_ok())
+                .map(|entry| Entry {
+                    name: entry.name,
+                    path: entry.path,
+                    directory: entry.is_dir,
+                    regular_file: !entry.is_dir && !entry.is_symlink,
+                    size: entry.size,
+                    modified: modified(entry.modified.map(i64::from)),
+                })
+                .collect();
+            if let Some(id) = request_id.filter(|_| append) {
+                if directory.listing.path != path {
+                    directory.fail("The remote directory changed. Refresh to continue.".into());
+                } else {
+                    directory.append(id, &path, rows, has_more, truncated);
+                }
+            } else {
+                sort_entries(&mut rows);
+                directory.complete(Listing {
+                    path,
+                    entries: Arc::new(rows),
+                    has_more,
+                    truncated,
+                });
+            }
+        }
+        SftpBrowserEvent::Failed {
+            request_id,
+            message,
+        } if request_id.is_none() || request_id == directory.pending.map(|pending| pending.id) => {
+            directory.fail(message);
+        }
+        SftpBrowserEvent::Closed => {
+            directory.available = false;
+            directory.pending = None;
+        }
+        _ => {}
+    }
+}
+
+fn start_batch(
+    batch: &mut Option<Batch>,
+    request: Request,
+    frame: &Frame,
+    filters: &[String],
+    policy: SftpTransferPolicy,
+) -> Result<()> {
+    ensure!(batch.is_none(), "A transfer batch is already in progress.");
+    *batch = Some(Batch::start(
+        request,
+        &frame.local,
+        &frame.remote,
+        filters,
+        usize::from(policy.per_tab_transfers),
+    )?);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

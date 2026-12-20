@@ -1,0 +1,414 @@
+use std::sync::Arc;
+
+use axssh_config::config::{
+    AuthMethod, CredentialStorage, SessionProfile, SftpTransferPolicy, X11ForwardingMode,
+};
+use axssh_core::terminal_dimensions::TerminalSize;
+use axssh_transport::sftp::SftpBrowserEvent;
+use axssh_transport::ssh::{
+    HostKeyProbe, SshSessionEvent, SshSessionHandle, TrustDecision, probe_host_key,
+};
+use tokio::sync::{Semaphore, mpsc, watch};
+use uuid::Uuid;
+use zeroize::Zeroizing;
+
+use crate::credential_reads::{
+    load_system_password, load_vault_password, load_vault_unlock_password,
+};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::egui_preview) enum SecretKind {
+    Password,
+    VaultPassword,
+    Passphrase,
+}
+
+#[derive(Clone)]
+pub(in crate::egui_preview) enum ChallengeKind {
+    HostKey(String),
+    Secret {
+        kind: SecretKind,
+        message: &'static str,
+    },
+}
+
+#[derive(Clone)]
+pub(in crate::egui_preview) struct Challenge {
+    pub(in crate::egui_preview) id: u64,
+    pub(in crate::egui_preview) kind: ChallengeKind,
+}
+
+#[derive(Clone)]
+pub(in crate::egui_preview) enum Status {
+    Working(&'static str),
+    Challenge(Challenge),
+    Done,
+}
+
+pub(in crate::egui_preview) enum Decision {
+    ConfirmHost,
+    Secret(Zeroizing<String>),
+    UseServerPassword,
+    Cancel,
+}
+
+struct Response {
+    id: u64,
+    decision: Decision,
+}
+
+pub(in crate::egui_preview) struct ConnectionUi {
+    pub(in crate::egui_preview) status: watch::Receiver<Status>,
+    pub(in crate::egui_preview) endpoint: String,
+    responses: mpsc::Sender<Response>,
+}
+
+impl ConnectionUi {
+    pub(in crate::egui_preview) fn respond(&self, id: u64, decision: Decision) {
+        // Closing or advancing a tab can retire the channel while a frame was being drawn.
+        let _stale_or_already_submitted = self.responses.try_send(Response { id, decision });
+    }
+}
+
+pub(in crate::egui_preview) struct Job {
+    profile: SessionProfile,
+    credential_access: Arc<Semaphore>,
+    status: watch::Sender<Status>,
+    responses: mpsc::Receiver<Response>,
+    challenge_id: u64,
+}
+
+pub(in crate::egui_preview) fn prepare(
+    profile: SessionProfile,
+    credential_access: Arc<Semaphore>,
+) -> Option<(Job, ConnectionUi)> {
+    let config = profile.ssh()?;
+    let endpoint = if config.host.contains(':') {
+        format!("{}@[{}]:{}", config.username, config.host, config.port)
+    } else {
+        format!("{}@{}:{}", config.username, config.host, config.port)
+    };
+    let (status, observed) = watch::channel(Status::Working("Checking server host key…"));
+    let (respond, responses) = mpsc::channel(1);
+    Some((
+        Job {
+            profile,
+            credential_access,
+            status,
+            responses,
+            challenge_id: 0,
+        },
+        ConnectionUi {
+            status: observed,
+            endpoint,
+            responses: respond,
+        },
+    ))
+}
+
+#[derive(Clone, Copy)]
+pub(in crate::egui_preview) enum Target {
+    Terminal(TerminalSize),
+    Sftp(SftpTransferPolicy),
+}
+
+pub(in crate::egui_preview) struct Connection {
+    pub(in crate::egui_preview) worker: SshSessionHandle,
+    pub(in crate::egui_preview) events: mpsc::Receiver<SshSessionEvent>,
+    pub(in crate::egui_preview) initial_directory: Option<SftpBrowserEvent>,
+}
+
+impl Job {
+    pub(in crate::egui_preview) async fn connect<T>(
+        mut self,
+        target: Target,
+        lifetime: &watch::Sender<T>,
+        wake_ui: &impl Fn(),
+    ) -> Result<Connection, String> {
+        let result = self.connect_inner(target, lifetime, wake_ui).await;
+        self.publish(Status::Done, wake_ui);
+        result
+    }
+
+    async fn connect_inner<T>(
+        &mut self,
+        target: Target,
+        lifetime: &watch::Sender<T>,
+        wake_ui: &impl Fn(),
+    ) -> Result<Connection, String> {
+        let probe = tokio::select! {
+            _ = lifetime.closed() => return Err("Connection cancelled.".into()),
+            result = probe_host_key(&self.profile) => result.map_err(|error| format!("Host-key check failed: {error}"))?,
+        };
+        let config = self.profile.ssh().ok_or("An SSH profile is required.")?;
+        let pin = config.host_key_fingerprint.as_deref();
+        let trust = classify_host(&probe, pin)?;
+        if trust == HostTrust::ConfirmOnce {
+            let choice = self
+                .ask(
+                    ChallengeKind::HostKey(probe.fingerprint.clone()),
+                    lifetime,
+                    wake_ui,
+                )
+                .await;
+            if !matches!(choice, Some(Decision::ConfirmHost)) {
+                return Err("Connection cancelled.".into());
+            }
+        }
+
+        let config = self
+            .profile
+            .ssh_mut()
+            .ok_or("An SSH profile is required.")?;
+        if trust == HostTrust::ConfirmOnce {
+            // Use the exact confirmed fingerprint in the worker's normal handshake check.
+            config.host_key_fingerprint = Some(probe.fingerprint);
+        }
+        config.x11_forwarding = X11ForwardingMode::Off;
+        config.forward_agent = false;
+        let auth = config.auth.clone();
+        let storage = config.credential_storage;
+        let saved_unlock = config.credential_vault_key_saved;
+        let mut secret = if auth == AuthMethod::Password {
+            self.password(storage, saved_unlock, lifetime, wake_ui)
+                .await?
+        } else {
+            Zeroizing::new(String::new())
+        };
+
+        loop {
+            if lifetime.is_closed() {
+                return Err("Connection cancelled.".into());
+            }
+            self.publish(Status::Working("Connecting to SSH…"), wake_ui);
+            let runtime = tokio::runtime::Handle::current();
+            let id = Uuid::new_v4();
+            let profile = self.profile.clone();
+            let (worker, mut events) = match target {
+                Target::Terminal(size) => SshSessionHandle::spawn(
+                    &runtime,
+                    id,
+                    profile,
+                    secret,
+                    size.columns(),
+                    size.rows(),
+                ),
+                Target::Sftp(policy) => {
+                    SshSessionHandle::spawn_sftp(&runtime, id, profile, secret, policy)
+                }
+            };
+            let outcome = tokio::select! {
+                _ = lifetime.closed() => Arrival::Failed("Connection cancelled.".into()),
+                outcome = await_ready(&mut events, target) => outcome,
+            };
+            if let Arrival::Connected(initial_directory) = outcome {
+                return Ok(Connection {
+                    worker,
+                    events,
+                    initial_directory,
+                });
+            }
+            drop(events);
+            if let Err(error) = worker.shutdown().await {
+                tracing::warn!(%error, "egui preview could not finish SSH attempt shutdown");
+            }
+            let (kind, message) = match outcome {
+                Arrival::PasswordRejected if auth == AuthMethod::Password => (
+                    SecretKind::Password,
+                    "The server rejected the password. Enter the SSH password to retry.",
+                ),
+                Arrival::PrivateKeyFailed if matches!(auth, AuthMethod::PrivateKey { .. }) => (
+                    SecretKind::Passphrase,
+                    "The private key could not be loaded. If it is encrypted, enter its passphrase to retry.",
+                ),
+                Arrival::Failed(message) => return Err(message),
+                _ => return Err("The server rejected SSH authentication.".into()),
+            };
+            secret = self.ask_secret(kind, message, lifetime, wake_ui).await?;
+        }
+    }
+
+    async fn password<T>(
+        &mut self,
+        storage: Option<CredentialStorage>,
+        saved_unlock: bool,
+        lifetime: &watch::Sender<T>,
+        wake_ui: &impl Fn(),
+    ) -> Result<Zeroizing<String>, String> {
+        let unlock = if storage == Some(CredentialStorage::EncryptedVault) && !saved_unlock {
+            match self
+                .ask(
+                    ChallengeKind::Secret {
+                        kind: SecretKind::VaultPassword,
+                        message: "Enter the vault password to read the saved SSH password.",
+                    },
+                    lifetime,
+                    wake_ui,
+                )
+                .await
+            {
+                Some(Decision::Secret(secret)) => Some(secret),
+                Some(Decision::UseServerPassword) => {
+                    return self
+                        .ask_secret(
+                            SecretKind::Password,
+                            "Enter the SSH password.",
+                            lifetime,
+                            wake_ui,
+                        )
+                        .await;
+                }
+                _ => return Err("Connection cancelled.".into()),
+            }
+        } else {
+            None
+        };
+        let message = if let Some(storage) = storage {
+            self.publish(Status::Working("Reading saved SSH password…"), wake_ui);
+            let access = self.credential_access.clone();
+            let _permit = tokio::select! {
+                _ = lifetime.closed() => return Err("Connection cancelled.".into()),
+                acquired = access.acquire_owned() => acquired.map_err(|_| "Credential access ended.")?,
+            };
+            // A running native keyring prompt belongs to the OS and cannot be cancelled by Tokio.
+            let result = match storage {
+                CredentialStorage::SystemKeyring => load_system_password(self.profile.id).await,
+                CredentialStorage::EncryptedVault => {
+                    let unlock = match unlock {
+                        Some(unlock) => Ok(Some(unlock)),
+                        None => load_vault_unlock_password(self.profile.id).await,
+                    };
+                    if lifetime.is_closed() {
+                        return Err("Connection cancelled.".into());
+                    }
+                    match unlock {
+                        Ok(Some(unlock)) => load_vault_password(self.profile.id, unlock).await,
+                        other => other,
+                    }
+                }
+            };
+            if lifetime.is_closed() {
+                return Err("Connection cancelled.".into());
+            }
+            match result {
+                Ok(Some(secret)) => return Ok(secret),
+                Ok(None) => "No saved SSH password was found. Enter the SSH password.",
+                Err(_) => "The saved SSH password is unavailable. Enter the SSH password.",
+            }
+        } else {
+            "Enter the SSH password. It will be used for this connection."
+        };
+        self.ask_secret(SecretKind::Password, message, lifetime, wake_ui)
+            .await
+    }
+
+    async fn ask_secret<T>(
+        &mut self,
+        kind: SecretKind,
+        message: &'static str,
+        lifetime: &watch::Sender<T>,
+        wake_ui: &impl Fn(),
+    ) -> Result<Zeroizing<String>, String> {
+        match self
+            .ask(ChallengeKind::Secret { kind, message }, lifetime, wake_ui)
+            .await
+        {
+            Some(Decision::Secret(secret)) => Ok(secret),
+            _ => Err("Connection cancelled.".into()),
+        }
+    }
+
+    async fn ask<T>(
+        &mut self,
+        kind: ChallengeKind,
+        lifetime: &watch::Sender<T>,
+        wake_ui: &impl Fn(),
+    ) -> Option<Decision> {
+        self.challenge_id = self.challenge_id.wrapping_add(1);
+        let id = self.challenge_id;
+        self.publish(Status::Challenge(Challenge { id, kind }), wake_ui);
+        loop {
+            let response = tokio::select! {
+                _ = lifetime.closed() => return None,
+                response = self.responses.recv() => response?,
+            };
+            if response.id == id {
+                return Some(response.decision);
+            }
+        }
+    }
+
+    fn publish(&self, status: Status, wake_ui: &impl Fn()) {
+        self.status.send_replace(status);
+        wake_ui();
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HostTrust {
+    Known,
+    ConfirmOnce,
+}
+
+fn classify_host(probe: &HostKeyProbe, saved: Option<&str>) -> Result<HostTrust, String> {
+    if probe.decision == TrustDecision::Revoked {
+        return Err("The SSH host key is revoked.".into());
+    }
+    if probe.decision == TrustDecision::Changed || saved.is_some_and(|key| key != probe.fingerprint)
+    {
+        return Err(format!(
+            "SSH host key differs from the trusted record. Observed {}.",
+            probe.fingerprint
+        ));
+    }
+    if saved.is_some() || probe.decision == TrustDecision::Trusted {
+        Ok(HostTrust::Known)
+    } else {
+        Ok(HostTrust::ConfirmOnce)
+    }
+}
+
+enum Arrival {
+    Connected(Option<SftpBrowserEvent>),
+    PasswordRejected,
+    PrivateKeyFailed,
+    Failed(String),
+}
+
+async fn await_ready(events: &mut mpsc::Receiver<SshSessionEvent>, target: Target) -> Arrival {
+    let mut initial_directory = None;
+    while let Some(event) = events.recv().await {
+        match event {
+            SshSessionEvent::Connected => return Arrival::Connected(initial_directory),
+            // The SFTP worker publishes its first page before Connected.
+            SshSessionEvent::Sftp(
+                event @ SftpBrowserEvent::DirectoryPage {
+                    request_id: None,
+                    append: false,
+                    ..
+                },
+            ) if matches!(target, Target::Sftp(_)) => initial_directory = Some(event),
+            SshSessionEvent::AuthenticationFailed => return Arrival::PasswordRejected,
+            SshSessionEvent::PrivateKeyFailed(_) => return Arrival::PrivateKeyFailed,
+            SshSessionEvent::HostKeyRejected { actual, .. } => {
+                return Arrival::Failed(format!(
+                    "SSH host key was rejected by the connection check. Observed {actual}."
+                ));
+            }
+            SshSessionEvent::HostKeyRevoked { .. } => {
+                return Arrival::Failed("The SSH host key is revoked.".into());
+            }
+            SshSessionEvent::Failed(reason) => return Arrival::Failed(reason),
+            SshSessionEvent::Disconnected | SshSessionEvent::ShellExited => break,
+            _ => {}
+        }
+    }
+    let service = match target {
+        Target::Terminal(_) => "the terminal",
+        Target::Sftp(_) => "SFTP",
+    };
+    Arrival::Failed(format!("SSH disconnected before starting {service}."))
+}
+
+#[cfg(test)]
+mod tests;

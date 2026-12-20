@@ -24,6 +24,11 @@ persistent CoreGraphics framebuffers on macOS. The vendored crates retain
 their upstream licenses. The Skia renderer comes from crates.io and includes
 upstream per-component layer cache cleanup.
 
+## egui and eframe
+
+The optional `egui-preview` feature uses egui and eframe 0.36.2 under the
+`MIT OR Apache-2.0` license choice. See the [upstream license files](https://github.com/emilk/egui/tree/0.36.2).
+
 ## Alacritty terminal core
 
 AxSSH distributes its patched alacritty_terminal 0.26.1-dev under the Apache

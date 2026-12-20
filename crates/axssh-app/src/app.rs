@@ -40,10 +40,7 @@ use ax_ssh::ssh::{SshSessionEvent, SshSessionHandle, discover_private_keys, prob
 use ax_ssh::telnet::{TelnetSessionEvent, TelnetSessionHandle};
 use ax_ssh::terminal::TerminalSnapshot;
 
-use self::credential_tasks::{
-    delete_password, load_system_password, load_vault_password, load_vault_unlock_password,
-    save_password,
-};
+use self::credential_tasks::{delete_password, save_password};
 use self::input::{
     UiKeyboardInputMetadata, format_shortcut_event_with_current_modifiers,
     menu_shortcut_from_setting, normalized_keyboard_input_from_ui, terminal_input_modifiers,
@@ -52,10 +49,6 @@ use self::input::{
 use self::panes::{
     MAX_TERMINAL_PANES, PaneCommand, PaneDirection, PaneDividerPlacement, PaneLayout,
     PanePlacement, PaneTree,
-};
-use self::session_groups::{
-    group_options, profile_endpoint, profile_sidebar_details, profile_sidebar_endpoint,
-    session_groups,
 };
 use self::state::{
     ActiveSecurityPrompt, ActiveTabSnapshot, AppState, ClosedTab, ClosedTabKind, ConnectionStart,
@@ -66,8 +59,15 @@ use self::state::{
     prepare_host_key_retry, prepare_stored_credential_retry, retire_session_attempt,
     session_attempt_is_active, set_credential_storage_while_loading,
 };
-use self::terminal_render::{
-    RenderedTerminalLine, RenderedTerminalRun, RgbColor, SemanticColorOverrides,
+use crate::credential_reads::{
+    load_system_password, load_vault_password, load_vault_unlock_password,
+};
+use crate::session_groups::{
+    group_options, profile_endpoint, profile_sidebar_details, profile_sidebar_endpoint,
+    session_groups,
+};
+use crate::terminal_render::{
+    self, RenderedTerminalLine, RenderedTerminalRun, RgbColor, SemanticColorOverrides,
     TerminalRenderSettings, TerminalRenderer,
 };
 
@@ -93,7 +93,6 @@ mod platform_support;
 mod remote_edit;
 mod runtime;
 mod serial_bridge;
-mod session_groups;
 mod settings_bridge;
 mod sftp_bridge;
 mod sftp_paths;
@@ -105,7 +104,6 @@ mod system_icons;
 mod terminal_bridge;
 mod terminal_media;
 mod terminal_presentation;
-mod terminal_render;
 mod terminal_targets;
 mod text_editing;
 mod view;

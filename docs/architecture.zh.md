@@ -31,11 +31,29 @@ axssh-terminal   -> axssh-core
 axssh-transport  -> axssh-core, axssh-config, axssh-media, axssh-terminal
 ```
 
-`axssh-app` 管理 Slint 源文件、应用状态和回调接线。它的构建脚本编译
+`axssh-app` 管理 Slint 源文件、应用状态和回调接线。启用默认 `slint-ui` feature 时，它的构建脚本编译
 `crates/axssh-app/ui/app.slint`，`crates/axssh-app/src/app.rs` 引入生成类型。
 仓库根目录提供共用资源、翻译和打包输入。桌面包初始化进程和日志，将可执行文件的
 版本号和构建修订号传给 `axssh-app`，并通过自身的 `src/lib.rs` 重新导出现有库模块。
 传输 crate 统一管理 SSH 和 SFTP 共用的已认证连接、通道池和 worker 关闭流程。
+
+## egui 工作区预览
+
+`egui` 分支的新界面功能和迁移工作以 egui 为目标。现有 Slint 前端提供行为参照，当前发行版仍从该入口打包。新增 egui 功能须在关闭 `slint-ui` 时能够构建和验证。共享的应用、领域和传输代码使用自有快照、操作指令和设置类型，与两套 UI 框架解耦。发行入口切换时，同步更新默认可执行程序、打包输入和验证流程。
+
+`egui-preview` feature 提供独立的 `ax_ssh_egui` 可执行程序，用当前 AxSSH 工作区评估 egui。`axssh-desktop` 负责进程启动和日志，`axssh-app` 负责 egui 布局、键盘焦点、剪贴板手势和会话协调。默认 `ax_ssh` 入口依赖 `slint-ui`。只启用 `egui-preview` 时，构建图中没有 Slint 的运行时依赖或构建依赖。两个前端共用 `axssh-app` 的会话分组、终端配色和行渲染逻辑。Slint 的富文本转换、字体度量生成和 UI 编译由 `slint-ui` 控制。
+
+预览沿用 Slint 的窗口尺寸、侧栏和标签布局、AxSSH 色板，以及终端字号和行高。它经 `axssh-config` 读取会话配置，可为已保存的 SSH 会话打开终端或独立 SFTP 标签。会话编辑、工作区保存、其他远程协议和自动重连留待后续迁移。
+
+侧栏按已保存的 profile UUID 归组 SSH 和 SFTP 标签，工作区按标签 ID 处理切换和关闭。切换侧栏宽窄模式时保留分组和服务器的展开状态，搜索时临时展开匹配结果。
+
+每个终端标签使用有界的命令队列，并接收最新的自有终端快照。后台任务持有 `TerminalModel` 和现有的本地 PTY 或 SSH worker 句柄。输出解析和协议应答独立于帧发布。隐藏标签使用设置中的非焦点发布频率。首帧和退出帧会唤醒窗口，更新侧栏里的连接状态。隐藏标签仅有输出时合并快照，无需唤醒窗口。关闭标签时，UI 释放快照接收端，取消连接流程，并关闭和回收 worker。应用在事件循环退出后等待 worker 清理。
+
+SSH 预览使用 transport 的主机密钥探测，正式握手仍由 worker 验证主机密钥。首次确认将精确指纹绑定到当前标签的 profile 副本，保存的 profile 和 `known_hosts` 保持原状。发现不匹配或已撤销的密钥时阻止认证。弹窗通过有界回复通道传递短期凭据，两个前端共用后台凭据读取逻辑。预览支持已保存的密码、手工密码、私钥和运行时 agent 认证。预览暂未接入 X11 或 agent 转发。
+
+每个 egui SFTP 标签单独认证并持有自身的 SFTP worker。适配器保留 worker 就绪前发送的远端首屏目录，后续分页通过目录请求 ID 匹配。本地目录由阻塞任务池读取。适配器向 egui 提交有界列表，每栏最多显示 2,000 项。按钮传输和投放到对侧文件列表的操作均绑定当前目录版本。内部拖放载荷保留来源标签和选区。系统拖入事件只提供路径，当前 SFTP 标签先确认服务器和远端目录，再提交上传。批次适配器会在扫描前复验目标目录。本地上传扫描通过有界通道逐文件提交，远端下载目录交由现有 worker 递归处理。传输沿用相对目录结构、策略、过滤规则和重名校验。目录收到最终汇总后才从传输列表移除。暂停、继续和取消作用于当前批次，重名决定可应用到单文件或当前批次。关闭标签会取消待完成的认证，或回收扫描任务和传输 worker。
+
+启动命令和当前范围见 [开发说明](development.zh.md#egui-工作区预览)。
 
 ## 共同应用流程
 
@@ -85,9 +103,10 @@ axssh-transport  -> axssh-core, axssh-config, axssh-media, axssh-terminal
 | `crates/axssh-app/src/app/workspace.rs` 与 `crates/axssh-app/src/app/workspace/` | 私有 workspace facade，以及按职责拆分的 Tab 生命周期、Session Editor 事务和 profile/group 管理接线 | 生成类型声明、传输实现、持久化 schema 或更宽的公共 API |
 | `crates/axssh-app/src/app/{connection,connection_monitor,terminal_bridge,settings_bridge,view,serial_bridge,sftp_bridge}.rs`、`crates/axssh-app/src/app/{connection,view,sftp_bridge,terminal_bridge}/` | 私有 application bridge 功能接线与内聚的 snapshot/Slint 映射模块，包括协议分发、SSH 信任/认证、直连 worker、串口发现、SFTP 意图、detached opener 调度、pane model 和 settings/options 映射 | 生成类型声明、传输实现或持久化 schema |
 | `crates/axssh-app/src/app/file_icons.rs` 与 `crates/axssh-app/src/app/file_icons/platform/` | 有界的进程内文件图标 key/cache 和自有 RGBA fallback；受 cfg 限定的平台 resolver | Slint model、SFTP session、任意路径检查或持久化缓存状态 |
-| `crates/axssh-app/src/app/local_files.rs` | 无 UI 状态的有界本地目录元数据、上传树发现和 regular file 重验 | Slint 类型、文件修改、持久化或 SSH handle |
+| `crates/axssh-app/src/app/local_files.rs` | 无 UI 状态的本地目录元数据与 regular file 重验 | Slint 类型、文件修改、持久化或 SSH handle |
+| `crates/axssh-app/src/sftp_uploads.rs` | 两套前端共用的流式本地上传扫描 | UI 状态、worker 句柄或网络 I/O |
 | `crates/axssh-app/src/app/state.rs` 与 `crates/axssh-app/src/app/state/` | 与 UI 无关的工作区 Tab、逐 Tab 终端/worker 状态、attempt 转换及测试 | Slint component/model 类型或 russh 协议细节 |
-| `crates/axssh-app/src/app/{input,session_groups,terminal_render,credential_tasks}.rs` | 可测试的输入/分组/渲染映射、主题化终端默认色和阻塞式凭据 task 边界 | 窗口所有权、传输 handle 或可变 UI 状态 |
+| `crates/axssh-app/src/{session_groups,terminal_render}.rs` 与 `crates/axssh-app/src/app/{input,credential_tasks}.rs` | 可测试的输入/分组/渲染映射、主题化终端默认色和阻塞式凭据 task 边界 | 窗口所有权、传输 handle 或可变 UI 状态 |
 | `crates/axssh-app/src/app/diagnostics.rs` | 脱敏键盘分类、固定 diagnostics route/action 字段和专用 tracing target | 原始终端/剪贴板文本、路径、profile 标签、主机、凭据或传输状态 |
 | `crates/axssh-core/` | 有界终端输入输出值、网格尺寸、输入上限与音频格式 | UI 类型、运行时任务、传输 handle |
 | `crates/axssh-media/` | 音频采集与转换、转录载荷以及图片与剪贴板数据准备 | Slint 状态、传输 handle |
@@ -106,7 +125,7 @@ axssh-transport  -> axssh-core, axssh-config, axssh-media, axssh-terminal
 | `crates/axssh-desktop/src/logging.rs` | 全局 tracing subscriber、日志目录、按日滚动、保留和 flush guard | 凭据、功能状态、UI 或 SSH handle |
 | `crates/axssh-desktop/src/main.rs` | 进程启动和日志 guard 生命周期 | 功能逻辑 |
 
-SFTP facade 组合私有 `sftp_bridge/{navigation,files,drag,transfers}.rs`；本地上传扫描归于 `local_files/upload.rs`。terminal facade 按输入、原生事件、几何、输出、剪贴板、链接目标、pane 动作和本地 shell 监控组合子模块；`workspace/startup.rs` 负责 checkpoint 恢复与最近文件清理。生成 Slint 类型仍只在 `crates/axssh-app/src/app.rs` 声明。
+SFTP facade 组合私有 `sftp_bridge/{navigation,files,drag,transfers}.rs`；本地上传扫描由两套前端共用的 `crates/axssh-app/src/sftp_uploads.rs` 负责。terminal facade 按输入、原生事件、几何、输出、剪贴板、链接目标、pane 动作和本地 shell 监控组合子模块；`workspace/startup.rs` 负责 checkpoint 恢复与最近文件清理。生成 Slint 类型仍只在 `crates/axssh-app/src/app.rs` 声明。
 
 `config/settings.rs` 聚合分类设置并显式导出；`state/tabs.rs` 保留生命周期，其子模块负责刷新、快照和终端状态。SFTP transfer 子模块负责控制、上传、下载和递归发现，worker handle 与 public DTO 保持原 facade。`crates/axssh-app/ui/sftp/{types,directory,transfers}.slint` 由 pane 显式导入；schema、callback payload、布局和 transport 所有权保持原契约。
 
@@ -388,7 +407,7 @@ companion 时，新 SFTP Tab 只在运行期保存初始路径，随后仍执行
 配置保存缓存父目录及保留天数。SFTP 缓存将私有副本原子发布到带标记的专用子目录，按完成时间计算有效期。
 `src/app.rs:42` 这类文字路径要求对应字符格有可验证的工作目录。
 私有终端渲染映射只在显式启用后，对可见、默认样式的普通 cell 添加有界语义色。
-私有 `crates/axssh-app/src/app/terminal_render/highlighting.rs` 使用带命名捕获的单个 `regex` matcher，首次创建窗口前
+私有 `crates/axssh-app/src/terminal_render/highlighting.rs` 使用带命名捕获的单个 `regex` matcher，首次创建窗口前
 预编译一次；有序、不重叠的字节 span 替代逐字节分类数组。
 等级名称依据 [OpenTelemetry](https://opentelemetry.io/docs/specs/otel/logs/data-model/#severity-fields)
 和 [RFC 5424 等级表](https://www.rfc-editor.org/rfc/rfc5424#section-6.2.1)：
@@ -1519,7 +1538,7 @@ Slint 测量实际主字体的
 1000 个 Latin cell；其 `Text.preferred-width` 会向上取整到整数逻辑像素，用长样本取平均将单格
 取整误差限制在 0.001 逻辑像素以内，避免长盒线字形与独立竖线逐列累积错位。终端网格使用该主字体的
 Latin 等宽 advance 作为逻辑单元格宽度。Han fallback 从分配的两格 span 左边缘绘制，不扩大所有列。
-`crates/axssh-app/src/app/terminal_render/typography.rs` 保留原始 Unicode 与协议列，并将部分单格符号改为字符格矢量绘制。
+`crates/axssh-app/src/terminal_render/typography.rs` 保留原始 Unicode 与协议列，并将部分单格符号改为字符格矢量绘制。
 绘制范围包括方向与换行箭头、`↳` 和 `⎿` 等树状输出连接符、U+2800–U+28FF 全部盲文图案，
 以及 `⌘`、`⌃` 的文字形态。盲文按编码中的八位点阵逐点绘制，空白 U+2800 不产生可见墨迹。
 VS15 仍请求文字呈现；VS16、键帽序列、默认 emoji、连接的象形字符和 OSC 66 缩放文字继续由字体排字。
@@ -1568,7 +1587,7 @@ Powerline 分隔符和 OSC 66 缩放文字沿用各自的绘制路径。
 主动请求 OSC 66 缩放的文字继续由字体排字。Shortcut 字体 bridge 为这种排字保留各样式字形覆盖查询，
 按所选终端字体、平台 Monospace 与 Common/Han 候选、有界后台发现及内置回退顺序解析，并按字体和注册代次缓存。
 两条绘制路径都保留协议列、输入及原始复制内容。
-`crates/axssh-app/src/app/terminal_render/geometry.rs` 独立生成宽 128 单位的有界字符格路径，覆盖细线、粗线、粗细混合、双线、单双混合、圆角和虚线盒线、
+`crates/axssh-app/src/terminal_render/geometry.rs` 独立生成宽 128 单位的有界字符格路径，覆盖细线、粗线、粗细混合、双线、单双混合、圆角和虚线盒线、
 块字符和 Powerline U+E0B0–U+E0B7。`• ◦ ● ○ ◉ ◎ ◌ ◍ ◯ ⦿ ⏺`、U+25D0–U+25D5、U+25F4–U+25F7、换行箭头、树状连接符、全部盲文图案以及按键符号均可用字符格几何绘制，块光标复用源路径。
 六个基础箭头的箭杆等长，长箭头 `⟵ ⟶ ⟷ ⟸ ⟹ ⟺` 在单格内延伸得更远。开口循环箭头 `⟳ ⟲`、弯折箭头 `⤴ ⤵` 和装饰箭头 `➜ ➝ ➞ ➟ ➠ ➧ ➨` 也使用字符格路径。
 `⌘` 绘制四个闭合环，`↵ ⏎ ⌤` 和 `␣ ⎵` 各用独立轮廓。普通 `⌨` 绘制键盘轮廓，带 VS16 的 `⌨️` 使用 emoji 字体。

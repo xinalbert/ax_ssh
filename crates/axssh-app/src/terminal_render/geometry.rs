@@ -3,18 +3,18 @@
 use std::fmt::Write as _;
 
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(in crate::app) struct GlyphPaths {
-    pub(in crate::app) fill: String,
-    pub(in crate::app) light: String,
-    pub(in crate::app) heavy: String,
-    pub(in crate::app) symbol: String,
-    pub(in crate::app) symbol_stroke: bool,
-    pub(in crate::app) symbol_braille: bool,
-    pub(in crate::app) opacity: f32,
+pub(crate) struct GlyphPaths {
+    pub(crate) fill: String,
+    pub(crate) light: String,
+    pub(crate) heavy: String,
+    pub(crate) symbol: String,
+    pub(crate) symbol_stroke: bool,
+    pub(crate) symbol_braille: bool,
+    pub(crate) opacity: f32,
 }
 
 impl GlyphPaths {
-    pub(in crate::app) fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.fill.is_empty()
             && self.light.is_empty()
             && self.heavy.is_empty()

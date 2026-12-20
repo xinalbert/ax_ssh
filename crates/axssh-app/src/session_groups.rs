@@ -1,9 +1,11 @@
-//! UI-independent grouping of saved session profiles.
+//! UI-independent grouping and display of saved session profiles.
 
+#[cfg(feature = "slint-ui")]
 use std::collections::BTreeSet;
 use std::net::Ipv4Addr;
 
-use ax_ssh::config::{SessionProfile, SessionStore, normalize_group_name};
+use axssh_config::config::ConnectionProfile;
+use axssh_config::config::{SessionProfile, SessionStore, normalize_group_name};
 
 pub(super) struct SessionGroup<'a> {
     pub(super) name: String,
@@ -33,6 +35,7 @@ pub(super) fn session_groups(sessions: &SessionStore) -> Vec<SessionGroup<'_>> {
     groups
 }
 
+#[cfg(feature = "slint-ui")]
 pub(super) fn group_options(sessions: &SessionStore) -> Vec<String> {
     let mut seen = BTreeSet::new();
     let mut options = vec!["Ungrouped".to_owned()];
@@ -53,13 +56,13 @@ pub(super) fn group_options(sessions: &SessionStore) -> Vec<String> {
 
 pub(super) fn profile_endpoint(profile: &SessionProfile) -> String {
     match &profile.connection {
-        ax_ssh::config::ConnectionProfile::Ssh(config) => {
+        ConnectionProfile::Ssh(config) => {
             format!("{}@{}:{}", config.username, config.host, config.port)
         }
-        ax_ssh::config::ConnectionProfile::Telnet(config) => {
+        ConnectionProfile::Telnet(config) => {
             format!("telnet://{}:{}", config.host, config.port)
         }
-        ax_ssh::config::ConnectionProfile::Serial(config) => {
+        ConnectionProfile::Serial(config) => {
             format!("Serial {} @ {}", config.port_name, config.baud_rate)
         }
     }
@@ -67,18 +70,18 @@ pub(super) fn profile_endpoint(profile: &SessionProfile) -> String {
 
 pub(super) fn profile_sidebar_endpoint(profile: &SessionProfile, mask_character: &str) -> String {
     match &profile.connection {
-        ax_ssh::config::ConnectionProfile::Ssh(config) => format!(
+        ConnectionProfile::Ssh(config) => format!(
             "{}@{}:{}",
             mask_username(&config.username, mask_character),
             mask_ipv4_host(&config.host, mask_character),
             config.port,
         ),
-        ax_ssh::config::ConnectionProfile::Telnet(config) => format!(
+        ConnectionProfile::Telnet(config) => format!(
             "telnet://{}:{}",
             mask_ipv4_host(&config.host, mask_character),
             config.port,
         ),
-        ax_ssh::config::ConnectionProfile::Serial(config) => {
+        ConnectionProfile::Serial(config) => {
             format!("Serial {} @ {}", config.port_name, config.baud_rate)
         }
     }
@@ -86,13 +89,13 @@ pub(super) fn profile_sidebar_endpoint(profile: &SessionProfile, mask_character:
 
 pub(super) fn profile_sidebar_details(profile: &SessionProfile) -> String {
     match &profile.connection {
-        ax_ssh::config::ConnectionProfile::Ssh(_) => {
+        ConnectionProfile::Ssh(_) => {
             format!("SSH · {}", profile_endpoint(profile))
         }
-        ax_ssh::config::ConnectionProfile::Telnet(_) => {
+        ConnectionProfile::Telnet(_) => {
             format!("Telnet · {}", profile_endpoint(profile))
         }
-        ax_ssh::config::ConnectionProfile::Serial(config) => {
+        ConnectionProfile::Serial(config) => {
             format!("Serial · {} · {} baud", config.port_name, config.baud_rate)
         }
     }
@@ -131,6 +134,7 @@ fn mask_ipv4_host(host: &str, mask_character: &str) -> String {
 mod tests {
     use super::*;
 
+    #[cfg(feature = "slint-ui")]
     #[test]
     fn group_options_are_normalized_unique_and_keep_first_seen_order() {
         let mut production = SessionProfile::new("prod", "prod.example", "alice");

@@ -1,0 +1,643 @@
+use std::sync::Arc;
+
+use axssh_config::config::{AppearanceSettings, TerminalColorScheme, ThemePalette};
+use axssh_core::terminal_dimensions::TerminalGridMetrics;
+use axssh_core::terminal_input::{TERMINAL_INPUT_CHUNK_BYTES, TERMINAL_PASTE_MAX_BYTES};
+use axssh_terminal::terminal::{
+    TerminalBlink, TerminalCursorShape, TerminalKey, TerminalModifiers, TerminalSnapshot,
+    TerminalStyledLine,
+};
+use eframe::egui::{self, Color32, FontFamily, FontId, Pos2, Rect, Stroke, Vec2};
+use tokio::sync::oneshot;
+
+use super::super::terminal_render::{
+    RenderedTerminalLine, RgbColor, SemanticColorOverrides, TerminalRenderSettings,
+    TerminalRenderer,
+};
+use super::session::{Cell, Frame, Intent, Selection, Session};
+use super::sidebar::State;
+use super::ssh_prompt::ConnectionPrompt;
+
+pub(super) struct TerminalView {
+    id: u64,
+    title: String,
+    session: Session,
+    connection: Option<ConnectionPrompt>,
+    rows: Vec<(Arc<TerminalStyledLine>, RenderedTerminalLine)>,
+    last_frame: u64,
+    metrics: Option<TerminalGridMetrics>,
+    selection: Option<Selection>,
+    clipboard: Option<oneshot::Receiver<String>>,
+    focused: bool,
+    focus_on_show: bool,
+    preedit: String,
+    scroll_remainder: f32,
+    input_busy: bool,
+}
+
+impl TerminalView {
+    pub(super) fn new(
+        id: u64,
+        title: String,
+        session: Session,
+        connection: Option<ConnectionPrompt>,
+    ) -> Self {
+        Self {
+            id,
+            title,
+            session,
+            connection,
+            rows: Vec::new(),
+            last_frame: 0,
+            metrics: None,
+            selection: None,
+            clipboard: None,
+            focused: false,
+            focus_on_show: true,
+            preedit: String::new(),
+            scroll_remainder: 0.0,
+            input_busy: false,
+        }
+    }
+
+    pub(super) fn title(&self) -> &str {
+        &self.title
+    }
+
+    pub(super) fn connection_state(&self) -> State {
+        match self.session.frames.borrow().as_deref() {
+            None => State::Connecting,
+            Some(frame) if frame.exited => State::Ended,
+            Some(_) => State::Connected,
+        }
+    }
+
+    pub(super) fn close_label(&self) -> &'static str {
+        if self.connection.is_some() {
+            "Disconnect and close tab"
+        } else {
+            "Close tab"
+        }
+    }
+
+    pub(super) fn disconnect(&mut self) {
+        self.session.disconnect();
+        if let Some(connection) = self.connection.as_mut() {
+            connection.reset();
+        }
+    }
+
+    pub(super) fn request_focus(&mut self) {
+        self.session.set_visible(true);
+        self.focus_on_show = true;
+    }
+
+    pub(super) fn blur(&mut self) {
+        self.session.set_visible(false);
+        self.preedit.clear();
+        self.clipboard = None;
+        if let Some(connection) = self.connection.as_mut() {
+            connection.reset();
+        }
+        if self.focused {
+            self.send(Intent::Focus(false));
+            self.focused = false;
+        }
+    }
+
+    fn send(&mut self, intent: Intent) -> bool {
+        let accepted = self.session.intents.try_send(intent).is_ok();
+        self.input_busy = !accepted;
+        accepted
+    }
+
+    pub(super) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        settings: &AppearanceSettings,
+        palette: &ThemePalette,
+    ) {
+        let frame = self.session.frames.borrow_and_update().clone();
+        let (rect, response) = ui
+            .push_id(self.id, |ui| {
+                ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag())
+            })
+            .inner;
+        response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Other, true, &self.title));
+        let render = render_settings(settings, palette, ui.ctx().theme());
+        let Some(frame) = frame else {
+            ui.painter()
+                .rect_filled(rect, 0, to_color(render.default_background));
+            if let Some(connection) = self.connection.as_mut() {
+                connection.show(
+                    ui.painter(),
+                    rect,
+                    self.id,
+                    to_color(render.default_foreground),
+                );
+            }
+            return;
+        };
+        if std::mem::take(&mut self.focus_on_show) || response.clicked() || response.drag_started()
+        {
+            response.request_focus();
+        }
+        ui.memory_mut(|memory| {
+            memory.set_focus_lock_filter(
+                response.id,
+                egui::EventFilter {
+                    tab: true,
+                    horizontal_arrows: true,
+                    vertical_arrows: true,
+                    escape: true,
+                },
+            )
+        });
+
+        if frame.revision != self.last_frame {
+            self.selection = None;
+            self.last_frame = frame.revision;
+        }
+
+        let font = FontId::monospace(f32::from(settings.terminal_font_size));
+        let (advance, font_height) =
+            ui.fonts_mut(|fonts| (fonts.glyph_width(&font, 'M'), fonts.row_height(&font)));
+        let width = advance.max(1.0);
+        let line_scale = (f32::from(settings.terminal_line_height_percent) / 100.0).max(1.0);
+        let height = font_height.max(1.0) * line_scale;
+        let text_area = rect.shrink2(egui::vec2(8.0, 5.0));
+        let grid = Grid {
+            origin: text_area.min,
+            width,
+            height,
+        };
+        let scale = f64::from(ui.ctx().pixels_per_point());
+        if !frame.exited {
+            let metrics = TerminalGridMetrics::from_physical_cells(
+                (text_area.width() / width).floor() as usize,
+                (text_area.height() / height).floor() as usize,
+                f64::from(width) * scale,
+                f64::from(height) * scale,
+            );
+            if let Some(metrics) = metrics.filter(|metrics| self.metrics != Some(*metrics)) {
+                if self.send(Intent::Resize(metrics)) {
+                    self.metrics = Some(metrics);
+                } else {
+                    ui.ctx()
+                        .request_repaint_after(std::time::Duration::from_millis(50));
+                }
+            }
+        }
+        let had_focus = self.focused;
+        self.interact(ui, &response, &frame, grid);
+        let painter = ui.painter().with_clip_rect(rect);
+        let renderer = TerminalRenderer::with_terminal_defaults(
+            render,
+            frame.terminal.foreground_color,
+            frame.terminal.background_color,
+        );
+        painter.rect_filled(rect, 0, to_color(renderer.background()));
+        let cursor = grid.cell(
+            frame.terminal.cursor_row,
+            frame.terminal.cursor_column,
+            frame.terminal.cursor_cells.max(1),
+        );
+        self.paint_rows(
+            &painter.with_clip_rect(text_area),
+            ui.ctx(),
+            &frame.terminal,
+            &renderer,
+            grid,
+            &font,
+        );
+        if frame.terminal.cursor_visible && !frame.exited {
+            let should_blink =
+                self.focused && settings.terminal_cursor_blink && frame.terminal.cursor_blinking;
+            if !should_blink || blink_on(ui.ctx(), TerminalBlink::Slow) {
+                let color = to_color(renderer.cursor_color(frame.terminal.cursor_color));
+                paint_cursor(
+                    &painter.with_clip_rect(text_area),
+                    cursor,
+                    frame.terminal.cursor_shape,
+                    color,
+                    self.focused,
+                );
+            }
+        }
+        if self.focused && !frame.exited {
+            ui.output_mut(|output| {
+                output.ime = Some(egui::output::IMEOutput {
+                    purpose: egui::IMEPurpose::Terminal,
+                    rect,
+                    cursor_rect: Rect::from_min_size(cursor.min, egui::vec2(1.0, cursor.height())),
+                    should_interrupt_composition: !had_focus,
+                });
+            });
+            if !self.preedit.is_empty() {
+                let galley = painter.layout_no_wrap(
+                    self.preedit.clone(),
+                    font.clone(),
+                    to_color(renderer.foreground()),
+                );
+                let area = Rect::from_min_size(cursor.min, galley.size());
+                painter.rect_filled(area, 0, to_color(renderer.background()));
+                painter.galley(cursor.min, galley, Color32::PLACEHOLDER);
+                painter.hline(
+                    area.x_range(),
+                    area.bottom(),
+                    Stroke::new(1.0, to_color(renderer.foreground())),
+                );
+            }
+        }
+        if let Some(notice) = frame
+            .notice
+            .as_deref()
+            .or(self.input_busy.then_some("Terminal input is busy."))
+        {
+            let notice = painter.layout(
+                notice.to_owned(),
+                FontId::monospace(12.0),
+                to_color(renderer.foreground()),
+                (rect.width() - 20.0).max(1.0),
+            );
+            let pos = rect.right_bottom() - notice.size() - egui::vec2(8.0, 6.0);
+            painter.rect_filled(
+                Rect::from_min_size(pos, notice.size()).expand(4.0),
+                4,
+                to_color(renderer.background()),
+            );
+            painter.galley(pos, notice, Color32::PLACEHOLDER);
+        }
+    }
+
+    fn interact(&mut self, ui: &egui::Ui, response: &egui::Response, frame: &Frame, grid: Grid) {
+        if let Some(clipboard) = &mut self.clipboard {
+            match clipboard.try_recv() {
+                Ok(text) => {
+                    if !text.is_empty() {
+                        ui.ctx().copy_text(text);
+                    }
+                    self.clipboard = None;
+                }
+                Err(oneshot::error::TryRecvError::Closed) => self.clipboard = None,
+                Err(oneshot::error::TryRecvError::Empty) => {}
+            }
+        }
+        if frame.exited {
+            return;
+        }
+        let focused = response.has_focus() && ui.input(|input| input.focused);
+        let gained_focus = focused && !self.focused;
+        if focused != self.focused && self.send(Intent::Focus(focused)) {
+            self.focused = focused;
+            if !focused {
+                self.preedit.clear();
+            }
+        }
+        if response.hovered() {
+            let scroll = ui.input(|input| input.smooth_scroll_delta.y);
+            self.scroll_remainder += scroll / grid.height;
+            let rows = self.scroll_remainder.trunc() as i32;
+            if rows != 0 && self.send(Intent::Scroll(rows.clamp(-100, 100))) {
+                self.scroll_remainder -= rows as f32;
+            }
+        }
+        if let Some(pointer) = response.interact_pointer_pos() {
+            let end = grid.hit(pointer, &frame.terminal);
+            if response.drag_started() {
+                let anchor = ui
+                    .input(|input| input.pointer.press_origin())
+                    .unwrap_or(pointer);
+                self.selection = Some(Selection {
+                    start: grid.hit(anchor, &frame.terminal),
+                    end,
+                });
+            } else if response.dragged()
+                && let Some(selection) = self.selection.as_mut()
+            {
+                selection.end = end;
+            } else if response.clicked() {
+                self.selection = None;
+            }
+        }
+        if focused {
+            let events: Vec<_> = ui.input_mut(|input| {
+                input
+                    .events
+                    .extract_if(.., |event| {
+                        matches!(
+                            event,
+                            egui::Event::Key { .. }
+                                | egui::Event::Text(_)
+                                | egui::Event::Ime(_)
+                                | egui::Event::Copy
+                                | egui::Event::Cut
+                                | egui::Event::Paste(_)
+                        )
+                    })
+                    .collect()
+            });
+            for event in events {
+                if gained_focus && matches!(event, egui::Event::Ime(_)) {
+                    continue;
+                }
+                self.input(event, frame.revision);
+            }
+        }
+    }
+
+    fn input(&mut self, event: egui::Event, revision: u64) {
+        match event {
+            egui::Event::Text(text)
+                if self.preedit.is_empty() && text.len() <= TERMINAL_INPUT_CHUNK_BYTES =>
+            {
+                self.send(Intent::Commit(text));
+            }
+            egui::Event::Ime(egui::ImeEvent::Preedit { text, .. }) => {
+                self.preedit = if text.len() <= TERMINAL_INPUT_CHUNK_BYTES {
+                    text
+                } else {
+                    String::new()
+                };
+            }
+            egui::Event::Ime(egui::ImeEvent::Commit(text)) => {
+                self.preedit.clear();
+                if text.len() <= TERMINAL_INPUT_CHUNK_BYTES {
+                    self.send(Intent::Commit(text));
+                }
+            }
+            egui::Event::Paste(text) if text.len() <= TERMINAL_PASTE_MAX_BYTES => {
+                self.send(Intent::Paste(text));
+            }
+            egui::Event::Copy => {
+                if let Some(selection) = self.selection {
+                    let (reply, receive) = oneshot::channel();
+                    if self.send(Intent::Copy {
+                        revision,
+                        selection,
+                        reply,
+                    }) {
+                        self.clipboard = Some(receive);
+                    }
+                } else if !cfg!(target_os = "macos") {
+                    self.control("c");
+                }
+            }
+            egui::Event::Cut if !cfg!(target_os = "macos") => self.control("x"),
+            egui::Event::Key {
+                key,
+                pressed: true,
+                modifiers,
+                ..
+            } if self.preedit.is_empty() => {
+                if let Some(key) = terminal_key(key, modifiers.ctrl)
+                    && !modifiers.mac_cmd
+                {
+                    self.send(Intent::Key(
+                        key,
+                        TerminalModifiers {
+                            alt: modifiers.alt,
+                            control: modifiers.ctrl,
+                            shift: modifiers.shift,
+                            meta: false,
+                        },
+                    ));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn control(&mut self, letter: &str) {
+        self.send(Intent::Key(
+            TerminalKey::Text(letter.into()),
+            TerminalModifiers {
+                control: true,
+                ..TerminalModifiers::default()
+            },
+        ));
+    }
+
+    fn paint_rows(
+        &mut self,
+        painter: &egui::Painter,
+        ctx: &egui::Context,
+        snapshot: &TerminalSnapshot,
+        renderer: &TerminalRenderer,
+        grid: Grid,
+        font: &FontId,
+    ) {
+        self.rows.truncate(snapshot.lines.len());
+        for (row, source) in snapshot.lines.iter().enumerate() {
+            let cached = self.rows.get(row);
+            if cached.is_none_or(|(old, line)| {
+                !Arc::ptr_eq(old, source) || line.render_cache_key != renderer.cache_key()
+            }) {
+                let next = (source.clone(), renderer.render_line(source));
+                if row == self.rows.len() {
+                    self.rows.push(next);
+                } else {
+                    self.rows[row] = next;
+                }
+            }
+            let line = &self.rows[row].1;
+            for run in &line.backgrounds {
+                painter.rect_filled(
+                    grid.cell(row, run.column, run.cells),
+                    0,
+                    to_color(run.background),
+                );
+            }
+            if let Some((column, cells)) = self
+                .selection
+                .and_then(|selection| selection_row(selection, row, snapshot.max_columns))
+            {
+                painter.rect_filled(
+                    grid.cell(row, column, cells),
+                    0,
+                    to_color(renderer.selection_background()),
+                );
+            }
+            for run in &line.runs {
+                if run.text.trim().is_empty() || !blink_on(ctx, run.blink) {
+                    continue;
+                }
+                let mut font = font.clone();
+                if run.bold {
+                    font.family = FontFamily::Name("AxSSH bold".into());
+                }
+                let cell = grid.cell(row, run.column, run.cells);
+                painter.with_clip_rect(cell).text(
+                    cell.left_center(),
+                    egui::Align2::LEFT_CENTER,
+                    &run.text,
+                    font,
+                    to_color(run.foreground),
+                );
+            }
+            for run in &line.decorations {
+                if blink_on(ctx, run.blink) {
+                    let cell = grid.cell(row, run.column, run.cells);
+                    let y = if run.strikethrough {
+                        cell.center().y
+                    } else {
+                        cell.bottom() - 1.0
+                    };
+                    painter.hline(
+                        cell.x_range(),
+                        y,
+                        Stroke::new(1.0, to_color(run.foreground)),
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Grid {
+    origin: Pos2,
+    width: f32,
+    height: f32,
+}
+
+impl Grid {
+    fn cell(self, row: usize, column: usize, cells: usize) -> Rect {
+        let origin = self.origin + Vec2::new(column as f32 * self.width, row as f32 * self.height);
+        Rect::from_min_size(origin, egui::vec2(cells as f32 * self.width, self.height))
+    }
+
+    fn hit(self, pos: Pos2, snapshot: &TerminalSnapshot) -> Cell {
+        let offset = pos - self.origin;
+        let row = ((offset.y / self.height) as usize).min(snapshot.lines.len().saturating_sub(1));
+        let column = ((offset.x / self.width) as usize).min(snapshot.max_columns.saturating_sub(1));
+        (row, column)
+    }
+}
+
+fn selection_row(selection: Selection, row: usize, columns: usize) -> Option<(usize, usize)> {
+    let first = selection.start.min(selection.end);
+    let last = selection.start.max(selection.end);
+    if !(first.0..=last.0).contains(&row) {
+        return None;
+    }
+    let left = if row == first.0 { first.1 } else { 0 };
+    let right = if row == last.0 { last.1 + 1 } else { columns };
+    Some((left, right.saturating_sub(left)))
+}
+
+fn paint_cursor(
+    painter: &egui::Painter,
+    cell: Rect,
+    shape: TerminalCursorShape,
+    color: Color32,
+    focused: bool,
+) {
+    if !focused || shape == TerminalCursorShape::HollowBlock {
+        painter.rect_stroke(cell, 0, Stroke::new(1.0, color), egui::StrokeKind::Inside);
+    } else {
+        let rect = match shape {
+            TerminalCursorShape::Underline => {
+                Rect::from_min_max(cell.left_bottom() - egui::vec2(0.0, 2.0), cell.max)
+            }
+            TerminalCursorShape::Beam => {
+                Rect::from_min_size(cell.min, egui::vec2(2.0, cell.height()))
+            }
+            _ => cell,
+        };
+        painter.rect_filled(
+            rect,
+            0,
+            if shape == TerminalCursorShape::Block {
+                color.gamma_multiply(0.62)
+            } else {
+                color
+            },
+        );
+    }
+}
+
+fn blink_on(ctx: &egui::Context, blink: TerminalBlink) -> bool {
+    let half_period = match blink {
+        TerminalBlink::None => return true,
+        TerminalBlink::Slow => 0.5,
+        TerminalBlink::Rapid => 0.25,
+    };
+    let now = ctx.input(|input| input.time);
+    ctx.request_repaint_after(std::time::Duration::from_secs_f64(
+        half_period - now.rem_euclid(half_period),
+    ));
+    now.rem_euclid(2.0 * half_period) < half_period
+}
+
+pub(super) fn render_settings(
+    settings: &AppearanceSettings,
+    palette: &ThemePalette,
+    theme: egui::Theme,
+) -> TerminalRenderSettings {
+    let scheme = if theme == egui::Theme::Light {
+        TerminalColorScheme::Light
+    } else {
+        settings.terminal_color_scheme
+    };
+    let semantic = &settings.terminal_semantic_colors;
+    TerminalRenderSettings {
+        color_scheme: scheme,
+        default_foreground: from_color(super::color(&palette.terminal_foreground)),
+        default_background: from_color(super::color(&palette.terminal_background)),
+        selection_background: from_color(super::color(&palette.terminal_selection)),
+        text_brightness: f64::from(settings.terminal_text_brightness_percent) / 100.0,
+        bright_bold_text: settings.bright_bold_text,
+        semantic_highlighting: settings.terminal_semantic_highlighting,
+        semantic_colors: SemanticColorOverrides {
+            success: Color32::from_hex(&semantic.success).ok().map(from_color),
+            info: Color32::from_hex(&semantic.info).ok().map(from_color),
+            warning: Color32::from_hex(&semantic.warning).ok().map(from_color),
+            error: Color32::from_hex(&semantic.error).ok().map(from_color),
+        },
+    }
+}
+
+fn from_color(color: Color32) -> RgbColor {
+    RgbColor::new(color.r(), color.g(), color.b())
+}
+
+fn to_color(color: RgbColor) -> Color32 {
+    Color32::from_rgb(color.red, color.green, color.blue)
+}
+
+fn terminal_key(key: egui::Key, control: bool) -> Option<TerminalKey> {
+    use egui::Key;
+    Some(match key {
+        Key::Enter => TerminalKey::Return,
+        Key::Backspace => TerminalKey::Backspace,
+        Key::Tab => TerminalKey::Tab,
+        Key::Escape => TerminalKey::Escape,
+        Key::ArrowUp => TerminalKey::Up,
+        Key::ArrowDown => TerminalKey::Down,
+        Key::ArrowLeft => TerminalKey::Left,
+        Key::ArrowRight => TerminalKey::Right,
+        Key::Insert => TerminalKey::Insert,
+        Key::Delete => TerminalKey::Delete,
+        Key::Home => TerminalKey::Home,
+        Key::End => TerminalKey::End,
+        Key::PageUp => TerminalKey::PageUp,
+        Key::PageDown => TerminalKey::PageDown,
+        _ => {
+            let name = key.symbol_or_name();
+            if let Some(function) = name
+                .strip_prefix('F')
+                .and_then(|value| value.parse::<u8>().ok())
+            {
+                TerminalKey::Function(function)
+            } else if control && key == Key::Space {
+                TerminalKey::Text(" ".into())
+            } else if control && name.len() == 1 {
+                TerminalKey::Text(name.to_ascii_lowercase())
+            } else {
+                return None;
+            }
+        }
+    })
+}
