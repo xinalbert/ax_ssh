@@ -56,6 +56,7 @@ axssh-transport  -> axssh-core, axssh-config, axssh-media, axssh-terminal
 | `vendor/softbuffer/` | 锁定 softbuffer 0.4.8 的跨平台 software surface 本地补丁 | 修改 damage 能力、平台 present、macOS DPI 或升级 softbuffer 时 | `DamageSupport` 描述矩形、bounding rectangle、tiles、driver-dependent、full-frame 和 lock-time 消费方式；backend 映射覆盖 Win32/Wayland/X11/KMS/Web/Android/Orbital/Core Graphics。Win32 surface 在失效时重置 buffer age；macOS 另保留持久 framebuffer、失效状态和 damage-aware CoreAnimation presentation layer；只接收有界、opaque、可注销的窗口几何提示，不得承载 terminal/session/SSH 状态、凭据或 transport，也不引入应用层 tile/partition model |
 | `.agents/` | 项目级 Codex skills 和按需加载的工程规范 | 修改 Rust、Slint、应用边界或 SSH 安全契约时 | 根 `AGENTS.md` 保留硬约束，细则放入 references |
 | `docs/` | 架构、开发、审计和实施记录 | 修改边界、命令或计划时 | 双语页面保持结构对齐 |
+| `docs/egui-migration/` | egui 前端迁移计划 | 核对迁移阶段、交付物或验收范围时 | 中英文计划共用 E0–E7 阶段编号。 [中文计划](../egui-migration/plan.zh.md) |
 | `.github/workflows/`、`.github/actions/` | 三平台 CI、日期 tag 自动发布和多平台 GitHub Release | 修改工具链、缓存、版本或打包/发布门禁时 | 发布者用版本脚本同步元数据并推送 annotated 日期 tag；匹配 `20*-*-*` 的 tag push 直接进入 Release，先校验 annotated tag 和版本元数据，再构建 Windows/Linux/macOS 资产并发布；CI 只为默认分支保存共享 cache，不 checkout 或打包参考子模块 |
 | `scripts/` | 发布日期解析、Highlights、Cargo/lock/plist 同步及原生临时签名回归 | 调整 tag 格式、发布日期、发行元数据或 macOS 签名时 | 公开 tag 为 `YYYY-MM-DD[-N]`；首发 Cargo/Debian/macOS short 为 `YYYY.M.D`、macOS build 为 `YYYYMMDD`，修订 Cargo 为 `YYYY.M.D+N`、Debian 为 `YYYY.M.D-N`、macOS build 为 `YYYYMMDD.N`；Highlights 接收已成功发布的上一日期 tag 作为优先基线，并回退到 tag Git 历史推断 |
 | `third_package/axshell` | 仅供产品/行为参考的 Git 子模块 | 需要核对参考行为时 | 不进入 Cargo workspace 或 build graph |

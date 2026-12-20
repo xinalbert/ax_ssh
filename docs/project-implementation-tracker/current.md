@@ -33,6 +33,8 @@
 
 ## 活动计划
 
+egui 迁移计划已登记，覆盖预览回归、会话与设置、终端、工作区、SFTP、SSH 工具、桌面集成及发布评估。首批安排 E0 的终端能力声明和 E1 的新建 SSH 会话流程。 [egui 迁移计划](../egui-migration/plan.zh.md)
+
 性能修复 `20261207-ssh-sftp-responsiveness` 已接入分批文件 I/O、并行退出收尾及 SSH 输入后的短合批，8 路续传上传和 SSH worker 回环对照通过。前台呈现、10 GiB 吞吐和实际退出续传待复测。 [12 月实施记录](changes/2026/12.md#2026-12-07-ssh-回显与-sftp-退出修复)
 
 | Step | Status | Deliverable | Verification | Notes |

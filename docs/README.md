@@ -31,6 +31,7 @@ languages have quick guides matching the README language badges.
   security contracts, and staged scope
 - [Development](development.md): toolchain, commands, change rules, and
   verification boundaries
+- Frontend migration order, deliverables, and acceptance criteria. [egui migration plan](egui-migration/plan.md)
 - [Behavior coverage](coverage.md): reproducible LCOV reports and controller/worker test boundaries
 
 ## Project records
