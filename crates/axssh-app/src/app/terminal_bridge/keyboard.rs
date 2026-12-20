@@ -42,7 +42,7 @@ pub(super) fn record_native_key(
     });
 }
 
-/// Slint 1.18.1 has no key mapping for these non-text native events.
+/// Slint has no key mapping for these non-text native events.
 pub(super) fn only_native_delivery(event: &KeyEvent) -> bool {
     matches!(
         event.logical_key,

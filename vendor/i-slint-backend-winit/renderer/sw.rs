@@ -73,8 +73,11 @@ impl TargetPixel for SoftBufferPixel {
 
 impl WinitSoftwareRenderer {
     pub fn new_suspended(
-        _shared_backend_data: &Rc<crate::SharedBackendData>,
+        shared_backend_data: &Rc<crate::SharedBackendData>,
     ) -> Result<Box<dyn WinitCompatibleRenderer>, PlatformError> {
+        if shared_backend_data.requested_graphics_api.is_some() {
+            return Err("The software renderer doesn't support a graphics API selection".into());
+        }
         Ok(Box::new(Self {
             renderer: SoftwareRenderer::new(),
             _context: RefCell::new(None),
@@ -221,15 +224,14 @@ impl super::WinitCompatibleRenderer for WinitSoftwareRenderer {
         &self,
         active_event_loop: &ActiveEventLoop,
         window_attributes: winit::window::WindowAttributes,
+        _window_adapter_weak: std::rc::Weak<crate::winitwindowadapter::WinitWindowAdapter>,
     ) -> Result<Arc<winit::window::Window>, PlatformError> {
         let winit_window =
-            active_event_loop
-                .create_window(window_attributes)
-                .map_err(|winit_os_error| {
-                    PlatformError::from(format!(
-                        "Error creating native window for software rendering: {winit_os_error}"
-                    ))
-                })?;
+            active_event_loop.create_window(window_attributes).map_err(|winit_os_error| {
+                PlatformError::from(format!(
+                    "Error creating native window for software rendering: {winit_os_error}"
+                ))
+            })?;
         let winit_window = Arc::new(winit_window);
 
         let context = softbuffer::Context::new(winit_window.clone())

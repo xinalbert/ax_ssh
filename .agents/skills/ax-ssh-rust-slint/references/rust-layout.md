@@ -3,7 +3,7 @@
 ## Toolchain Baseline
 
 - Use Rust edition 2024.
-- Preserve `rust-version = "1.92.0"` until dependency and CI evidence supports
+- Preserve `rust-version = "1.95.0"` until dependency and CI evidence supports
   a deliberate MSRV change. A newer local stable compiler does not raise MSRV.
 - Treat `Cargo.toml` as direct dependency intent and `Cargo.lock` as the
   reproducible application resolution. Keep CI and validation locked.

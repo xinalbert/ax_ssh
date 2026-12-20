@@ -1746,7 +1746,7 @@ SFTP 工具栏上下各留 2px，图标与文字作为整体居中。调用方�
 会话标题/字段标签、Settings 标签、下拉值/选项、菜单标签、SFTP 列、弹窗标签和空输入占位说明
 统一复用 `ElidedLabel`；占位提示只传说明，绝不传入编辑正文或秘密值。标签放在重叠的指针
 处理层之上，让 Tooltip 观察 hover 而不接管点击或焦点。`ElidedTooltipContent` 从同一份有界文字
-测量和内边距派生最小、首选与最大尺寸，实际尺寸遵循这些约束。Slint 1.18.1 会给自定义内容包装标准 tooltip
+测量和内边距派生最小、首选与最大尺寸，实际尺寸遵循这些约束。Slint 1.19.1 会给自定义内容包装标准 tooltip
 外框。内容在与外框完全相同的尺寸上使用应用主题的 tooltip 背景、边框和文字 token，完整覆盖标准
 widget 表面，避免出现平台默认颜色的边缘；长路径、多行摘要和短标签的外框都遵循同一内容尺寸上限。这些 UI
 局部值不会进入 Rust、持久化、diagnostics、worker 或 transport。
@@ -1759,7 +1759,7 @@ IME、键盘焦点、可访问性以及 Copy、Cut、Paste、Select All 快捷�
 macOS 物理 Control（Slint 的 meta）将 A/E、B/F、H/D、多行 P/N 转成标准段落、grapheme、删除和可视行事件；
 普通移动的 Shift 保留原生选区锚点。Windows/Linux 事件以及 macOS Command/Option 继续由原生编辑处理。
 密码的复制/剪切/全选保护在 callback 注册前仍由共享内核执行，适配器再次校验秘密策略并禁止扩展选区。
-只读删除和 IME 组合态中的新增动作会被消费且不编辑。适配器集中使用锁定 i-slint-core 1.18.1 的焦点/item
+只读删除和 IME 组合态中的新增动作会被消费且不编辑。适配器集中使用锁定 i-slint-core 1.19.1 的焦点/item
 事件边界，只调用聚焦 TextInput，不重新分发全局事件、不走终端路由，也不另存文本、光标或撤销栈。
 升级 Slint 时必须核对该边界并重跑 Unicode、反向选区、撤销、IME 和密码剪贴板回归。
 `crates/axssh-app/ui/components/secret-text-input.slint` 是 SSH 密码、保险库口令和私钥 passphrase 专用的
@@ -1789,10 +1789,8 @@ macOS 物理 Control（Slint 的 meta）将 A/E、B/F、H/D、多行 P/N 转成�
 紧凑与非紧凑文字内容也固定保留两套子树，设置切换时只改变可见性，避免重建整行 item tree。
 Skia/FemtoVG 可保留行图像，software renderer 没有等价 layer cache；因此该选项默认关闭，需同时测量
 CPU 和图形内存后再决定是否启用。
-锁定的 Skia 1.18.1 renderer 在 `vendor/i-slint-renderer-skia/` 保留一个本地补丁：
-`free_graphics_resources` 在销毁组件时，与 image、path、text 缓存一起清除该组件的 `layer_cache`。
-上游 1.17.1 和 1.18.1 均漏掉了逐组件清理；启用行缓存后，终端行 repeater 的旧 GPU 图像可能在窗口
-持续打开期间仍被缓存持有。窗口 suspend 仍会清空所有 renderer 缓存；本补丁覆盖窗口存活期间的清理路径。
+官方 Skia 1.19.1 renderer 在 `free_graphics_resources` 中与 image、path、text 缓存一起清除
+被销毁组件的 `layer_cache`。这覆盖窗口仍打开、终端行 repeater 已销毁的场景。
 终端网格现在只使用一个有界的 Slint repeater，直接遍历 `TerminalRenderLine`。
 Rust 保留外层行 model 以及嵌套的 run/background/decoration model。`TerminalSnapshot` 携带实际变化的可见行号，
 因此普通输出只渲染并通知这些行；首帧、视口几何变化、full damage 和渲染 key 变化才回退到有界的整行更新。
@@ -1801,8 +1799,8 @@ Rust 保留外层行 model 以及嵌套的 run/background/decoration model。`Te
 仍共用一套行坐标；行 model 更新也不等于 framebuffer partial present。`TerminalModel` 的上游 `TermDamage` 负责
 产生变化行列表，Slint renderer 仍会访问保留的 item tree 并维护自身 dirty region。
 
-锁定的 Slint 1.18.1 winit software backend 在 `vendor/i-slint-backend-winit/` 中携带本地补丁，把每个物理
-脏矩形直接转发给 softbuffer，不再合并成一个 bounding box。macOS `softbuffer` CoreGraphics backend 持有
+Slint 1.19.1 的 winit software backend 逐个转发物理脏矩形。`vendor/i-slint-backend-winit/`
+保留与本地 softbuffer 的呈现适配和窗口补丁。macOS `softbuffer` CoreGraphics backend 持有
 一个持久 CPU framebuffer，并把 presentation surface 划分为安全的 Core Animation layer。`TerminalPane` 以逻辑坐标
 发布终端 pane 几何，backend 边界再转换为物理像素；pane 区域内的 layer 覆盖整个 pane 宽度，垂直边界落在设置的
 终端行高倍数上。pane 只上报从顶边开始的完整顶部对齐终端行，底部小数余量留给 fallback；sidebar、tab 和未上报区域使用固定 256×128 物理像素的 fallback grid。`present_with_damage` 将

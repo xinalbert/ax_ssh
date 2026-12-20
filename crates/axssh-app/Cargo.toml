@@ -19,7 +19,7 @@ directories.workspace = true
 fontdb = "0.24.0"
 icu_properties.workspace = true
 image.workspace = true
-i-slint-core = "=1.18.1"
+i-slint-core = "=1.19.1"
 jiff.workspace = true
 notify = "=9.0.0"
 regex.workspace = true
@@ -63,7 +63,7 @@ objc2-uniform-type-identifiers = { version = "0.3.2", default-features = false, 
 raw-window-handle = "0.6.2"
 
 [build-dependencies]
-slint-build = "1.18.1"
+slint-build = "=1.19.1"
 ttf-parser = "0.25.1"
 
 [dev-dependencies]

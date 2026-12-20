@@ -104,7 +104,7 @@ pub(super) fn handle_menu_action(window: &slint::Window, action: &str) -> bool {
     let input = input.as_pin_ref();
     let secret = input.input_type() == InputType::Password;
     match action {
-        "copy" if !secret => input.copy(&adapter, &focused),
+        "copy" if !secret => input.copy(&adapter),
         "paste" if !input.read_only() => input.paste(&adapter, &focused),
         "select-all" if !secret => input.select_all(&adapter, &focused),
         _ => {}

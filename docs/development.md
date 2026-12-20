@@ -4,7 +4,7 @@
 
 ## Requirements
 
-- Rust `1.92.0` or newer
+- Rust `1.95.0` or newer
 - Cargo
 - A desktop backend supported by Slint's winit backend
 - Target-platform serial drivers and device permissions for real Serial tests
@@ -47,7 +47,7 @@ and its build inputs.
 The lockfile uses Tokio 1.54.2, arboard 3.7.0, serde_json 1.0.157, uuid 1.29.3,
 notify 9.0.0, russh 0.66.2, russh-sftp 4.0.0, rubato 5.1.1, rand 0.10.5, and
 base64 0.23.1. notify 9.0.0 requires Rust 1.91. Slint and its local patches
-stay on 1.18.1 for the Rust 1.92 baseline. CPAL stays on 0.17.3 for macOS 11
+use 1.19.1 with a Rust 1.95 baseline. CPAL stays on 0.17.3 for macOS 11
 support.
 
 The audio worker uses rubato's `Fft` with `FixedSync::Both` and borrowed planar
@@ -188,10 +188,12 @@ not include raw shader source emitted directly by Skia; attach the matching
 mode when present. `1`, `true`, `yes`, and `on` select the damage backing store;
 any other value selects the layer-image fallback for that process.
 
-The repository patches the locked `i-slint-backend-winit` and `softbuffer`
-sources under `vendor/`. The winit patch forwards the renderer's individual
-damage rectangles. On macOS, the softbuffer patch keeps one persistent CPU
-framebuffer and presents it through fixed 256x128-physical-pixel CoreAnimation
+The repository patches the Slint 1.19.1 winit backend and `softbuffer` 0.4.8
+under `vendor/`. The winit patch preserves the upstream renderer's individual
+damage rectangles and adds invalidation, full-frame fallback, and native
+input handling. The Skia renderer uses the official package. On macOS, the
+softbuffer patch keeps one persistent CPU framebuffer and presents it through
+fixed 256x128-physical-pixel CoreAnimation
 tiles. Only tiles intersecting a damage rectangle receive a new owned
 `CGImage`; the first frame, resize, Retina scale change, occlusion, and restore
 refresh every tile. This is intentionally kept below the Slint application API
@@ -354,7 +356,7 @@ and review the callbacks forwarded by `crates/axssh-terminal/src/terminal/protoc
   use `Cmd` on macOS and `Ctrl+Shift` elsewhere. Global UI commands use native
   menu accelerators, which Slint handles before terminal input; do not assign a
   UI command to a terminal-control chord required by the user's workflow. The
-  locked Slint 1.18.1 swaps Command/Control modifier fields on Apple platforms. While handling a
+  locked Slint 1.19.1 swaps Command/Control modifier fields on Apple platforms. While handling a
   macOS keyboard event, `crates/axssh-app/src/app.rs` must use AppKit's current physical
   modifier state before shortcut matching or terminal encoding, so either
   Control key has the same meaning even when Slint misses a side-specific

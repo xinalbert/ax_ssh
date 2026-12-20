@@ -4,7 +4,7 @@
 
 ## 环境要求
 
-- Rust `1.92.0` 或更高版本
+- Rust `1.95.0` 或更高版本
 - Cargo
 - Slint winit 后端支持的桌面环境
 - 实机 Serial 测试所需的目标平台驱动和设备权限
@@ -41,8 +41,8 @@ macOS 麦克风测试应运行含麦克风用途声明的打包 `.app`；
 
 锁文件使用 Tokio 1.54.2、arboard 3.7.0、serde_json 1.0.157、uuid 1.29.3、
 notify 9.0.0、russh 0.66.2、russh-sftp 4.0.0、rubato 5.1.1、rand 0.10.5 和
-base64 0.23.1。notify 9.0.0 要求 Rust 1.91。Slint 及其本地补丁保持 1.18.1，
-以支持 Rust 1.92 基线。CPAL 保持 0.17.3，以支持 macOS 11。
+base64 0.23.1。notify 9.0.0 要求 Rust 1.91。Slint 及其 winit 补丁使用 1.19.1，
+Rust 最低版本为 1.95。CPAL 保持 0.17.3，以支持 macOS 11。
 
 音频 worker 使用 rubato 的 `Fft`、`FixedSync::Both` 和借用的平面缓冲适配器，
 保留预分配处理缓冲、起始延迟移除、尾部排空和最终包补零。测试对照上游整段转换结果检查
@@ -151,8 +151,9 @@ source；报告此类故障时，请同时提供对应的 `ax_ssh::diagnostics` 
 存在 `AXSSH_EXPERIMENT_CA_BACKING_STORE` 时，它会覆盖已保存的 Software presentation：`1`、
 `true`、`yes` 和 `on` 选择脏区 backing store，其它值为当前进程选择图层图像回退路径。
 
-仓库在 `vendor/` 下维护锁定 `i-slint-backend-winit` 和 `softbuffer` 的本地补丁。winit 补丁转发
-renderer 产生的每个独立 damage 矩形；macOS softbuffer 补丁保留一个持久 CPU framebuffer，并通过固定的
+仓库在 `vendor/` 下维护 Slint 1.19.1 winit backend 和 `softbuffer` 0.4.8 的本地补丁。
+winit 沿用官方的逐矩形脏区呈现，并补充 surface 失效、整帧回退和原生输入处理。Skia 使用官方发布包。
+macOS softbuffer 补丁保留一个持久 CPU framebuffer，并通过固定的
 256x128 物理像素 CoreAnimation tile 提交。只有与 damage 相交的 tile 才创建新的、独立拥有的 `CGImage`；
 首帧、resize、Retina scale、occlusion 和恢复会刷新全部 tile。补丁位于 Slint 应用 API 之下，因此终端 model
 和 UI 契约不依赖 backend 专用类型。升级 Slint 或 softbuffer 时必须重新核对并重新采样，且继续保留这些补丁的
@@ -255,7 +256,7 @@ Software presentation 选择器和 pane layout hint 仍只属于 macOS。
 - 所有平台都要把未分配的 Ctrl 组合留给获得焦点的 PTY，包括 `Ctrl+C` 和 tmux 前缀；
   终端剪贴板默认键在 macOS 使用 `Cmd`，其他平台使用 `Ctrl+Shift`。全局 UI 命令使用
   Slint 在终端输入前处理的原生菜单 accelerator；不要把工作流需要的终端控制组合分配给
-  UI 命令。锁定的 Slint 1.18.1 会在
+  UI 命令。锁定的 Slint 1.19.1 会在
   Apple 平台交换 Command/Control 修饰键字段。处理 macOS 键盘事件时，快捷键匹配或
   终端编码前必须在 `crates/axssh-app/src/app.rs` 读取 AppKit 当前物理修饰键状态，避免 Slint 漏掉某一侧
   `flagsChanged` 时左右 Control 语义不一致。

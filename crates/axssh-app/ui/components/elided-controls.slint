@@ -11,7 +11,7 @@ export component ElidedTooltipContent inherits Rectangle {
     private property <length> content-height:
         tooltip-label.preferred-height + 2 * Theme.space-sm;
 
-    // Slint 1.18.1 wraps custom content in its standard tooltip frame.
+    // Slint wraps custom content in its standard tooltip frame.
     // Its popup uses preferred size, so constrain that and actual size together.
     min-width: root.content-width;
     preferred-width: root.content-width;

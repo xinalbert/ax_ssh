@@ -210,7 +210,7 @@ fn shortcut_discovery_and_registration_invalidate_cached_choices_in_the_slint_co
             }),
             source_cache: Default::default(),
         };
-        let mut collection = slint::fontique_011::shared_collection();
+        let mut collection = slint::fontique_012::shared_collection();
         let missing = "AxSSH Missing Native Fixture";
         collection.register_fonts(
             fontique::Blob::new(Arc::new(

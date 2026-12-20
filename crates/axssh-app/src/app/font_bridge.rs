@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result};
 use slint::ComponentHandle;
-use slint::fontique_011::fontique;
+use slint::fontique_012::fontique;
 
 const MAX_FONT_FAMILY_CHARS: usize = 128;
 const MAX_FONT_OPTIONS: usize = 256;
@@ -135,7 +135,7 @@ pub(super) fn terminal_shortcut_font_families(primary: &str, generation: i32) ->
         {
             return names.clone();
         }
-        let mut collection = slint::fontique_011::shared_collection();
+        let mut collection = slint::fontique_012::shared_collection();
         state.capture_native(&mut collection);
         let system = state
             .native
@@ -170,7 +170,7 @@ pub(super) fn terminal_emoji_font_family() -> String {
     FAMILY.with(|family| {
         family
             .get_or_init(|| {
-                let mut collection = slint::fontique_011::shared_collection();
+                let mut collection = slint::fontique_012::shared_collection();
                 let id = collection
                     .generic_families(fontique::GenericFamily::Emoji)
                     .next();
@@ -488,7 +488,7 @@ impl FontRegistry {
         if self.registered_families.contains(font.family) {
             return Ok(());
         }
-        let mut collection = slint::fontique_011::shared_collection();
+        let mut collection = slint::fontique_012::shared_collection();
         let family = font.family;
         SHORTCUT_FONTS.with_borrow_mut(|state| state.capture_native(&mut collection));
         register_loaded_font_in_collection(&mut collection, font)?;
@@ -500,7 +500,7 @@ impl FontRegistry {
     }
 
     fn register_system_terminal_fallbacks(&mut self, families: &[String]) -> Result<()> {
-        let mut collection = slint::fontique_011::shared_collection();
+        let mut collection = slint::fontique_012::shared_collection();
         SHORTCUT_FONTS.with_borrow_mut(|state| state.capture_native(&mut collection));
         configure_terminal_fallbacks(&mut collection, families)?;
         SHORTCUT_FONTS.with_borrow_mut(|state| {

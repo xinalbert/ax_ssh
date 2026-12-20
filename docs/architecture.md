@@ -3169,7 +3169,7 @@ pointer handlers let Tooltip observe hover without claiming clicks or focus.
 `ElidedTooltipContent` derives minimum, preferred, and maximum dimensions from
 the same bounded text measurement and internal padding; actual size follows
 those constraints.
-Slint 1.18.1 wraps custom tooltip content in its standard frame. The content
+Slint 1.19.1 wraps custom tooltip content in its standard frame. The content
 uses the application tooltip background, border, and text tokens at the exact
 outer frame size, so the standard widget surface is fully covered and cannot
 introduce a platform-colored strip. Its outer size follows the same content
@@ -3193,7 +3193,7 @@ handling. Secret inputs retain local clipboard/select-all guards even before
 callback registration; the adapter rechecks their policy and suppresses selection
 extension. Recognized deletion in read-only fields and added actions during
 composition are consumed without editing. The adapter uses the pinned
-i-slint-core 1.18.1 focus/item event boundary to call only the focused TextInput,
+i-slint-core 1.19.1 focus/item event boundary to call only the focused TextInput,
 avoiding global redispatch, terminal routing, or a second text/cursor/undo store.
 Slint upgrades must verify that boundary and rerun Unicode, reverse-selection,
 undo, IME, and protected-clipboard regressions.
@@ -3249,13 +3249,10 @@ allocated and toggles visibility when the setting changes, avoiding a full row
 item-tree rebuild. Skia and FemtoVG can retain a row image;
 the software renderer has no equivalent layer cache, and the option is therefore
 disabled by default until CPU and graphics-memory measurements justify it.
-The locked Skia 1.18.1 renderer has a local patch under
-`vendor/i-slint-renderer-skia/`: `free_graphics_resources` removes each
-destroyed component from `layer_cache` alongside its image, path, and text
-caches. Upstream 1.17.1 and 1.18.1 omitted this per-component cleanup. A
-terminal row repeater can therefore leave old GPU-backed row images reachable
-while its window remains open when row caching is enabled. Window suspension
-still clears all renderer caches; this patch addresses the active-window path.
+The official Skia 1.19.1 renderer removes destroyed components from
+`layer_cache` alongside the image, path, and text caches in
+`free_graphics_resources`. This releases cached terminal rows while the window
+is still open.
 The terminal grid uses one bounded Slint repeater over `TerminalRenderLine`
 values. Rust keeps the outer line model and nested run/background/decoration
 models stable. `TerminalSnapshot` carries the changed visible row indexes, so a
@@ -3271,9 +3268,9 @@ remains responsible for producing the changed-row list, while Slint's own
 renderer continues to visit its retained item tree and track internal dirty
 regions.
 
-The locked Slint 1.18.1 winit software backend is patched under
-`vendor/i-slint-backend-winit/` to forward every physical dirty rectangle
-instead of collapsing them into one bounding box. The macOS `softbuffer`
+The Slint 1.19.1 winit software backend forwards individual physical dirty
+rectangles. The local copy in `vendor/i-slint-backend-winit/` carries the
+window and softbuffer presentation patches. The macOS `softbuffer`
 CoreGraphics backend keeps one persistent CPU framebuffer and partitions its
 presentation surface into safe Core Animation layers. `TerminalPane` reports
 terminal pane geometry in logical coordinates; the backend converts it to
