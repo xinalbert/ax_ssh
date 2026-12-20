@@ -385,10 +385,12 @@ fn decode(command: Command, encoded: &[u8]) -> Option<InlineImage> {
     }
     let pixels = (width * height) as usize;
     let rgba = match command.format {
-        24 if bytes.len() == pixels * 3 => bytes
-            .chunks_exact(3)
-            .flat_map(|pixel| [pixel[0], pixel[1], pixel[2], 255])
-            .collect(),
+        24 if bytes.len() == pixels * 3 => {
+            let (rgb, _) = bytes.as_chunks::<3>();
+            rgb.iter()
+                .flat_map(|&[red, green, blue]| [red, green, blue, 255])
+                .collect()
+        }
         32 if bytes.len() == pixels * 4 => bytes,
         _ => return None,
     };
