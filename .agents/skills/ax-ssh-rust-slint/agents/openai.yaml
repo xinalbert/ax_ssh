@@ -1,4 +1,4 @@
 interface:
-  display_name: "AxSSH Rust + Slint"
-  short_description: "Apply AxSSH Rust and Slint architecture rules"
-  default_prompt: "Use $ax-ssh-rust-slint to implement this AxSSH Rust and Slint change."
+  display_name: "AxSSH Rust and egui"
+  short_description: "Guide AxSSH Rust and egui frontend work"
+  default_prompt: "Use $ax-ssh-rust-slint to implement this AxSSH change on the egui frontend."

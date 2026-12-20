@@ -1,5 +1,8 @@
 # AxSSH Slint Guidelines
 
+Use this reference for the existing Slint frontend and its release compatibility.
+New frontend work on the `egui` branch uses [egui-guidelines.md](egui-guidelines.md).
+
 ## Version Rule
 
 Use the Slint version resolved by `Cargo.lock` as the executable API baseline;
@@ -9,8 +12,8 @@ and migration notes are updated together.
 
 ## Files And Exports
 
-- Compile only `crates/axssh-app/ui/app.slint` in `crates/axssh-app/build.rs` with
-  `slint_build::compile_with_config`.
+- With `slint-ui` enabled, compile only `crates/axssh-app/ui/app.slint` in
+  `crates/axssh-app/build.rs` with `slint_build::compile_with_config`.
 - Split cohesive reusable views into sibling `.slint` files and import them by
   relative path from the entry graph. Avoid a file per trivial element.
 - Export only the top-level component, DTO structs/enums, globals, and reusable

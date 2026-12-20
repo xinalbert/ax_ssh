@@ -1,9 +1,9 @@
 ---
 name: ax-ssh-rust-slint
-description: Implement and review AxSSH changes using the repository's Rust 2024 module layout, Slint UI architecture, Tokio task boundary, and russh security contract. Use for work on Cargo/build files, Rust modules under crates/, Slint files under crates/axssh-app/ui/, UI-to-worker data flow, SSH sessions, architecture docs, or reviews of those changes.
+description: Implement and review AxSSH Rust, egui, and SSH changes. Use for the egui migration, application and worker boundaries, Cargo configuration, architecture, and compatibility work on the existing Slint frontend.
 ---
 
-# AxSSH Rust And Slint
+# AxSSH Rust And egui
 
 Apply the repository's executable architecture rules without coupling the
 project to its reference checkout.
@@ -14,10 +14,13 @@ project to its reference checkout.
    `docs/project-implementation-tracker/project-map.md`.
 2. Read [rust-layout.md](references/rust-layout.md) completely for Cargo, Rust,
    module, API, error, concurrency, or test changes.
-3. Read [slint-guidelines.md](references/slint-guidelines.md) completely for
-   `.slint`, the app build script, UI models, callbacks, or event-loop work.
-4. Read both references for changes that cross the UI/application/worker
-   boundary. Read `docs/architecture*.md` before changing ownership or flow.
+3. Read [egui-guidelines.md](references/egui-guidelines.md) for frontend
+   development, feature migration, or egui build isolation. Read
+   [slint-guidelines.md](references/slint-guidelines.md) for compatibility work
+   that touches `.slint`, Slint models or callbacks, or Slint build logic.
+4. For shared UI/application/worker boundary changes, read the Rust reference
+   and the guidance for each affected frontend. Read `docs/architecture*.md`
+   before changing ownership or flow.
    For terminal targets, tmux click routing, or SFTP downloads triggered by
    terminal links, also read [terminal-links.md](references/terminal-links.md).
 5. Define the layer that owns the new state, operation, and lifetime. Keep the
@@ -32,11 +35,13 @@ project to its reference checkout.
 
 ## Architecture Decisions
 
-- Keep process setup in `crates/axssh-desktop/src/main.rs` and reusable domain and
-  transport code in its owning workspace crate. Keep the `ax_ssh` library entry
-  in `crates/axssh-desktop/src/lib.rs`.
-- Keep application state and Slint integration in `crates/axssh-app/`.
-  Declare generated types and compose callbacks in its `src/app.rs`.
+- Keep process setup in `crates/axssh-desktop/src/egui_main.rs` or the existing
+  `main.rs`. Keep the `ax_ssh` library entry in `crates/axssh-desktop/src/lib.rs`.
+- Implement new frontend work in `crates/axssh-app/src/egui_preview.rs` and its
+  children. Keep shared application behavior independent of the frontend.
+- Keep the compatibility Slint bridge and generated types in
+  `crates/axssh-app/src/app.rs` under `slint-ui`. The egui-only build must
+  exclude Slint dependencies and generated types.
 - Keep session and settings persistence in `crates/axssh-config/`.
 - Keep russh types and protocol state in `crates/axssh-transport/`.
 - Pass owned DTOs and commands between layers. Keep live handles, receivers,
@@ -55,15 +60,9 @@ project to its reference checkout.
 
 ## Verification
 
-Run focused checks first. For Rust or Slint changes, finish with:
-
-```bash
-cargo fmt --all -- --check
-cargo check --workspace --locked --offline
-cargo clippy --workspace --all-targets --locked --offline -- -D warnings
-cargo test --workspace --locked --offline
-git diff --check
-```
+Run focused checks first, then the required checks in `AGENTS.md`. For egui or
+shared changes, validate the egui-only build and its dependency tree separately
+from the default Slint configuration.
 
 For agent/document-only changes, validate relative Markdown links, run the
 skill and tracker validators, and run `git diff --check`. Also run Cargo check
