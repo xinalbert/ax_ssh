@@ -61,6 +61,16 @@
   ],
   [
     "SFTP",
+    "Temporary download folder",
+    "Enter an absolute local path or leave blank to use the AxSSH cache"
+  ],
+  [
+    "SFTP",
+    "Keep temporary downloads (days)",
+    "Expired copies are removed at startup and before new link downloads"
+  ],
+  [
+    "SFTP",
     "Bandwidth limit (MiB/s)",
     "Shared by uploads and downloads in each SFTP tab; 0 means unlimited"
   ],

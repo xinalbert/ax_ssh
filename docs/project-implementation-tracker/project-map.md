@@ -329,6 +329,7 @@ axssh-transport  -> axssh-core, axssh-config, axssh-media, axssh-terminal
 
 - 2026-12-02：`crates/axssh-terminal/src/terminal/shell.rs` 负责 OSC 7/133/633/9;4 字节解释、目录/命令归属与输出选区；`crates/axssh-app/src/app/terminal_bridge/targets.rs` 和 `crates/axssh-app/src/app/sftp_bridge/navigation.rs` 做窗口、实时 SSH 端点核对及 SFTP 列表定位。
 - 2026-12-02：`crates/axssh-terminal/src/terminal/hyperlinks.rs` 提供 OSC 8 URI 校验和可见网格命中。应用从 `crates/axssh-app/src/app/terminal_bridge/targets.rs` 按会话选择本地文件打开或同端点 SFTP。阻塞文件检查与打开位于 `crates/axssh-app/src/app/local_files.rs`。
+- 2026-12-19：`sftp_bridge/navigation.rs` 在同端点 companion 分页查找终端文件链接的目标。应用按当前连接的运行时传输 ID 打开已完成的副本。`config/settings/sftp.rs` 保存缓存父目录及保留天数，`sftp/transfer/cache.rs` 管理专用子目录、下载预留和到期清理。
 - 2026-11-29：P0F D20 活动页矩形编辑、共用双格边界与回归入口。
 - 2026-11-30：新增 P1 交互式工具核心计划入口。
 - 2026-11-30：复杂文字排版回归加入古木基文跨 ANSI 前景色样本。

@@ -290,6 +290,8 @@ export component AppWindow inherits Window {
     in property <int> sftp-rate-limit-mib-per-second: 0;
     in property <int> sftp-local-open-max-file-mib: 512;
     in property <int> sftp-remote-edit-max-file-mib: 4;
+    in property <string> sftp-link-open-directory;
+    in property <int> sftp-link-open-retention-days: 7;
     in property <string> ui-language: "system";
     in property <int> ui-language-index: 0;
     in property <int> sidebar-width: 220;
@@ -484,6 +486,8 @@ export component AppWindow inherits Window {
             sftp_rate_limit_mib_per_second: root.sftp-rate-limit-mib-per-second,
             sftp_local_open_max_file_mib: root.sftp-local-open-max-file-mib,
             sftp_remote_edit_max_file_mib: root.sftp-remote-edit-max-file-mib,
+            sftp_link_open_directory: root.sftp-link-open-directory,
+            sftp_link_open_retention_days: root.sftp-link-open-retention-days,
             sidebar_width: root.sidebar-width,
             tab_width: root.tab-width, session_mask_character: root.session-mask-character,
             collapsed_group_label_chars: root.collapsed-group-label-chars,
@@ -574,7 +578,7 @@ export component AppWindow inherits Window {
         string, string, string, string, string, string, string, string, string, string, string, string, string,
         string, string, string, string, string, string, string, string, string, string, string, string, string,
         bool, bool, bool, bool, bool, bool, bool, string, string, string, string, bool, bool, string, int, int, int, int, int, string, int, string, string, string, string, string, string, string, string,
-        string, string, bool, bool, string, int, int, int, int, int, string, bool,
+        string, string, bool, bool, string, int, int, int, int, int, string, int, string, bool,
     );
     callback save-audio-settings(int, int, string, string);
     callback save-ui-language(int);
@@ -1124,7 +1128,7 @@ export component AppWindow inherits Window {
                           sidebar, tab-size, mask-character, collapsed-label-chars, open-settings-key, new-session-key,
                           import-key, export-key, toggle-sidebar-key, copy-key, paste-key, open-sftp-key, forwarding-manager-key, credential-storage,
                           sftp-filter-enabled, sftp-filter-use-platform-defaults, sftp-filter-custom-patterns,
-                          sftp-per-tab-transfers, sftp-global-uploads, sftp-rate-limit-mib-per-second, sftp-local-open-max-file-mib, sftp-remote-edit-max-file-mib,
+                          sftp-per-tab-transfers, sftp-global-uploads, sftp-rate-limit-mib-per-second, sftp-local-open-max-file-mib, sftp-remote-edit-max-file-mib, sftp-link-open-directory, sftp-link-open-retention-days,
                           settings-tab-id, close-after-save) => {
                 root.save-settings(application-font, renderer-preference, terminal-drawing-preference, software-presentation, terminal-font, size, line-height, software-block-rows, text-brightness, bright-bold, semantic-highlighting, compact-rendering, row-render-cache, cursor-blink, focused-refresh-fps, unfocused-refresh-fps,
                     semantic-link-color, semantic-success-color, semantic-info-color, semantic-warning-color, semantic-error-color,
@@ -1141,7 +1145,7 @@ export component AppWindow inherits Window {
                     tab-size, mask-character, collapsed-label-chars, open-settings-key, new-session-key, import-key, export-key,
                     toggle-sidebar-key, copy-key, paste-key, open-sftp-key, forwarding-manager-key, credential-storage, sftp-filter-enabled,
                     sftp-filter-use-platform-defaults, sftp-filter-custom-patterns, sftp-per-tab-transfers,
-                    sftp-global-uploads, sftp-rate-limit-mib-per-second, sftp-local-open-max-file-mib, sftp-remote-edit-max-file-mib, settings-tab-id, close-after-save);
+                    sftp-global-uploads, sftp-rate-limit-mib-per-second, sftp-local-open-max-file-mib, sftp-remote-edit-max-file-mib, sftp-link-open-directory, sftp-link-open-retention-days, settings-tab-id, close-after-save);
             }
             save-audio-settings(rate, channels, executable, model) => { root.save-audio-settings(rate, channels, executable, model); }
             save-ui-language(index) => { root.save-ui-language(index); }

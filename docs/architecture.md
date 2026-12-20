@@ -612,6 +612,14 @@ startup keeps the bounded path on that runtime Tab until its normal flow is
 ready. A new SFTP Tab carries the path as tab-local initial state until its
 normal, independent SSH authentication starts. Neither target text nor that
 initial path is persisted, logged, or sent through Slint as a terminal buffer.
+For a terminal link, the matching companion lists and resolves the target
+before queuing a bounded download of a regular file. Runtime transfer IDs mark
+which successful downloads may invoke the default opener. The attempt check
+and SFTP worker still control the transfer lifetime. Settings persist the
+parent cache directory and retention days. The SFTP cache writes a private,
+atomically published copy in its own marked subdirectory and ages it from its
+completion time. Plain source references such as `src/app.rs:42` require a
+verified working directory attached to their cells.
 The private terminal render mapper can add bounded semantic color to plain
 visible cells only when that option is enabled. Its private
 `crates/axssh-app/src/app/terminal_render/highlighting.rs` uses one `regex` matcher with named

@@ -63,6 +63,16 @@ pub(super) const SETTINGS_SEARCH_CATALOG: &[SearchRow] = &[
     ),
     (
         "SFTP",
+        "Temporary download folder",
+        "Enter an absolute local path or leave blank to use the AxSSH cache",
+    ),
+    (
+        "SFTP",
+        "Keep temporary downloads (days)",
+        "Expired copies are removed at startup and before new link downloads",
+    ),
+    (
+        "SFTP",
         "Bandwidth limit (MiB/s)",
         "Shared by uploads and downloads in each SFTP tab; 0 means unlimited",
     ),
@@ -328,6 +338,16 @@ const SETTINGS_SEARCH_DE: &[SearchRow] = &[
         "SFTP",
         "Dateilimit für Remote-Bearbeitung (MiB)",
         "Maximale Dateigröße für externes Bearbeiten beim Herunter- und Hochladen; Standard 4 MiB, Bereich 1–64 MiB",
+    ),
+    (
+        "SFTP",
+        "Ordner für temporäre Downloads",
+        "Absoluten lokalen Pfad eingeben oder für den AxSSH-Cache leer lassen",
+    ),
+    (
+        "SFTP",
+        "Temporäre Downloads behalten (Tage)",
+        "Abgelaufene Kopien werden beim Start und vor neuen Link-Downloads entfernt",
     ),
     (
         "SFTP",
@@ -635,6 +655,16 @@ const SETTINGS_SEARCH_EN_GB: &[SearchRow] = &[
     ),
     (
         "SFTP",
+        "Temporary download folder",
+        "Enter an absolute local path or leave blank to use the AxSSH cache",
+    ),
+    (
+        "SFTP",
+        "Keep temporary downloads (days)",
+        "Expired copies are removed at startup and before new link downloads",
+    ),
+    (
+        "SFTP",
         "Bandwidth limit (MiB/s)",
         "Shared by uploads and downloads in each SFTP tab; 0 means unlimited",
     ),
@@ -900,6 +930,16 @@ const SETTINGS_SEARCH_ES: &[SearchRow] = &[
         "SFTP",
         "Límite de archivo para edición remota (MiB)",
         "Tamaño máximo de un archivo descargado o subido para edición externa; 4 MiB por defecto, de 1 a 64 MiB",
+    ),
+    (
+        "SFTP",
+        "Carpeta de descargas temporales",
+        "Introduce una ruta local absoluta o deja el campo vacío para usar la caché de AxSSH",
+    ),
+    (
+        "SFTP",
+        "Conservar descargas temporales (días)",
+        "Las copias caducadas se eliminan al iniciar y antes de descargar otro enlace",
     ),
     (
         "SFTP",
@@ -1207,6 +1247,16 @@ const SETTINGS_SEARCH_FR: &[SearchRow] = &[
     ),
     (
         "SFTP",
+        "Dossier des téléchargements temporaires",
+        "Saisissez un chemin local absolu ou laissez le champ vide pour utiliser le cache AxSSH",
+    ),
+    (
+        "SFTP",
+        "Conserver les téléchargements temporaires (jours)",
+        "Les copies expirées sont supprimées au démarrage et avant les nouveaux téléchargements via des liens",
+    ),
+    (
+        "SFTP",
         "Limite de bande passante (MiB/s)",
         "Partagée par les envois et téléchargements de chaque onglet SFTP ; 0 = illimitée",
     ),
@@ -1499,6 +1549,16 @@ const SETTINGS_SEARCH_JA: &[SearchRow] = &[
     ),
     (
         "SFTP",
+        "一時ダウンロードフォルダー",
+        "ローカルの絶対パスを入力します。空欄の場合は AxSSH のキャッシュを使います",
+    ),
+    (
+        "SFTP",
+        "一時ダウンロードの保持日数",
+        "起動時と新しいリンクをダウンロードする前に期限切れのコピーを削除します",
+    ),
+    (
+        "SFTP",
         "帯域幅の上限（MiB/s）",
         "各SFTPタブのアップロードとダウンロードで共有；0は無制限",
     ),
@@ -1755,6 +1815,16 @@ const SETTINGS_SEARCH_KO: &[SearchRow] = &[
     ),
     (
         "SFTP",
+        "임시 다운로드 폴더",
+        "로컬 절대 경로를 입력하거나 비워 두어 AxSSH 캐시를 사용하세요",
+    ),
+    (
+        "SFTP",
+        "임시 다운로드 보관 기간(일)",
+        "시작할 때와 새 링크를 다운로드하기 전에 만료된 사본을 삭제합니다",
+    ),
+    (
+        "SFTP",
         "대역폭 제한 (MiB/s)",
         "각 SFTP 탭의 업로드와 다운로드가 공유하며 0은 무제한",
     ),
@@ -1972,6 +2042,16 @@ const SETTINGS_SEARCH_PT_BR: &[SearchRow] = &[
         "SFTP",
         "Limite de arquivo para edição remota (MiB)",
         "Tamanho máximo de arquivo baixado ou enviado para edição externa; padrão de 4 MiB, intervalo de 1–64 MiB",
+    ),
+    (
+        "SFTP",
+        "Pasta de downloads temporários",
+        "Informe um caminho local absoluto ou deixe em branco para usar o cache do AxSSH",
+    ),
+    (
+        "SFTP",
+        "Manter downloads temporários (dias)",
+        "Cópias expiradas são removidas ao iniciar e antes de baixar por novos links",
     ),
     (
         "SFTP",
@@ -2275,6 +2355,16 @@ const SETTINGS_SEARCH_RU: &[SearchRow] = &[
     ),
     (
         "SFTP",
+        "Папка временных загрузок",
+        "Укажите абсолютный локальный путь или оставьте поле пустым для использования кеша AxSSH",
+    ),
+    (
+        "SFTP",
+        "Хранить временные загрузки (дни)",
+        "Просроченные копии удаляются при запуске и перед загрузкой по новым ссылкам",
+    ),
+    (
+        "SFTP",
         "Ограничение пропускной способности (MiB/s)",
         "Общее для отправки и скачивания в каждой вкладке SFTP; 0 — без ограничений",
     ),
@@ -2575,6 +2665,16 @@ const SETTINGS_SEARCH_UK: &[SearchRow] = &[
     ),
     (
         "SFTP",
+        "Папка тимчасових завантажень",
+        "Введіть абсолютний локальний шлях або залиште поле порожнім, щоб використати кеш AxSSH",
+    ),
+    (
+        "SFTP",
+        "Зберігати тимчасові завантаження (дні)",
+        "Прострочені копії видаляються під час запуску й перед завантаженням за новими посиланнями",
+    ),
+    (
+        "SFTP",
         "Обмеження пропускної здатності (MiB/s)",
         "Спільне для надсилання й завантаження в кожній вкладці SFTP; 0 — без обмежень",
     ),
@@ -2851,6 +2951,12 @@ const SETTINGS_SEARCH_ZH_CN: &[SearchRow] = &[
     ),
     (
         "SFTP",
+        "临时下载目录",
+        "输入本地绝对路径，留空则使用 AxSSH 缓存",
+    ),
+    ("SFTP", "临时下载保留天数", "启动和下载新链接前清理到期副本"),
+    (
+        "SFTP",
         "带宽上限（MiB/s）",
         "每个 SFTP 标签页的上传与下载共享；0 表示不限速",
     ),
@@ -2969,6 +3075,12 @@ const SETTINGS_SEARCH_ZH_TW: &[SearchRow] = &[
         "遠端編輯檔案大小上限（MiB）",
         "外部編輯下載和回傳的檔案大小上限；預設 4 MiB，範圍 1–64 MiB",
     ),
+    (
+        "SFTP",
+        "暫存下載資料夾",
+        "輸入本機絕對路徑，留空則使用 AxSSH 快取",
+    ),
+    ("SFTP", "暫存下載保留天數", "啟動及下載新連結前移除到期副本"),
     (
         "SFTP",
         "頻寬上限（MiB/s）",

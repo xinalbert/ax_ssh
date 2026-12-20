@@ -88,6 +88,36 @@ pub(super) fn open_terminal_file(path: &Path) -> Result<()> {
     open::that_detached(path).context("cannot open terminal file path")
 }
 
+pub(super) fn open_downloaded_terminal_file(path: &Path) -> Result<()> {
+    let metadata = fs::symlink_metadata(path).context("cannot inspect downloaded file")?;
+    anyhow::ensure!(
+        metadata.is_file(),
+        "downloaded path is no longer a regular file"
+    );
+    let path = terminal_file_for_open(path)?;
+    let extension = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or_default();
+    anyhow::ensure!(
+        !matches!(
+            extension.to_ascii_lowercase().as_str(),
+            "pkg"
+                | "mpkg"
+                | "dmg"
+                | "reg"
+                | "jar"
+                | "appref-ms"
+                | "application"
+                | "appinstaller"
+                | "msix"
+                | "appx"
+        ),
+        "downloaded file is an installer or launcher"
+    );
+    open::that_detached(path).context("cannot open downloaded terminal file")
+}
+
 fn terminal_file_for_open(path: &Path) -> Result<PathBuf> {
     let resolved = fs::canonicalize(path).context("terminal file path is unavailable")?;
     let metadata = fs::metadata(&resolved).context("cannot inspect terminal file path")?;

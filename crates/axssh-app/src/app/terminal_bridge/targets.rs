@@ -126,13 +126,25 @@ fn terminal_target_for_pane(
                 &path, directory,
             )?))
         }
-        TerminalTarget::RemotePath(path) => PaneTarget::Remote(RemoteLocation::Printed {
-            connection: terminal.connection_id(),
-            path,
-            row,
-            column,
-        }),
+        TerminalTarget::RemotePath(path) => {
+            if is_bare_source_reference(&path) {
+                let peer = shell_peer(&app, tab_id)?;
+                terminal_model
+                    .directory_at_cell(row, column)
+                    .path_for_host(&peer.host)?;
+            }
+            PaneTarget::Remote(RemoteLocation::Printed {
+                connection: terminal.connection_id(),
+                path,
+                row,
+                column,
+            })
+        }
     })
+}
+
+fn is_bare_source_reference(path: &str) -> bool {
+    !path.starts_with('/') && !path.starts_with("./") && !path.starts_with("../")
 }
 
 pub(super) fn terminal_target_highlight_for_pane(
@@ -175,6 +187,17 @@ pub(super) fn terminal_target_highlight_for_pane(
     let context: TerminalTargetContext =
         model.visible_logical_line_target_context_at_cell(row, column)?;
     let target_match = terminal_target_match_at_context(&context)?;
+    if let TerminalTarget::RemotePath(path) = &target_match.target
+        && is_bare_source_reference(path)
+    {
+        let directory = model.directory_at_cell(row, column);
+        if matches!(terminal.backend, state::TerminalBackend::Local) {
+            local_files::terminal_printed_path(path, directory)?;
+        } else {
+            let peer = shell_peer(&app, tab_id)?;
+            directory.path_for_host(&peer.host)?;
+        }
+    }
     let segments = target_match
         .segments
         .into_iter()
@@ -285,6 +308,7 @@ impl SftpLocation {
             directory: directory.to_owned(),
             entry,
             request_id: None,
+            link_open: None,
         })
     }
 }
@@ -349,7 +373,7 @@ fn resolve_remote_location(
                     let peer = shell_peer(app, tab)?;
                     return Some(SftpLocation::shell(peer, &path, true));
                 }
-                return Some(SftpLocation::Path(path));
+                return (!is_bare_source_reference(&path)).then_some(SftpLocation::Path(path));
             }
             let peer = shell_peer(app, tab)?;
             let cwd = directory.path_for_host(&peer.host)?;
@@ -403,8 +427,12 @@ pub(super) fn open_terminal_remote_path(
                 .map(|(profile_id, _)| profile_id)
                 .context("remote paths require an SSH terminal")?
         };
-        let location = resolve_remote_location(&app, terminal_tab_id, location)
+        let open_file = !matches!(location, RemoteLocation::CurrentDirectory);
+        let mut location = resolve_remote_location(&app, terminal_tab_id, location)
             .context("reported directory does not match this SSH connection")?;
+        if open_file && let SftpLocation::Shell(target) = &mut location {
+            target.link_open = Some(app.sessions.settings.sftp_link_open.clone());
+        }
         if let Some(sftp_tab_id) = app.sftp_companion_id(terminal_tab_id) {
             if !window_router
                 .tab_ids(window_id, &app)
@@ -828,11 +856,77 @@ mod shell_tests {
             resolved_path(&app, tab, clicked(1)).as_deref(),
             Some("/srv/b/error.log")
         );
+        app.terminal_mut(tab)
+            .unwrap()
+            .terminal
+            .as_mut()
+            .unwrap()
+            .process(b"\x1b]7;file://server/srv/d\x07src/app.rs:42\r\n");
+        assert_eq!(
+            resolved_path(
+                &app,
+                tab,
+                RemoteLocation::Printed {
+                    connection,
+                    row: 3,
+                    column: 2,
+                    path: "src/app.rs".into(),
+                }
+            )
+            .as_deref(),
+            Some("/srv/d/src/app.rs")
+        );
         app.sessions.sessions[0].ssh_mut().unwrap().port = 2222;
         assert!(resolved_path(&app, tab, clicked(0)).is_none());
         app.terminal_mut(tab)
             .unwrap()
             .set_ssh_attempt(Some(Uuid::new_v4()));
         assert!(resolved_path(&app, tab, clicked(0)).is_none());
+    }
+
+    #[test]
+    fn tmux_file_uri_resolves_without_a_directory_report() {
+        let mut app = AppState::new(
+            ConfigStore::new(
+                std::env::temp_dir().join(format!("osc-route-{}.json", Uuid::new_v4())),
+            ),
+            SessionStore::default(),
+        );
+        let profile = SessionProfile::new("Server", "server", "user");
+        let tab = app.open_terminal_tab(&profile);
+        let peer = state::SshPeer::from_config(profile.ssh().unwrap());
+        app.sessions.sessions.push(profile);
+        let terminal = app.terminal_mut(tab).unwrap();
+        terminal.set_ssh_attempt(Some(Uuid::new_v4()));
+        terminal.ssh_peer = Some(peer);
+        let connection = terminal.connection_id();
+        let model = terminal.terminal.as_mut().unwrap();
+        model.process(
+            b"\x1b[?1049hsrc/app.rs:42\r\n\x1b]8;;file:///srv/app/src/app.rs\x07source\x1b]8;;\x07",
+        );
+        let Some(TerminalHyperlink::File(file)) = model.explicit_hyperlink_at_cell(1, 0) else {
+            panic!("expected OSC 8 file target");
+        };
+        assert_eq!(
+            resolved_path(
+                &app,
+                tab,
+                RemoteLocation::FileLink {
+                    connection,
+                    file,
+                    row: 1,
+                    column: 0,
+                }
+            )
+            .as_deref(),
+            Some("/srv/app/src/app.rs")
+        );
+        let clicked = RemoteLocation::Printed {
+            connection,
+            path: "src/app.rs".into(),
+            row: 0,
+            column: 2,
+        };
+        assert!(resolved_path(&app, tab, clicked).is_none());
     }
 }

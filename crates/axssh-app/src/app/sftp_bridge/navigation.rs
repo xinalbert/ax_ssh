@@ -215,20 +215,12 @@ pub(super) fn wire_navigation(
     ui.on_load_more_sftp(move || {
         log_ui_action("sftp.load-more");
         sync_window_active(&router_for_more, window_id, &state_for_more);
-        let result =
-            with_window_sftp_terminal(&state_for_more, &router_for_more, window_id, |terminal| {
-                let request_id = terminal.sftp.begin_load_more()?;
-                let result = terminal
-                    .worker
-                    .as_ref()
-                    .context("active SSH terminal has no worker")?
-                    .request_load_more_sftp(request_id);
-                if let Err(error) = result {
-                    terminal.sftp.cancel_navigation();
-                    return Err(error);
-                }
-                Ok(())
-            });
+        let result = with_window_sftp_terminal(
+            &state_for_more,
+            &router_for_more,
+            window_id,
+            queue_more_remote_entries,
+        );
         match result {
             Ok(()) => dispatch_active_snapshot(&ui_for_more, &state_for_more),
             Err(error) => set_status(&ui_for_more, &format!("Cannot load SFTP page: {error}")),
@@ -510,8 +502,7 @@ pub(super) fn queue_local_navigation(
     Ok((tab_id, request_id, request_path))
 }
 
-/// Resolve a text target against the real directory listing. A regular file is
-/// selected in its parent. A directory is opened through the ordinary worker.
+/// Resolve a text target against the real directory listing.
 pub(in crate::app) fn advance_shell_location(terminal: &mut TerminalTabState) -> Result<()> {
     if !terminal.connected || !terminal.sftp.open || terminal.sftp.loading {
         return Ok(());
@@ -545,23 +536,58 @@ pub(in crate::app) fn advance_shell_location(terminal: &mut TerminalTabState) ->
         terminal.sftp.shell_location = Some(location);
         return Ok(());
     }
-    let Some(name) = location.entry else {
+    let Some(name) = location.entry.as_ref() else {
         return Ok(());
     };
-    let entry = terminal
+    let Some(entry) = terminal
         .sftp
         .entries
         .iter()
-        .find(|entry| entry.name == name)
-        .context("terminal path was not found in the remote directory")?;
+        .find(|entry| entry.name == *name)
+    else {
+        if terminal.sftp.has_more {
+            queue_more_remote_entries(terminal)?;
+            location.request_id = Some(terminal.sftp.request_id);
+            terminal.sftp.shell_location = Some(location);
+            return Ok(());
+        }
+        anyhow::bail!("terminal path was not found in the remote directory");
+    };
     let path = entry.path.clone();
+    let is_symlink = entry.is_symlink;
     if entry.is_dir {
         queue_remote_navigation_for_terminal(terminal, SftpNavigation::Direct, Some(path))
     } else {
         terminal.sftp.select_all(false);
         terminal.sftp.toggle_selection(&path, true);
+        if let Some(settings) = location.link_open {
+            anyhow::ensure!(!is_symlink, "Remote symbolic links cannot be opened");
+            anyhow::ensure!(
+                terminal.sftp.terminal_link_downloads.len() < 8,
+                "Too many terminal link downloads are in progress"
+            );
+            let Some(state::TerminalWorker::Ssh(worker)) = terminal.worker.as_ref() else {
+                anyhow::bail!("SFTP tab has no SSH worker");
+            };
+            let transfer_id = Uuid::new_v4();
+            worker.request_terminal_link_download(transfer_id, path, settings)?;
+            terminal.sftp.terminal_link_downloads.insert(transfer_id);
+        }
         Ok(())
     }
+}
+
+fn queue_more_remote_entries(terminal: &mut TerminalTabState) -> Result<()> {
+    let worker = terminal
+        .worker
+        .as_ref()
+        .context("active SSH terminal has no worker")?;
+    let request_id = terminal.sftp.begin_load_more()?;
+    if let Err(error) = worker.request_load_more_sftp(request_id) {
+        terminal.sftp.cancel_navigation();
+        return Err(error);
+    }
+    Ok(())
 }
 
 pub(in crate::app) fn navigate_sftp_tab_to_path(

@@ -390,6 +390,7 @@ pub(super) fn spawn_session_monitor(
                     let mut refresh_after_upload = None;
                     let mut refresh_after_download = None;
                     let mut local_refresh_error = None;
+                    let mut open_downloaded_link = None;
                     let Some(active) = mutate_terminal_attempt(
                         &state,
                         tab_id,
@@ -526,6 +527,7 @@ pub(super) fn spawn_session_monitor(
                                 });
                             }
                             SftpTransferEvent::Skipped { transfer_id } => {
+                                terminal.sftp.terminal_link_downloads.remove(&transfer_id);
                                 terminal.sftp.finish_transfer(
                                     transfer_id, SftpTransferPhase::Skipped,
                                     "Skipped".to_owned(),
@@ -540,6 +542,7 @@ pub(super) fn spawn_session_monitor(
                                     refresh_after_upload =
                                         terminal.sftp.finish_uploaded_transfer(transfer_id);
                                 } else {
+                                    let link_open = terminal.sftp.terminal_link_downloads.remove(&transfer_id);
                                     if terminal.sftp.finish_downloaded_transfer(
                                         transfer_id,
                                         total_bytes,
@@ -549,10 +552,14 @@ pub(super) fn spawn_session_monitor(
                                             Ok(request) => refresh_after_download = request,
                                             Err(error) => local_refresh_error = Some(error),
                                         }
+                                        if link_open {
+                                            open_downloaded_link = Some(local_path);
+                                        }
                                     }
                                 }
                             }
                             SftpTransferEvent::Cancelled { transfer_id } => {
+                                terminal.sftp.terminal_link_downloads.remove(&transfer_id);
                                 terminal.sftp.finish_transfer(
                                     transfer_id,
                                     SftpTransferPhase::Cancelled,
@@ -564,7 +571,11 @@ pub(super) fn spawn_session_monitor(
                                 message,
                                 recoverable,
                             } => {
-                                if recoverable && terminal.reconnect_enabled {
+                                let link_open = terminal.sftp.terminal_link_downloads.remove(&transfer_id);
+                                if link_open {
+                                    terminal.sftp.status = format!("Cannot download terminal link: {message}");
+                                }
+                                if recoverable && terminal.reconnect_enabled && !link_open {
                                     terminal.sftp.defer_recoverable_failure(transfer_id, message);
                                 } else {
                                     terminal.sftp.finish_transfer(
@@ -580,6 +591,19 @@ pub(super) fn spawn_session_monitor(
                     };
                     if active {
                         dispatch_active_snapshot(&ui, &state);
+                    }
+                    if let Some(path) = open_downloaded_link {
+                        let ui = ui.clone();
+                        runtime_for_monitor.spawn(async move {
+                            let result = tokio::task::spawn_blocking(move || {
+                                local_files::open_downloaded_terminal_file(&path)
+                            }).await;
+                            match result {
+                                Ok(Ok(())) => {}
+                                Ok(Err(error)) => set_status(&ui, &format!("Cannot open downloaded file: {error}")),
+                                Err(error) => set_status(&ui, &format!("Downloaded file opener failed: {error}")),
+                            }
+                        });
                     }
                     if let Some(error) = local_refresh_error {
                         warn!(tab_id = %tab_id, session_id = %profile.id, %error, "could not refresh local directory after download");

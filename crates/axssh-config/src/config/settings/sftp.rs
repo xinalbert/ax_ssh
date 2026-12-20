@@ -1,6 +1,54 @@
 //! Persistent sftp settings and normalization.
 
 use super::*;
+use std::path::Path;
+
+const DEFAULT_LINK_OPEN_RETENTION_DAYS: u16 = 7;
+
+/// Local cache policy for files opened from SSH terminal links.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct SftpLinkOpenSettings {
+    directory: String,
+    retention_days: u16,
+}
+
+impl Default for SftpLinkOpenSettings {
+    fn default() -> Self {
+        Self {
+            directory: String::new(),
+            retention_days: DEFAULT_LINK_OPEN_RETENTION_DAYS,
+        }
+    }
+}
+
+impl SftpLinkOpenSettings {
+    pub fn new(directory: &str, retention_days: i32) -> Result<Self> {
+        anyhow::ensure!(
+            directory.is_empty()
+                || (directory.len() <= 4096
+                    && !directory.chars().any(char::is_control)
+                    && Path::new(directory).is_absolute()),
+            "Temporary download folder must be an absolute local path"
+        );
+        Ok(Self {
+            directory: directory.to_owned(),
+            retention_days: retention_days.clamp(1, 365) as u16,
+        })
+    }
+
+    pub fn directory(&self) -> &str {
+        &self.directory
+    }
+
+    pub fn retention_days(&self) -> u16 {
+        self.retention_days
+    }
+
+    pub(super) fn normalize_in_place(&mut self) {
+        *self = Self::new(&self.directory, self.retention_days.into()).unwrap_or_default();
+    }
+}
 
 const MAX_SFTP_TRANSFER_FILTER_PATTERNS: usize = 64;
 const MAX_SFTP_TRANSFER_FILTER_PATTERN_CHARS: usize = 256;

@@ -27,6 +27,7 @@ use self::local::*;
 use self::pipeline::{REQUEST_WINDOW, RequestWindow};
 use self::resume::*;
 use self::upload::*;
+use axssh_config::config::SftpLinkOpenSettings;
 
 use std::collections::HashSet;
 use std::error::Error as StdError;
@@ -407,6 +408,7 @@ pub(crate) struct SftpDownloadRequest {
     total_bytes: u64,
     expected_size: Option<u64>,
     local_target: Option<LocalDownloadTarget>,
+    link_open: Option<SftpLinkOpenSettings>,
     conflict_batch: Option<Uuid>,
     conflict_choice: Option<SftpConflictChoice>,
     expected_local: Option<LocalDownloadFingerprint>,
@@ -438,6 +440,22 @@ pub(crate) struct SftpDiscoverySummary {
 impl SftpDownloadRequest {
     #[cfg(test)]
     pub(crate) fn new(transfer_id: Uuid, remote_path: String) -> Result<Self> {
+        Self::for_cache(transfer_id, remote_path, None)
+    }
+
+    pub(crate) fn for_link_open(
+        transfer_id: Uuid,
+        remote_path: String,
+        settings: SftpLinkOpenSettings,
+    ) -> Result<Self> {
+        Self::for_cache(transfer_id, remote_path, Some(settings))
+    }
+
+    fn for_cache(
+        transfer_id: Uuid,
+        remote_path: String,
+        link_open: Option<SftpLinkOpenSettings>,
+    ) -> Result<Self> {
         let name = validate_download_path(&remote_path)?.to_owned();
         Ok(Self {
             transfer_id,
@@ -446,6 +464,7 @@ impl SftpDownloadRequest {
             total_bytes: 0,
             expected_size: None,
             local_target: None,
+            link_open,
             conflict_batch: None,
             conflict_choice: None,
             expected_local: None,
@@ -470,6 +489,7 @@ impl SftpDownloadRequest {
             total_bytes,
             expected_size: Some(total_bytes),
             local_target: Some(local_target),
+            link_open: None,
             conflict_batch: None,
             conflict_choice: None,
             expected_local: None,
@@ -884,6 +904,20 @@ pub async fn cleanup_stale_sftp_open_cache() -> Result<usize> {
     cleanup_stale_sftp_open_cache_impl().await
 }
 
+/// Remove expired copies from the configured terminal-link cache.
+pub async fn cleanup_terminal_link_cache(settings: SftpLinkOpenSettings) -> Result<usize> {
+    tokio::task::spawn_blocking(move || {
+        let directory = terminal_link_cache(&settings)?;
+        let _quota = CACHE_QUOTA_LOCK
+            .get_or_init(|| Mutex::new(()))
+            .lock()
+            .map_err(|_| anyhow::anyhow!("SFTP cache quota lock is poisoned"))?;
+        cleanup_existing_link_cache(&directory, link_retention(&settings))
+    })
+    .await
+    .context("terminal link cleanup task failed")?
+}
+
 /// Copies one already-validated local file handle into the private open cache.
 ///
 /// The caller must validate the opened handle against the directory snapshot
@@ -1002,7 +1036,10 @@ async fn run_download<F, Fut>(
             if writes_local_target {
                 download_to_local(session, &request, &cancellation, &event_tx).await
             } else {
-                let cache_dir = cache_namespace()?;
+                let cache_dir = match &request.link_open {
+                    Some(settings) => terminal_link_cache(settings)?,
+                    None => cache_namespace()?,
+                };
                 download_to_cache(session, &request, &cancellation, &event_tx, &cache_dir).await
             }
         }

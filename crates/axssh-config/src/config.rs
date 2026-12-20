@@ -35,10 +35,10 @@ pub use self::session::{
 use self::session::{MAX_GROUPS, MAX_SESSION_PROFILES};
 pub use self::settings::{
     AppSettings, AppSettingsInput, AppearanceSettings, AppearanceSettingsInput, AudioSettings,
-    RendererPreference, SftpTransferFilterSettings, SftpTransferPolicy, SftpTransferSettings,
-    ShortcutSettings, SoftwarePresentationMode, TerminalDrawingPreference, TerminalSemanticColors,
-    TerminalSemanticColorsInput, TerminalSettings, TerminalSettingsInput, WorkspaceSettings,
-    WorkspaceSettingsInput, X11ServerProvider, X11Settings,
+    RendererPreference, SftpLinkOpenSettings, SftpTransferFilterSettings, SftpTransferPolicy,
+    SftpTransferSettings, ShortcutSettings, SoftwarePresentationMode, TerminalDrawingPreference,
+    TerminalSemanticColors, TerminalSemanticColorsInput, TerminalSettings, TerminalSettingsInput,
+    WorkspaceSettings, WorkspaceSettingsInput, X11ServerProvider, X11Settings,
 };
 pub use self::system_icons::{
     SystemDetection, SystemIconChoice, system_icon_choices, system_icon_id,

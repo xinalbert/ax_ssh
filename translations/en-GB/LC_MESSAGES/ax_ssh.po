@@ -550,6 +550,9 @@ msgstr "Enter #RRGGBB or #RRGGBBAA values. Unsafe contrast falls back to readabl
 msgid "Enter SSH password"
 msgstr "Enter SSH password"
 
+msgid "Enter an absolute local path or leave blank to use the AxSSH cache"
+msgstr "Enter an absolute local path or leave blank to use the AxSSH cache"
+
 msgid "Enter the Telnet server address."
 msgstr "Enter the Telnet server address."
 
@@ -582,6 +585,9 @@ msgstr "Expand transfers"
 
 msgid "Expand {0} group"
 msgstr "Expand {0} group"
+
+msgid "Expired copies are removed at startup and before new link downloads"
+msgstr "Expired copies are removed at startup and before new link downloads"
 
 msgid "Export Selected"
 msgstr "Export Selected"
@@ -732,6 +738,9 @@ msgstr "Keep both"
 
 msgid "Keep cursor at line start while scrolling"
 msgstr "Keep cursor at line start while scrolling"
+
+msgid "Keep temporary downloads (days)"
+msgstr "Keep temporary downloads (days)"
 
 msgid "Keyboard Shortcuts"
 msgstr "Keyboard Shortcuts"
@@ -1645,6 +1654,9 @@ msgstr "TERMINAL"
 msgid "TERMINAL DEFAULTS"
 msgstr "TERMINAL DEFAULTS"
 
+msgid "TERMINAL FILE LINKS"
+msgstr "TERMINAL FILE LINKS"
+
 msgid "TRANSFER FILTERS"
 msgstr "TRANSFER FILTERS"
 
@@ -1659,6 +1671,9 @@ msgstr "Telnet protocol"
 
 msgid "Telnet sends terminal traffic without encryption or host identity verification."
 msgstr "Telnet sends terminal traffic without encryption or host identity verification."
+
+msgid "Temporary download folder"
+msgstr "Temporary download folder"
 
 msgid "Terminal"
 msgstr "Terminal"
@@ -2074,8 +2089,16 @@ msgid "Display mode"
 msgstr "Display mode"
 
 msgctxt "settings-search"
+msgid "Enter an absolute local path or leave blank to use the AxSSH cache"
+msgstr "Enter an absolute local path or leave blank to use the AxSSH cache"
+
+msgctxt "settings-search"
 msgid "Executable used for new local terminal tabs"
 msgstr "Executable used for new local terminal tabs"
+
+msgctxt "settings-search"
+msgid "Expired copies are removed at startup and before new link downloads"
+msgstr "Expired copies are removed at startup and before new link downloads"
 
 msgctxt "settings-search"
 msgid "Export Selected"
@@ -2116,6 +2139,10 @@ msgstr "Import from Clipboard"
 msgctxt "settings-search"
 msgid "Keep cursor at line start while scrolling"
 msgstr "Keep cursor at line start while scrolling"
+
+msgctxt "settings-search"
+msgid "Keep temporary downloads (days)"
+msgstr "Keep temporary downloads (days)"
 
 msgctxt "settings-search"
 msgid "Known local X server installations"
@@ -2328,6 +2355,10 @@ msgstr "Support"
 msgctxt "settings-search"
 msgid "Switch SSH/SFTP Tab"
 msgstr "Switch SSH/SFTP Tab"
+
+msgctxt "settings-search"
+msgid "Temporary download folder"
+msgstr "Temporary download folder"
 
 msgctxt "settings-search"
 msgid "Terminal"

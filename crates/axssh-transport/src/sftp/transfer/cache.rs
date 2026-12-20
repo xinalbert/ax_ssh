@@ -1,29 +1,51 @@
 use super::*;
 
+const LINK_CACHE_MARKER: &str = ".axssh-terminal-link-cache";
+
 pub(super) async fn prepare_cache_file(
     cache_dir: PathBuf,
     name: String,
     expected_bytes: u64,
+    link_retention: Option<Duration>,
     cancellation: &TransferCancellation,
     deadline: Instant,
 ) -> Result<PendingCacheFile> {
     let cache_id = Uuid::new_v4();
     let task = tokio::task::spawn_blocking(move || {
-        ensure_cache_namespace(&cache_dir)?;
         let _quota = CACHE_QUOTA_LOCK
             .get_or_init(|| Mutex::new(()))
             .lock()
             .map_err(|_| anyhow::anyhow!("SFTP cache quota lock is poisoned"))?;
-        enforce_cache_quota(
-            &cache_dir,
-            expected_bytes,
-            MAX_CACHE_BYTES,
-            SystemTime::now(),
-        )?;
-        PendingCacheFile::create(
+        let now = SystemTime::now();
+        let _link_cache_lock = if let Some(retention) = link_retention {
+            let lock = prepare_link_cache(&cache_dir)?;
+            cleanup_cache_at(&cache_dir, now, Some(retention))?;
+            let entries = scan_managed_cache_entries(&cache_dir)?;
+            let total = entries.iter().fold(expected_bytes, |total, entry| {
+                total.saturating_add(entry.size)
+            });
+            anyhow::ensure!(
+                entries.len() < MAX_CACHE_FILES && total <= MAX_CACHE_BYTES,
+                "Terminal link cache is full. Free space in its folder or wait for copies to expire"
+            );
+            Some(lock)
+        } else {
+            ensure_cache_namespace(&cache_dir)?;
+            enforce_cache_quota(&cache_dir, expected_bytes, MAX_CACHE_BYTES, now)?;
+            None
+        };
+        let mut pending = PendingCacheFile::create(
             CacheTarget::new(&cache_dir, cache_id, &name),
             expected_bytes,
-        )
+        )?;
+        if link_retention.is_some() {
+            pending
+                .file_mut()?
+                .try_lock()
+                .context("cannot lock the in-progress terminal link download")?;
+            pending.link_cache = true;
+        }
+        Ok(pending)
     });
     await_step(
         cancellation,
@@ -130,6 +152,7 @@ pub(super) struct PendingCacheFile {
     file: Option<LocalFile>,
     pub(super) target: CacheTarget,
     cleanup_path: Option<PathBuf>,
+    link_cache: bool,
 }
 
 impl PendingCacheFile {
@@ -144,14 +167,18 @@ impl PendingCacheFile {
         let file = options
             .open(&target.part_path)
             .with_context(|| format!("cannot create private cache file {:?}", target.part_path))?;
-        file.set_len(reserved_bytes)
-            .context("cannot reserve private SFTP cache space")?;
         let cleanup_path = Some(target.part_path.clone());
-        Ok(Self {
+        let mut pending = Self {
             file: Some(file),
             target,
             cleanup_path,
-        })
+            link_cache: false,
+        };
+        pending
+            .file_mut()?
+            .set_len(reserved_bytes)
+            .context("cannot reserve private SFTP cache space")?;
+        Ok(pending)
     }
 
     pub(super) fn file_mut(&mut self) -> Result<&mut LocalFile> {
@@ -167,7 +194,35 @@ impl PendingCacheFile {
             .context("private cache file was already finalized")?;
         file.flush().context("cannot flush private cache file")?;
         file.sync_all().context("cannot sync private cache file")?;
-        drop(file);
+        let _link_reservation = if self.link_cache {
+            let quota = CACHE_QUOTA_LOCK
+                .get_or_init(|| Mutex::new(()))
+                .lock()
+                .map_err(|_| anyhow::anyhow!("SFTP cache quota lock is poisoned"))?;
+            let marker = lock_link_cache(&self.target.directory)?;
+            let name = self
+                .target
+                .final_path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .context("invalid terminal link cache filename")?;
+            let (id, basename) = name
+                .split_at_checked(36)
+                .context("missing terminal link cache identifier")?;
+            let completed_at = SystemTime::now()
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .context("cannot timestamp completed terminal link download")?
+                .as_secs();
+            self.target.final_path = self
+                .target
+                .directory
+                .join(format!("{id}-{completed_at}{basename}"));
+            // Keep the reservation visible to quota scans as it becomes a completed file.
+            Some((quota, marker, file))
+        } else {
+            drop(file);
+            None
+        };
         if self.target.final_path.exists() {
             anyhow::bail!("private cache target unexpectedly already exists");
         }
@@ -182,6 +237,7 @@ impl PendingCacheFile {
 
 impl Drop for PendingCacheFile {
     fn drop(&mut self) {
+        drop(self.file.take());
         if let Some(path) = self.cleanup_path.take()
             && let Err(error) = fs::remove_file(&path)
             && error.kind() != io::ErrorKind::NotFound
@@ -273,6 +329,95 @@ pub(super) fn cache_namespace() -> Result<PathBuf> {
     let dirs = ProjectDirs::from("com", "axsoft", "ax_ssh")
         .context("cannot determine the AxSSH cache directory")?;
     Ok(dirs.cache_dir().join("sftp-open"))
+}
+
+pub(super) fn terminal_link_cache(settings: &SftpLinkOpenSettings) -> Result<PathBuf> {
+    let parent = if settings.directory().is_empty() {
+        cache_namespace()?
+    } else {
+        let parent = PathBuf::from(settings.directory());
+        anyhow::ensure!(
+            parent.is_absolute(),
+            "Temporary download folder must be absolute"
+        );
+        parent
+    };
+    Ok(parent.join("axssh-terminal-links"))
+}
+
+pub(super) fn link_retention(settings: &SftpLinkOpenSettings) -> Duration {
+    Duration::from_secs(u64::from(settings.retention_days()) * 24 * 60 * 60)
+}
+
+pub(super) fn cleanup_existing_link_cache(directory: &Path, retention: Duration) -> Result<usize> {
+    if link_cache_initialized(directory)? {
+        let _lock = lock_link_cache(directory)?;
+        cleanup_cache_at(directory, SystemTime::now(), Some(retention))
+    } else {
+        Ok(0)
+    }
+}
+
+fn link_cache_initialized(directory: &Path) -> Result<bool> {
+    match fs::symlink_metadata(directory) {
+        Ok(metadata) => anyhow::ensure!(
+            metadata.is_dir(),
+            "terminal link cache is not a private directory"
+        ),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error).context("cannot inspect terminal link cache directory"),
+    }
+    match fs::symlink_metadata(directory.join(LINK_CACHE_MARKER)) {
+        Ok(metadata) => Ok(metadata.is_file() && metadata.len() == 0),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error).context("cannot inspect terminal link cache marker"),
+    }
+}
+
+fn lock_link_cache(directory: &Path) -> Result<LocalFile> {
+    let marker = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(directory.join(LINK_CACHE_MARKER))
+        .context("cannot open the terminal link cache marker")?;
+    marker
+        .try_lock()
+        .context("terminal link cache is in use by another process")?;
+    Ok(marker)
+}
+
+fn prepare_link_cache(directory: &Path) -> Result<LocalFile> {
+    if link_cache_initialized(directory)? {
+        ensure_cache_namespace(directory)?;
+        return lock_link_cache(directory);
+    }
+    let parent = directory
+        .parent()
+        .context("terminal link cache has no parent")?;
+    fs::create_dir_all(parent).context("cannot create temporary download folder")?;
+    #[cfg(unix)]
+    let created = {
+        use std::os::unix::fs::DirBuilderExt;
+        fs::DirBuilder::new().mode(0o700).create(directory)
+    };
+    #[cfg(not(unix))]
+    let created = fs::create_dir(directory);
+    match created {
+        Ok(()) => {}
+        Err(error)
+            if error.kind() == io::ErrorKind::AlreadyExists
+                && link_cache_initialized(directory)? =>
+        {
+            return lock_link_cache(directory);
+        }
+        Err(error) => return Err(error).context("cannot create the dedicated terminal link cache"),
+    }
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(directory.join(LINK_CACHE_MARKER))
+        .context("cannot initialize the terminal link cache")?;
+    lock_link_cache(directory)
 }
 
 pub(super) fn ensure_cache_namespace(path: &Path) -> Result<()> {
@@ -447,6 +592,14 @@ fn truncate_utf8(value: &str, max_bytes: usize) -> &str {
 }
 
 pub(super) fn cleanup_stale_cache_at(cache_dir: &Path, now: SystemTime) -> Result<usize> {
+    cleanup_cache_at(cache_dir, now, None)
+}
+
+pub(super) fn cleanup_cache_at(
+    cache_dir: &Path,
+    now: SystemTime,
+    link_retention: Option<Duration>,
+) -> Result<usize> {
     let mut removed = 0;
     for entry in fs::read_dir(cache_dir)
         .with_context(|| format!("cannot read SFTP cache directory {cache_dir:?}"))?
@@ -473,16 +626,48 @@ pub(super) fn cleanup_stale_cache_at(cache_dir: &Path, now: SystemTime) -> Resul
                 continue;
             }
         };
-        if metadata.is_dir() {
+        if !metadata.is_file() {
             continue;
         }
-        let Ok(modified) = metadata.modified() else {
+        let timestamp = if link_retention.is_some() && !is_part {
+            link_cache_completed_at(name)
+        } else {
+            metadata.modified().ok()
+        };
+        let Some(timestamp) = timestamp else {
             continue;
         };
-        if !cache_entry_is_stale(modified, now, is_part) {
+        if !cache_entry_is_stale(
+            timestamp,
+            now,
+            is_part,
+            link_retention.unwrap_or(CACHE_STALE_AFTER),
+        ) {
             continue;
         }
-        match fs::remove_file(entry.path()) {
+        let path = entry.path();
+        let _partial_lock = if link_retention.is_some() && is_part {
+            match OpenOptions::new().write(true).open(&path).and_then(|file| {
+                file.try_lock().map_err(io::Error::from)?;
+                Ok(file)
+            }) {
+                Ok(file) => Some(file),
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::WouldBlock | io::ErrorKind::NotFound
+                    ) =>
+                {
+                    continue;
+                }
+                Err(error) => {
+                    return Err(error).context("cannot lock the expired terminal link download");
+                }
+            }
+        } else {
+            None
+        };
+        match fs::remove_file(&path) {
             Ok(()) => removed += 1,
             Err(error) => debug!(
                 path = %entry.path().display(),
@@ -492,6 +677,12 @@ pub(super) fn cleanup_stale_cache_at(cache_dir: &Path, now: SystemTime) -> Resul
         }
     }
     Ok(removed)
+}
+
+fn link_cache_completed_at(name: &str) -> Option<SystemTime> {
+    let (_, suffix) = name.split_at_checked(37)?;
+    let (seconds, _) = suffix.split_once('-')?;
+    SystemTime::UNIX_EPOCH.checked_add(Duration::from_secs(seconds.parse().ok()?))
 }
 
 pub(super) fn managed_cache_name(name: &str) -> Option<bool> {
@@ -510,12 +701,13 @@ pub(super) fn managed_cache_name(name: &str) -> Option<bool> {
     Some(is_part)
 }
 
-pub(super) fn cache_entry_is_stale(modified: SystemTime, now: SystemTime, is_part: bool) -> bool {
-    let stale_after = if is_part {
-        PART_STALE_AFTER
-    } else {
-        CACHE_STALE_AFTER
-    };
+pub(super) fn cache_entry_is_stale(
+    modified: SystemTime,
+    now: SystemTime,
+    is_part: bool,
+    retention: Duration,
+) -> bool {
+    let stale_after = if is_part { PART_STALE_AFTER } else { retention };
     now.duration_since(modified)
         .is_ok_and(|age| age >= stale_after)
 }

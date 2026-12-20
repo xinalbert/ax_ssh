@@ -13,7 +13,9 @@ pub use self::appearance::{
     TerminalDrawingPreference, TerminalSemanticColors, TerminalSemanticColorsInput,
 };
 pub use self::audio::AudioSettings;
-pub use self::sftp::{SftpTransferFilterSettings, SftpTransferPolicy, SftpTransferSettings};
+pub use self::sftp::{
+    SftpLinkOpenSettings, SftpTransferFilterSettings, SftpTransferPolicy, SftpTransferSettings,
+};
 pub use self::shortcuts::ShortcutSettings;
 pub use self::terminal::{TerminalSettings, TerminalSettingsInput};
 pub use self::workspace::{WorkspaceSettings, WorkspaceSettingsInput};
@@ -89,6 +91,8 @@ pub struct AppSettings {
     pub sftp_transfer_filters: SftpTransferFilterSettings,
     #[serde(default)]
     pub sftp_transfers: SftpTransferSettings,
+    #[serde(default)]
+    pub sftp_link_open: SftpLinkOpenSettings,
 }
 
 impl AppSettings {
@@ -103,6 +107,7 @@ impl AppSettings {
             x11: X11Settings::default(),
             credential_storage: CredentialStorage::from_setting(input.credential_storage),
             sftp_transfer_filters: SftpTransferFilterSettings::default(),
+            sftp_link_open: SftpLinkOpenSettings::default(),
             sftp_transfers: SftpTransferSettings::normalized(
                 input.sftp_per_tab_transfers,
                 input.sftp_global_uploads,
@@ -137,6 +142,7 @@ impl AppSettings {
         self.credential_storage =
             CredentialStorage::from_setting(self.credential_storage.as_setting());
         self.sftp_transfer_filters.normalize_in_place();
+        self.sftp_link_open.normalize_in_place();
         self.sftp_transfers = SftpTransferSettings::normalized(
             i32::from(self.sftp_transfers.per_tab_transfers),
             i32::from(self.sftp_transfers.global_uploads),

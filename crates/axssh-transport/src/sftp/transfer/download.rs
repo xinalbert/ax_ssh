@@ -369,6 +369,7 @@ pub(super) async fn download_open_handle(
         cache_dir.to_owned(),
         request.name.clone(),
         initial.size,
+        request.link_open.as_ref().map(link_retention),
         cancellation,
         deadline,
     )

@@ -550,6 +550,9 @@ msgstr "输入 #RRGGBB 或 #RRGGBBAA。保存时，对比度不足的颜色会�
 msgid "Enter SSH password"
 msgstr "输入 SSH 密码"
 
+msgid "Enter an absolute local path or leave blank to use the AxSSH cache"
+msgstr "输入本地绝对路径，留空则使用 AxSSH 缓存"
+
 msgid "Enter the Telnet server address."
 msgstr "输入 Telnet 服务器地址。"
 
@@ -582,6 +585,9 @@ msgstr "展开传输"
 
 msgid "Expand {0} group"
 msgstr "展开 {0} 组"
+
+msgid "Expired copies are removed at startup and before new link downloads"
+msgstr "启动和下载新链接前清理到期副本"
 
 msgid "Export Selected"
 msgstr "导出所选项"
@@ -732,6 +738,9 @@ msgstr "两者都保留"
 
 msgid "Keep cursor at line start while scrolling"
 msgstr "滚轮时保持光标在行首"
+
+msgid "Keep temporary downloads (days)"
+msgstr "临时下载保留天数"
 
 msgid "Keyboard Shortcuts"
 msgstr "键盘快捷键"
@@ -1645,6 +1654,9 @@ msgstr "终端"
 msgid "TERMINAL DEFAULTS"
 msgstr "终端默认设置"
 
+msgid "TERMINAL FILE LINKS"
+msgstr "终端文件链接"
+
 msgid "TRANSFER FILTERS"
 msgstr "传输过滤规则"
 
@@ -1659,6 +1671,9 @@ msgstr "Telnet 协议"
 
 msgid "Telnet sends terminal traffic without encryption or host identity verification."
 msgstr "Telnet 传输终端流量时不加密，也不验证主机身份。"
+
+msgid "Temporary download folder"
+msgstr "临时下载目录"
 
 msgid "Terminal"
 msgstr "终端"
@@ -2074,8 +2089,16 @@ msgid "Display mode"
 msgstr "显示模式"
 
 msgctxt "settings-search"
+msgid "Enter an absolute local path or leave blank to use the AxSSH cache"
+msgstr "输入本地绝对路径，留空则使用 AxSSH 缓存"
+
+msgctxt "settings-search"
 msgid "Executable used for new local terminal tabs"
 msgstr "新建本地终端标签页使用的可执行程序"
+
+msgctxt "settings-search"
+msgid "Expired copies are removed at startup and before new link downloads"
+msgstr "启动和下载新链接前清理到期副本"
 
 msgctxt "settings-search"
 msgid "Export Selected"
@@ -2116,6 +2139,10 @@ msgstr "从剪贴板导入"
 msgctxt "settings-search"
 msgid "Keep cursor at line start while scrolling"
 msgstr "滚轮时保持光标在行首"
+
+msgctxt "settings-search"
+msgid "Keep temporary downloads (days)"
+msgstr "临时下载保留天数"
 
 msgctxt "settings-search"
 msgid "Known local X server installations"
@@ -2328,6 +2355,10 @@ msgstr "支持"
 msgctxt "settings-search"
 msgid "Switch SSH/SFTP Tab"
 msgstr "切换 SSH/SFTP 标签页"
+
+msgctxt "settings-search"
+msgid "Temporary download folder"
+msgstr "临时下载目录"
 
 msgctxt "settings-search"
 msgid "Terminal"

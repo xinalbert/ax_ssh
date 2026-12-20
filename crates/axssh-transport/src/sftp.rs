@@ -6,7 +6,8 @@ mod transfer;
 pub use transfer::{
     LocalDownloadFingerprint, SftpConflictChoice, SftpRecovery, SftpTransferAction,
     SftpTransferEvent, abandon_sftp_recoveries, cleanup_stale_sftp_open_cache,
-    configure_global_upload_limit, snapshot_local_file_for_open, transfer_name_matches_filter,
+    cleanup_terminal_link_cache, configure_global_upload_limit, snapshot_local_file_for_open,
+    transfer_name_matches_filter,
 };
 pub(crate) use transfer::{
     ResumeStore, SFTP_TRANSFER_EVENT_CAPACITY, SFTP_TRANSFER_QUEUE_WINDOW, SftpDiscoveredDownload,

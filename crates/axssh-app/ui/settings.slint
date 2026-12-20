@@ -116,6 +116,8 @@ export struct SettingsViewState {
     sftp_rate_limit_mib_per_second: int,
     sftp_local_open_max_file_mib: int,
     sftp_remote_edit_max_file_mib: int,
+    sftp_link_open_directory: string,
+    sftp_link_open_retention_days: int,
     sidebar_width: int,
     tab_width: int,
     session_mask_character: string,
@@ -245,6 +247,8 @@ export component SettingsPane inherits Rectangle {
     private property <int> sftp-rate-limit-mib-per-second: root.source.sftp_rate_limit_mib_per_second;
     private property <int> sftp-local-open-max-file-mib: root.source.sftp_local_open_max_file_mib;
     private property <int> sftp-remote-edit-max-file-mib: root.source.sftp_remote_edit_max_file_mib;
+    private property <string> sftp-link-open-directory: root.source.sftp_link_open_directory;
+    private property <int> sftp-link-open-retention-days: root.source.sftp_link_open_retention_days;
     private property <int> sidebar-width: root.source.sidebar_width;
     private property <int> tab-width: root.source.tab_width;
     private property <string> session-mask-character: root.source.session_mask_character;
@@ -274,7 +278,7 @@ export component SettingsPane inherits Rectangle {
         string, string, string, string, string, string, string, string, string, string, string, string, string,
         string, string, string, string, string, string, string, string, string, string, string, string, string,
         bool, bool, bool, bool, bool, bool, bool, string, string, string, string, bool, bool, string, int, int, int, int, int, string, int, string, string, string, string, string, string, string, string,
-        string, string, bool, bool, string, int, int, int, int, int, string, bool,
+        string, string, bool, bool, string, int, int, int, int, int, string, int, string, bool,
     );
     callback save-audio-settings(int, int, string, string);
     callback save-ui-language(int);
@@ -382,6 +386,8 @@ export component SettingsPane inherits Rectangle {
     private property <int> draft-sftp-rate-limit-mib-per-second: root.sftp-rate-limit-mib-per-second;
     private property <int> draft-sftp-local-open-max-file-mib: root.sftp-local-open-max-file-mib;
     private property <int> draft-sftp-remote-edit-max-file-mib: root.sftp-remote-edit-max-file-mib;
+    private property <string> draft-sftp-link-open-directory: root.sftp-link-open-directory;
+    private property <int> draft-sftp-link-open-retention-days: root.sftp-link-open-retention-days;
     private property <int> draft-sidebar-width: root.sidebar-width;
     private property <int> draft-tab-width: root.tab-width;
     private property <string> draft-session-mask-character: root.session-mask-character;
@@ -537,6 +543,8 @@ export component SettingsPane inherits Rectangle {
             root.draft-sftp-rate-limit-mib-per-second,
             root.draft-sftp-local-open-max-file-mib,
             root.draft-sftp-remote-edit-max-file-mib,
+            root.draft-sftp-link-open-directory,
+            root.draft-sftp-link-open-retention-days,
             tab-id,
             close-after-save,
         );
@@ -617,6 +625,8 @@ export component SettingsPane inherits Rectangle {
     changed draft-sftp-rate-limit-mib-per-second => { root.schedule-preview(); }
     changed draft-sftp-local-open-max-file-mib => { root.schedule-preview(); }
     changed draft-sftp-remote-edit-max-file-mib => { root.schedule-preview(); }
+    changed draft-sftp-link-open-directory => { root.schedule-preview(); }
+    changed draft-sftp-link-open-retention-days => { root.schedule-preview(); }
     changed draft-sidebar-width => { root.schedule-preview(); }
     changed draft-tab-width => { root.schedule-preview(); }
     changed draft-session-mask-character => { root.schedule-preview(); }
@@ -832,6 +842,8 @@ export component SettingsPane inherits Rectangle {
                         draft-sftp-rate-limit-mib-per-second <=> root.draft-sftp-rate-limit-mib-per-second;
                         draft-sftp-local-open-max-file-mib <=> root.draft-sftp-local-open-max-file-mib;
                         draft-sftp-remote-edit-max-file-mib <=> root.draft-sftp-remote-edit-max-file-mib;
+                        draft-sftp-link-open-directory <=> root.draft-sftp-link-open-directory;
+                        draft-sftp-link-open-retention-days <=> root.draft-sftp-link-open-retention-days;
                         sftp-filter-platform-defaults: root.sftp-filter-platform-defaults;
                         restore-sftp-filter-defaults => {
                             root.draft-sftp-filter-enabled = true;

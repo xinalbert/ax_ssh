@@ -218,6 +218,12 @@ pub fn run(log_directory: PathBuf, version: &'static str, revision: &'static str
     let software_renderer = renderer_selection.uses_software();
     #[cfg(target_os = "macos")]
     software_presentation::set_enabled(software_renderer);
+    let terminal_link_cache = sessions.settings.sftp_link_open.clone();
+    runtime.spawn(async move {
+        if let Err(error) = ax_ssh::sftp::cleanup_terminal_link_cache(terminal_link_cache).await {
+            warn!(%error, "could not clean expired terminal link downloads");
+        }
+    });
     let state = Arc::new(Mutex::new(AppState::new(config, sessions)));
     let restore_font_registry = font_registry.clone();
     let restore_terminal_font_started = Arc::new(AtomicBool::new(false));

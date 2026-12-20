@@ -193,13 +193,27 @@ fn find_remote_path_target(
     token_start: usize,
     column: usize,
 ) -> Option<TerminalTargetSpan> {
-    let candidate = trim_location_suffix(trim_terminal_punctuation(token));
+    let trimmed = trim_terminal_punctuation(token);
+    let candidate = trim_location_suffix(trimmed);
+    let bare_source_reference = candidate != trimmed
+        && candidate.contains('/')
+        && candidate.split('/').all(|part| {
+            !matches!(part, "" | "." | "..")
+                && part
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || matches!(c, '.' | '_' | '-'))
+        })
+        && candidate
+            .rsplit('/')
+            .next()
+            .and_then(|name| name.rsplit_once('.'))
+            .is_some_and(|(stem, ext)| !stem.is_empty() && !ext.is_empty());
     let candidate_chars = candidate.chars().count();
     if candidate_chars == 0
         || candidate_chars > MAX_TARGET_CHARS
         || column < token_start
         || column >= token_start + candidate_chars
-        || !matches_remote_path(candidate)
+        || !(matches_remote_path(candidate) || bare_source_reference)
     {
         return None;
     }
@@ -401,12 +415,17 @@ mod tests {
             terminal_target_span_at_cell("open ./build/output", 8).map(|span| span.target),
             Some(TerminalTarget::RemotePath("./build/output".to_owned()))
         );
+        assert_eq!(
+            terminal_target_span_at_cell("see src/app.rs:42:7", 8).map(|span| span.target),
+            Some(TerminalTarget::RemotePath("src/app.rs".to_owned()))
+        );
     }
 
     #[test]
     fn rejects_non_target_text_and_clicks_on_trimmed_suffixes() {
         assert_eq!(terminal_target_span_at_cell("https://", 4), None);
         assert_eq!(terminal_target_span_at_cell("relative/file.txt", 4), None);
+        assert_eq!(terminal_target_span_at_cell("example.com:443", 3), None);
         assert_eq!(terminal_target_span_at_cell("/srv/app.rs:42", 12), None);
     }
 

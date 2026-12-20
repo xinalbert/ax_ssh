@@ -1562,8 +1562,135 @@ async fn pending_protocol_step_obeys_its_timeout() {
 fn stale_policy_distinguishes_partial_and_completed_files() {
     let now = SystemTime::UNIX_EPOCH + Duration::from_secs(2 * 24 * 60 * 60);
     let two_hours_old = now - Duration::from_secs(2 * 60 * 60);
-    assert!(cache_entry_is_stale(two_hours_old, now, true));
-    assert!(!cache_entry_is_stale(two_hours_old, now, false));
+    assert!(cache_entry_is_stale(
+        two_hours_old,
+        now,
+        true,
+        CACHE_STALE_AFTER
+    ));
+    assert!(!cache_entry_is_stale(
+        two_hours_old,
+        now,
+        false,
+        CACHE_STALE_AFTER
+    ));
+}
+
+#[test]
+fn terminal_link_cleanup_uses_completion_time_and_leaves_other_files() {
+    let root = TestCacheDir::new();
+    ensure_cache_namespace(root.path()).expect("private namespace should be created");
+    let retention = Duration::from_secs(7 * 24 * 60 * 60);
+    let now = SystemTime::UNIX_EPOCH + retention + Duration::from_secs(200);
+    let old = root
+        .path()
+        .join(format!("{}-100-report.md", Uuid::new_v4()));
+    let new = root
+        .path()
+        .join(format!("{}-300-report.md", Uuid::new_v4()));
+    let unrelated = root.path().join(format!("{}-report.md", Uuid::new_v4()));
+    for path in [&old, &new, &unrelated] {
+        fs::write(path, b"fixture").expect("create cache fixture");
+    }
+    assert_eq!(
+        cleanup_cache_at(root.path(), now, Some(retention)).unwrap(),
+        1
+    );
+    assert!(!old.exists());
+    assert!(new.exists());
+    assert!(unrelated.exists());
+    assert_eq!(
+        cleanup_existing_link_cache(root.path(), retention).unwrap(),
+        0
+    );
+}
+
+#[tokio::test]
+async fn terminal_link_download_publishes_the_copy_before_completion() {
+    let root = TestCacheDir::new();
+    let settings = SftpLinkOpenSettings::new(root.path().to_str().unwrap(), 7).unwrap();
+    let directory = terminal_link_cache(&settings).unwrap();
+    let transfer_id = Uuid::new_v4();
+    let request =
+        SftpDownloadRequest::for_link_open(transfer_id, "/srv/report.bin".into(), settings)
+            .unwrap();
+    let content = Arc::new(b"downloaded report".to_vec());
+    let server = DownloadTestServer {
+        content: Arc::clone(&content),
+        reported_size: content.len() as u64,
+        reads: Arc::default(),
+    };
+    let (client, remote) = tokio::io::duplex(64 * 1024);
+    russh_sftp::server::run(remote, server).await;
+    let session = SftpSession::initialize(client).await.unwrap();
+    let (events, mut received) = mpsc::channel(SFTP_TRANSFER_EVENT_CAPACITY);
+
+    run_download(
+        session,
+        || async { anyhow::bail!("fixture should complete without reopening") },
+        request,
+        TransferCancellation::new(),
+        events,
+    )
+    .await;
+
+    let mut completed = false;
+    while let Some(event) = received.recv().await {
+        match event {
+            SftpTransferEvent::Completed {
+                transfer_id: id,
+                local_path,
+                total_bytes,
+            } => {
+                assert_eq!(id, transfer_id);
+                assert_eq!(total_bytes, content.len() as u64);
+                assert_eq!(local_path.parent(), Some(directory.as_path()));
+                assert_eq!(local_path.extension().unwrap(), "bin");
+                assert_eq!(fs::read(local_path).unwrap(), *content);
+                completed = true;
+            }
+            SftpTransferEvent::Failed { message, .. } => panic!("{message}"),
+            _ => {}
+        }
+    }
+    assert!(completed);
+}
+
+#[tokio::test]
+async fn terminal_link_cleanup_keeps_a_paused_download_reserved() {
+    let root = TestCacheDir::new();
+    let directory = root.path().join("axssh-terminal-links");
+    let retention = Duration::from_secs(7 * 24 * 60 * 60);
+    let pending = prepare_cache_file(
+        directory.clone(),
+        "notes.txt".into(),
+        1,
+        Some(retention),
+        &TransferCancellation::new(),
+        Instant::now() + REQUEST_TIMEOUT,
+    )
+    .await
+    .expect("reserve link cache file");
+    let path = pending.target.part_path.clone();
+    let now = SystemTime::now() + PART_STALE_AFTER * 2;
+    assert_eq!(
+        cleanup_cache_at(&directory, now, Some(retention)).unwrap(),
+        0
+    );
+    assert!(path.exists());
+
+    let published = pending.finish().expect("publish terminal link cache file");
+    assert_eq!(published.extension().unwrap(), "txt");
+    assert!(!path.exists());
+    assert_eq!(
+        cleanup_cache_at(&directory, now, Some(retention)).unwrap(),
+        0
+    );
+    assert_eq!(
+        cleanup_cache_at(&directory, now + retention, Some(retention)).unwrap(),
+        1
+    );
+    assert!(!published.exists());
 }
 
 #[tokio::test]

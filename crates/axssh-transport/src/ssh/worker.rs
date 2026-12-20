@@ -827,6 +827,19 @@ impl SshSessionHandle {
             .map_err(|error| anyhow::anyhow!("cannot queue SFTP transfer cancellation: {error}"))
     }
 
+    /// Queue a bounded SFTP download destined for the terminal-link cache.
+    pub fn request_terminal_link_download(
+        &self,
+        transfer_id: Uuid,
+        path: String,
+        settings: axssh_config::config::SftpLinkOpenSettings,
+    ) -> Result<()> {
+        let request = SftpDownloadRequest::for_link_open(transfer_id, path, settings)?;
+        self.command_tx
+            .try_send(SshCommand::OpenSftpFileAtLocalPath { request })
+            .map_err(|error| anyhow::anyhow!("cannot queue terminal link download: {error}"))
+    }
+
     /// Submit a batch atomically to this SFTP worker's bounded command queue.
     pub fn request_sftp_transfer_action(
         &self,

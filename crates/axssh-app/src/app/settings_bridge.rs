@@ -258,6 +258,8 @@ pub(super) fn wire_settings(
               sftp_rate_limit_mib_per_second,
               sftp_local_open_max_file_mib,
               sftp_remote_edit_max_file_mib,
+              sftp_link_open_directory,
+              sftp_link_open_retention_days,
               settings_tab_id,
               close_after_save| {
             let is_preview = !close_after_save && settings_tab_id.is_empty();
@@ -375,6 +377,21 @@ pub(super) fn wire_settings(
                 sftp_remote_edit_max_file_mib,
             });
             let mut settings = settings;
+            match ax_ssh::config::SftpLinkOpenSettings::new(
+                sftp_link_open_directory.as_str(),
+                sftp_link_open_retention_days,
+            ) {
+                Ok(link_open) => settings.sftp_link_open = link_open,
+                Err(error) => {
+                    if !is_preview {
+                        set_status(&ui_for_save, &error.to_string());
+                        return;
+                    }
+                    if let Ok(app) = state.lock() {
+                        settings.sftp_link_open = app.sessions.settings.sftp_link_open.clone();
+                    }
+                }
+            }
             if let Ok(app) = state.lock() {
                 settings.audio = app.sessions.settings.audio.clone();
             }

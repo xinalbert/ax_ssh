@@ -1230,6 +1230,21 @@ fn app_settings_clamp_all_persisted_dimensions() {
 }
 
 #[test]
+fn sftp_terminal_link_settings_round_trip_and_default_for_older_configs() {
+    let mut settings: AppSettings = serde_json::from_str("{}").expect("legacy settings");
+    assert_eq!(settings.sftp_link_open.directory(), "");
+    assert_eq!(settings.sftp_link_open.retention_days(), 7);
+    assert!(SftpLinkOpenSettings::new("relative/folder", 14).is_err());
+
+    let directory = std::env::temp_dir().join("terminal-link-cache");
+    let path = directory.to_str().expect("Unicode test path");
+    settings.sftp_link_open = SftpLinkOpenSettings::new(path, 14).expect("valid cache settings");
+    let encoded = serde_json::to_string(&settings).expect("serialize settings");
+    let decoded: AppSettings = serde_json::from_str(&encoded).expect("restore settings");
+    assert_eq!(decoded.sftp_link_open, settings.sftp_link_open);
+}
+
+#[test]
 fn sftp_transfer_settings_clamp_concurrency_and_preserve_independent_limits() {
     let settings = SftpTransferSettings::normalized(-5, 999, 0, -1, 4);
     assert_eq!(settings.per_tab_transfers, MIN_SFTP_PER_TAB_TRANSFERS);

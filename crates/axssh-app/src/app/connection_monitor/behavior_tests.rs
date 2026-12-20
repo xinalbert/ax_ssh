@@ -491,6 +491,7 @@ async fn sftp_initial_file_location_survives_the_page_before_connected() {
             directory: "/srv/a".into(),
             entry: Some("error.log".into()),
             request_id: None,
+            link_open: None,
         });
     }
     let (sender, task) = fixture.monitor(ConnectionTarget::Sftp);

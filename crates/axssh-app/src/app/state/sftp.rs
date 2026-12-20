@@ -396,6 +396,7 @@ impl SftpBrowserState {
 
     pub(in crate::app) fn prepare_for_reconnect(&mut self) {
         self.shell_location = None;
+        self.terminal_link_downloads.clear();
         self.reset_navigation();
         self.open = false;
         self.loading = false;
@@ -470,6 +471,7 @@ impl SftpBrowserState {
     }
 
     pub(in crate::app) fn clear_transfer_intents(&mut self) {
+        self.terminal_link_downloads.clear();
         self.submission_generation = self.submission_generation.wrapping_add(1);
         self.transfers_paused = false;
         if !self.transfer_intents.is_empty() {

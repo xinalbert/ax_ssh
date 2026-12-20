@@ -910,6 +910,17 @@ pub(super) async fn run_sftp_session(
                                 session_id,
                             )
                             .await;
+                        } else if available_sftp_transfer_slots(&transfers, &pending_by_transfer, &queued_requests) == 0 {
+                            send_sftp_transfer_event(
+                                &event_tx,
+                                SftpTransferEvent::Failed {
+                                    transfer_id,
+                                    message: "SFTP transfer queue is full".to_owned(),
+                                    recoverable: false,
+                                },
+                                session_id,
+                            )
+                            .await;
                         } else {
                             let event = SftpTransferEvent::Queued {
                                 transfer_id,

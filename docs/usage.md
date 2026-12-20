@@ -941,12 +941,13 @@ AxSSH recognizes `http://` and `https://` URLs and opens them with the local
 default application, which handles the request. It also recognizes remote
 Unix paths beginning with `/`, `./`, or `../`, including
 diagnostic locations such as `/srv/app/main.rs:42:7`. An absolute path activates
-its SSH Tab's SFTP companion and selects the file in its parent directory or
-enters the target directory. This works before the shell reports a working
+its SSH Tab's SFTP companion, then downloads and opens a file or enters the
+target directory. This works before the shell reports a working
 directory. If no companion exists, AxSSH opens a separate SFTP Tab at that
 initial location through the ordinary
 SSH host-key and authentication flow. Until the shell reports a directory,
-relative paths use the current SFTP directory of an already-open companion. If the companion is
+paths beginning with `./` or `../` can still be used for directory navigation
+relative to the current SFTP directory. If the companion is
 still completing host-key confirmation, authentication, or browser startup,
 the path is held only on that runtime Tab and applied when the normal flow is
 ready.
@@ -958,7 +959,7 @@ OSC 7 report such as `file://localhost/C:/project` lets AxSSH resolve
 A shell can report its working directory using OSC 7 (`file://host/path`).
 AxSSH remembers the directory of the original output as the text scrolls or
 rewraps. For example, clicking `./error.log` printed in `/srv/a` after a later
-`cd /srv/b` selects `error.log` in the SFTP listing for `/srv/a`. Clicking a
+`cd /srv/b` downloads and opens `error.log` from `/srv/a`. Clicking a
 directory enters it. The reported host must match the configured host used by
 the live SSH connection. Hostless directories, including VS Code
 `OSC 633;P;Cwd=`, and directories reported by a different host are available
@@ -997,12 +998,29 @@ In a local shell, AxSSH opens a local
 document or directory with the system default handler. A Shift-click skips
 target opening and follows the usual local-selection bypass.
 On Windows, use a drive URI such as `file:///C:/project/report.md`. In an SSH
-terminal, the same click selects the file in its parent SFTP listing or enters
-the directory. A hostless URI uses the emitting session. An explicit host
+terminal, the same click downloads a regular file through the matching SFTP
+connection and opens the completed copy with the system default application.
+Directories open in the SFTP pane. Under **Settings > SFTP > Terminal file
+links**, enter an absolute temporary download folder or leave it blank to use
+the AxSSH cache directory. Copies live in its `axssh-terminal-links` subdirectory.
+Retention is 7 days by default and accepts 1–365 days. AxSSH removes expired
+copies from the configured directory at startup and before new link downloads,
+using download completion time. Limits are 128 copies, 1 GiB total and 512 MiB
+per file. Changes to a local copy stay local. A hostless URI uses the emitting
+session. An explicit host
 must match the local hostname or `localhost` for a local terminal, or the
 connected host for SSH. Percent-encode spaces and literal `#` or `?` in paths.
 An OSC 7 report from a different host blocks a hostless SSH file link.
 Visible runs sharing the same OSC 8 `id` and URI highlight together.
+
+If tmux drops OSC 8, add `set -as terminal-features ',xterm-256color:hyperlinks'`
+to the remote `~/.tmux.conf` and reattach the tmux client. Absolute OSC 8 file
+URIs carry their own paths. A plain reference such as `src/app.rs:42` needs a
+matching SSH working directory attached to its cells. tmux 3.6a drops bare
+OSC 7 reports in this setup, and alternate screens may lack that cell metadata.
+Codex can still handle clicks on its own references when mouse reporting is
+active. With local selection priority enabled, hold Alt/Option to forward the
+click to Codex.
 
 Applications can set the mouse pointer over the terminal grid with OSC 22.
 For example, `printf '\033]22;crosshair\007'` requests a crosshair and

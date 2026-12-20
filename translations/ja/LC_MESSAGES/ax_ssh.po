@@ -550,6 +550,9 @@ msgstr "#RRGGBBまたは#RRGGBBAAを入力。保存時にコントラストが�
 msgid "Enter SSH password"
 msgstr "SSH パスワードを入力"
 
+msgid "Enter an absolute local path or leave blank to use the AxSSH cache"
+msgstr "ローカルの絶対パスを入力します。空欄の場合は AxSSH のキャッシュを使います"
+
 msgid "Enter the Telnet server address."
 msgstr "Telnetサーバーのアドレスを入力。"
 
@@ -582,6 +585,9 @@ msgstr "転送一覧を展開"
 
 msgid "Expand {0} group"
 msgstr "{0}グループを展開"
+
+msgid "Expired copies are removed at startup and before new link downloads"
+msgstr "起動時と新しいリンクをダウンロードする前に期限切れのコピーを削除します"
 
 msgid "Export Selected"
 msgstr "選択した項目をエクスポート"
@@ -732,6 +738,9 @@ msgstr "両方を保持"
 
 msgid "Keep cursor at line start while scrolling"
 msgstr "スクロール時にカーソルを行頭に維持"
+
+msgid "Keep temporary downloads (days)"
+msgstr "一時ダウンロードの保持日数"
 
 msgid "Keyboard Shortcuts"
 msgstr "キーボードショートカット"
@@ -1645,6 +1654,9 @@ msgstr "端末"
 msgid "TERMINAL DEFAULTS"
 msgstr "端末の既定値"
 
+msgid "TERMINAL FILE LINKS"
+msgstr "ターミナルのファイルリンク"
+
 msgid "TRANSFER FILTERS"
 msgstr "転送フィルター"
 
@@ -1659,6 +1671,9 @@ msgstr "Telnetプロトコル"
 
 msgid "Telnet sends terminal traffic without encryption or host identity verification."
 msgstr "Telnetでは通信の暗号化とホストの本人確認が行われません。"
+
+msgid "Temporary download folder"
+msgstr "一時ダウンロードフォルダー"
 
 msgid "Terminal"
 msgstr "端末"
@@ -2074,8 +2089,16 @@ msgid "Display mode"
 msgstr "表示モード"
 
 msgctxt "settings-search"
+msgid "Enter an absolute local path or leave blank to use the AxSSH cache"
+msgstr "ローカルの絶対パスを入力します。空欄の場合は AxSSH のキャッシュを使います"
+
+msgctxt "settings-search"
 msgid "Executable used for new local terminal tabs"
 msgstr "新しいローカル端末タブに使用する実行ファイル"
+
+msgctxt "settings-search"
+msgid "Expired copies are removed at startup and before new link downloads"
+msgstr "起動時と新しいリンクをダウンロードする前に期限切れのコピーを削除します"
 
 msgctxt "settings-search"
 msgid "Export Selected"
@@ -2116,6 +2139,10 @@ msgstr "クリップボードからインポート"
 msgctxt "settings-search"
 msgid "Keep cursor at line start while scrolling"
 msgstr "スクロール時にカーソルを行頭に維持"
+
+msgctxt "settings-search"
+msgid "Keep temporary downloads (days)"
+msgstr "一時ダウンロードの保持日数"
 
 msgctxt "settings-search"
 msgid "Known local X server installations"
@@ -2328,6 +2355,10 @@ msgstr "サポート"
 msgctxt "settings-search"
 msgid "Switch SSH/SFTP Tab"
 msgstr "SSH/SFTPタブを切り替え"
+
+msgctxt "settings-search"
+msgid "Temporary download folder"
+msgstr "一時ダウンロードフォルダー"
 
 msgctxt "settings-search"
 msgid "Terminal"

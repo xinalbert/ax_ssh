@@ -550,6 +550,9 @@ msgstr "Introduzca valores #RRGGBB o #RRGGBBAA. Un contraste insuficiente se sus
 msgid "Enter SSH password"
 msgstr "Introducir contraseña SSH"
 
+msgid "Enter an absolute local path or leave blank to use the AxSSH cache"
+msgstr "Introduce una ruta local absoluta o deja el campo vacío para usar la caché de AxSSH"
+
 msgid "Enter the Telnet server address."
 msgstr "Introduzca la dirección del servidor Telnet."
 
@@ -582,6 +585,9 @@ msgstr "Expandir transferencias"
 
 msgid "Expand {0} group"
 msgstr "Expandir grupo {0}"
+
+msgid "Expired copies are removed at startup and before new link downloads"
+msgstr "Las copias caducadas se eliminan al iniciar y antes de descargar otro enlace"
 
 msgid "Export Selected"
 msgstr "Exportar selección"
@@ -732,6 +738,9 @@ msgstr "Conservar ambos"
 
 msgid "Keep cursor at line start while scrolling"
 msgstr "Mantener el cursor al inicio de la línea al desplazarse"
+
+msgid "Keep temporary downloads (days)"
+msgstr "Conservar descargas temporales (días)"
 
 msgid "Keyboard Shortcuts"
 msgstr "Atajos de teclado"
@@ -1645,6 +1654,9 @@ msgstr "TERMINAL"
 msgid "TERMINAL DEFAULTS"
 msgstr "VALORES PREDETERMINADOS DEL TERMINAL"
 
+msgid "TERMINAL FILE LINKS"
+msgstr "ENLACES A ARCHIVOS DEL TERMINAL"
+
 msgid "TRANSFER FILTERS"
 msgstr "FILTROS DE TRANSFERENCIA"
 
@@ -1659,6 +1671,9 @@ msgstr "Protocolo Telnet"
 
 msgid "Telnet sends terminal traffic without encryption or host identity verification."
 msgstr "Telnet envía el tráfico del terminal sin cifrado ni verificación de identidad del host."
+
+msgid "Temporary download folder"
+msgstr "Carpeta de descargas temporales"
 
 msgid "Terminal"
 msgstr "Terminal"
@@ -2074,8 +2089,16 @@ msgid "Display mode"
 msgstr "Modo de visualización"
 
 msgctxt "settings-search"
+msgid "Enter an absolute local path or leave blank to use the AxSSH cache"
+msgstr "Introduce una ruta local absoluta o deja el campo vacío para usar la caché de AxSSH"
+
+msgctxt "settings-search"
 msgid "Executable used for new local terminal tabs"
 msgstr "Ejecutable usado para nuevas pestañas de terminal local"
+
+msgctxt "settings-search"
+msgid "Expired copies are removed at startup and before new link downloads"
+msgstr "Las copias caducadas se eliminan al iniciar y antes de descargar otro enlace"
 
 msgctxt "settings-search"
 msgid "Export Selected"
@@ -2116,6 +2139,10 @@ msgstr "Importar del portapapeles"
 msgctxt "settings-search"
 msgid "Keep cursor at line start while scrolling"
 msgstr "Mantener el cursor al inicio de la línea al desplazarse"
+
+msgctxt "settings-search"
+msgid "Keep temporary downloads (days)"
+msgstr "Conservar descargas temporales (días)"
 
 msgctxt "settings-search"
 msgid "Known local X server installations"
@@ -2328,6 +2355,10 @@ msgstr "Soporte"
 msgctxt "settings-search"
 msgid "Switch SSH/SFTP Tab"
 msgstr "Cambiar pestaña SSH/SFTP"
+
+msgctxt "settings-search"
+msgid "Temporary download folder"
+msgstr "Carpeta de descargas temporales"
 
 msgctxt "settings-search"
 msgid "Terminal"

@@ -550,6 +550,9 @@ msgstr "#RRGGBB 또는 #RRGGBBAA 값을 입력하세요. 대비가 부족한 색
 msgid "Enter SSH password"
 msgstr "SSH 비밀번호 입력"
 
+msgid "Enter an absolute local path or leave blank to use the AxSSH cache"
+msgstr "로컬 절대 경로를 입력하거나 비워 두어 AxSSH 캐시를 사용하세요"
+
 msgid "Enter the Telnet server address."
 msgstr "Telnet 서버 주소를 입력하세요."
 
@@ -582,6 +585,9 @@ msgstr "전송 목록 펼치기"
 
 msgid "Expand {0} group"
 msgstr "{0} 그룹 펼치기"
+
+msgid "Expired copies are removed at startup and before new link downloads"
+msgstr "시작할 때와 새 링크를 다운로드하기 전에 만료된 사본을 삭제합니다"
 
 msgid "Export Selected"
 msgstr "선택 항목 내보내기"
@@ -732,6 +738,9 @@ msgstr "둘 다 유지"
 
 msgid "Keep cursor at line start while scrolling"
 msgstr "스크롤할 때 커서를 줄 맨 앞에 유지"
+
+msgid "Keep temporary downloads (days)"
+msgstr "임시 다운로드 보관 기간(일)"
 
 msgid "Keyboard Shortcuts"
 msgstr "키보드 단축키"
@@ -1645,6 +1654,9 @@ msgstr "터미널"
 msgid "TERMINAL DEFAULTS"
 msgstr "터미널 기본값"
 
+msgid "TERMINAL FILE LINKS"
+msgstr "터미널 파일 링크"
+
 msgid "TRANSFER FILTERS"
 msgstr "전송 필터"
 
@@ -1659,6 +1671,9 @@ msgstr "Telnet 프로토콜"
 
 msgid "Telnet sends terminal traffic without encryption or host identity verification."
 msgstr "Telnet은 암호화나 호스트 신원 확인 없이 터미널 데이터를 전송합니다."
+
+msgid "Temporary download folder"
+msgstr "임시 다운로드 폴더"
 
 msgid "Terminal"
 msgstr "터미널"
@@ -2074,8 +2089,16 @@ msgid "Display mode"
 msgstr "표시 모드"
 
 msgctxt "settings-search"
+msgid "Enter an absolute local path or leave blank to use the AxSSH cache"
+msgstr "로컬 절대 경로를 입력하거나 비워 두어 AxSSH 캐시를 사용하세요"
+
+msgctxt "settings-search"
 msgid "Executable used for new local terminal tabs"
 msgstr "새 로컬 터미널 탭에서 사용할 실행 파일"
+
+msgctxt "settings-search"
+msgid "Expired copies are removed at startup and before new link downloads"
+msgstr "시작할 때와 새 링크를 다운로드하기 전에 만료된 사본을 삭제합니다"
 
 msgctxt "settings-search"
 msgid "Export Selected"
@@ -2116,6 +2139,10 @@ msgstr "클립보드에서 가져오기"
 msgctxt "settings-search"
 msgid "Keep cursor at line start while scrolling"
 msgstr "스크롤할 때 커서를 줄 맨 앞에 유지"
+
+msgctxt "settings-search"
+msgid "Keep temporary downloads (days)"
+msgstr "임시 다운로드 보관 기간(일)"
 
 msgctxt "settings-search"
 msgid "Known local X server installations"
@@ -2328,6 +2355,10 @@ msgstr "지원"
 msgctxt "settings-search"
 msgid "Switch SSH/SFTP Tab"
 msgstr "SSH/SFTP 탭 전환"
+
+msgctxt "settings-search"
+msgid "Temporary download folder"
+msgstr "임시 다운로드 폴더"
 
 msgctxt "settings-search"
 msgid "Terminal"

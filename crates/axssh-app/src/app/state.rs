@@ -353,6 +353,7 @@ pub(super) struct ShellLocation {
     pub(super) directory: String,
     pub(super) entry: Option<String>,
     pub(super) request_id: Option<u64>,
+    pub(super) link_open: Option<ax_ssh::config::SftpLinkOpenSettings>,
 }
 
 impl ShellLocation {
@@ -370,6 +371,7 @@ impl ShellLocation {
 #[derive(Default)]
 pub(super) struct SftpBrowserState {
     pub(super) shell_location: Option<ShellLocation>,
+    pub(super) terminal_link_downloads: HashSet<Uuid>,
     pub(super) open: bool,
     pub(super) loading: bool,
     pub(super) home: String,
