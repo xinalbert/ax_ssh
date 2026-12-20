@@ -9,6 +9,7 @@ pub use alacritty_terminal::vte::ansi::cursor_icon::CursorIcon as TerminalPointe
 mod bidi;
 mod file_transfer;
 pub use file_transfer::{FILE_TRANSFER_TIMEOUT, FileTransferKey, FileTransferSave};
+mod graphics;
 mod hyperlinks;
 mod inline_images;
 pub use hyperlinks::{FileHyperlink, TerminalHyperlink};
@@ -312,6 +313,7 @@ pub struct TerminalImageSpan {
     pub column: usize,
     pub cells: usize,
     pub tile: alacritty_terminal::term::cell::ImageTile,
+    pub above_text: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -456,6 +458,7 @@ pub struct TerminalModel {
     pointer_shapes: [TerminalPointerShape; 2],
     notifications: notifications::Notifications,
     inline_images: inline_images::InlineImages,
+    graphics: graphics::TerminalGraphics,
     mime_clipboard: mime_clipboard::MimeClipboard,
     file_transfer: file_transfer::FileTransfer,
     protocol_events: Receiver<TerminalProtocolEvent>,

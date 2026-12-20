@@ -132,6 +132,7 @@ pub(super) struct ProtocolHandler<'a> {
     pub(super) pointer_shapes: &'a mut [TerminalPointerShape; 2],
     pub(super) notifications: &'a mut super::notifications::Notifications,
     pub(super) inline_images: &'a mut super::inline_images::InlineImages,
+    pub(super) graphics: &'a mut super::graphics::TerminalGraphics,
     pub(super) mime_clipboard: &'a mut super::mime_clipboard::MimeClipboard,
     pub(super) file_transfer: &'a mut super::file_transfer::FileTransfer,
     pub(super) osc52_clipboard_enabled: bool,
@@ -186,6 +187,25 @@ macro_rules! forward_terminal_actions {
 }
 
 impl Handler for ProtocolHandler<'_> {
+    fn graphics_start(&mut self, kind: alacritty_terminal::vte::GraphicsString) -> bool {
+        self.graphics.start(kind);
+        true
+    }
+
+    fn graphics_put(&mut self, byte: u8) {
+        self.graphics.put(byte);
+    }
+
+    fn graphics_end(&mut self, complete: bool) {
+        self.graphics.finish(
+            complete,
+            self.term,
+            *self.grid_metrics,
+            self.events,
+            *self.query_palette,
+        );
+    }
+
     forward_terminal_actions! {
         fn set_title(title: Option<String>);
         fn set_cursor_style(style: Option<CursorStyle>);
@@ -397,6 +417,7 @@ impl Handler for ProtocolHandler<'_> {
         self.shell.clear();
         *self.notifications = Default::default();
         self.inline_images.reset();
+        self.graphics.reset();
         *self.mime_clipboard = Default::default();
         self.file_transfer.reset();
         self.pointer_shapes.fill(TerminalPointerShape::Text);
@@ -422,6 +443,13 @@ impl Handler for ProtocolHandler<'_> {
                 self.selection_invalidation_revision.wrapping_add(1);
         }
         match mode {
+            PrivateMode::Unknown(80) => self.graphics.set_sixel_fixed_origin(true),
+            PrivateMode::Named(NamedPrivateMode::SwapScreenAndSetRestoreCursor)
+                if !self.term.mode().contains(TermMode::ALT_SCREEN) =>
+            {
+                self.graphics.clear_alternate_screen();
+                self.term.set_private_mode(mode);
+            }
             PrivateMode::Unknown(1048) => self.term.save_cursor_position(),
             PrivateMode::Unknown(1015) => {
                 self.term
@@ -453,6 +481,13 @@ impl Handler for ProtocolHandler<'_> {
 
     fn unset_private_mode(&mut self, mode: PrivateMode) {
         match mode {
+            PrivateMode::Unknown(80) => self.graphics.set_sixel_fixed_origin(false),
+            PrivateMode::Named(NamedPrivateMode::SwapScreenAndClear)
+                if self.term.mode().contains(TermMode::ALT_SCREEN) =>
+            {
+                self.graphics.clear_alternate_screen();
+                self.term.unset_private_mode(mode);
+            }
             PrivateMode::Unknown(1048) => self.term.restore_cursor_position(),
             PrivateMode::Unknown(1015) => self.mouse_modes.urxvt = false,
             PrivateMode::Unknown(1016) => self.mouse_modes.sgr_pixels = false,
@@ -467,6 +502,7 @@ impl Handler for ProtocolHandler<'_> {
 
     fn report_private_mode(&mut self, mode: PrivateMode) {
         let enabled = match mode {
+            PrivateMode::Unknown(80) => self.graphics.sixel_fixed_origin(),
             PrivateMode::Unknown(1015) => self.mouse_modes.urxvt,
             PrivateMode::Unknown(1016) => self.mouse_modes.sgr_pixels,
             _ => return self.term.report_private_mode(mode),

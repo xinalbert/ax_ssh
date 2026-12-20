@@ -1003,7 +1003,7 @@ tab-local terminal connection notice deliberately remains non-blocking.
    exposed blank rows stay below it; the model must not scroll content down or
    synthesize blank history to force the cursor to the new bottom edge. Shrinks,
    alternate screens, an active scroll region, a non-bottom cursor, and a user
-   viewing scrollback use the terminal grid's resize path. The Alacritty 0.26.0
+   viewing scrollback use the terminal grid's resize path. The vendored Alacritty
    patch maps the cursor across soft wraps by counting source cells. A
    right-edge placeholder for a wide character occupies a display cell only.
    Transport output reaches
@@ -1188,7 +1188,7 @@ tab-local terminal connection notice deliberately remains non-blocking.
    boundary is intentional: tertiary device attributes, DSR queries other than
    status/cursor (`5`/`6`), and window-position/full-screen queries (`CSI 13 t`,
    `CSI 15 t`, and `CSI 19 t`) remain unanswered when AxSSH does not own the
-   corresponding device or geometry. Sixel and Kitty graphics remain disabled. OSC 52
+   corresponding device or geometry. OSC 52
    selection targets remain disabled even when default-clipboard access is
    enabled.
    OSC 9, 99 and 777 produce bounded text notifications. The application
@@ -1199,6 +1199,16 @@ tab-local terminal connection notice deliberately remains non-blocking.
    to Slint. OSC 1337 decodes bounded PNG/JPEG data on the terminal output
    path. Editing and scrolling move or erase the image tiles with the cells.
    Slint consumes bounded visible spans and their shared pixels.
+   VTE frames in-band Kitty APC, Sixel DCS and tmux DCS strings. The terminal
+   model owns per-screen image IDs, placement IDs and raster budgets. Direct
+   placements use cell references that scroll with the grid. Virtual
+   placements resolve visible Unicode placeholders. The output monitor
+   decodes pixels, sends queries through the same worker and schedules
+   presentation under the existing synchronized-output hold. Slint uses
+   shared row spans and composites Kitty/Sixel above text. Only graphics
+   APC packets are accepted from tmux wrappers, and neither protocol can
+   access a local file or shared memory. A replaced stream or RIS invalidates
+   pending transfers and graphics state.
    OSC 5113 receives a single regular file after a tab-local confirmation.
    The parser assembles payloads in memory. The application checks the
    connection and offer token before publishing a temporary file in the local

@@ -5,13 +5,17 @@ repository = "https://github.com/alacritty/vte"
 documentation = "https://docs.rs/vte/"
 keywords = ["ansi", "vte", "parser", "terminal"]
 categories = ["parsing", "no-std"]
-exclude = ["/.travis.yml"]
+include = ["README.md", "LICENSE-APACHE", "LICENSE-MIT", "Cargo.toml", "src/**/*.rs"]
 readme = "README.md"
 license = "Apache-2.0 OR MIT"
 version = "0.15.0"
 name = "vte"
-edition = "2021"
-rust-version = "1.62.1"
+edition = "2024"
+rust-version = "1.88.0"
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
 
 [features]
 ansi = ["log", "cursor-icon", "bitflags"]

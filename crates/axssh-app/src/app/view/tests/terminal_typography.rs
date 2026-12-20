@@ -1104,8 +1104,8 @@ fn hermes_nested_output_uses_single_cell_geometry_in_both_terminal_windows() {
 }
 
 fn register_advance_fixture(family: &str, character: char, extra_advance: u16) {
-    use slint::fontique_011::fontique;
-    let mut collection = slint::fontique_011::shared_collection();
+    use slint::fontique_012::fontique;
+    let mut collection = slint::fontique_012::shared_collection();
     let mut cache = fontique::SourceCache::default();
     let mut glyph = None;
     {
@@ -1201,7 +1201,7 @@ fn proportional_terminal_fonts_fall_back_without_mutating_the_selected_family() 
 // font bytes, collection index and glyph IDs, not just the requested family.
 fn assert_text_shaping(ui: &AppWindow, item: &ItemRc, expected: &str, size: i32) {
     use i_slint_core::textlayout::sharedparley::parley;
-    use slint::fontique_011::fontique;
+    use slint::fontique_012::fontique;
     let text = item.downcast::<ComplexText>().unwrap();
     let text = text.as_pin_ref();
     let value = ComplexText::FIELD_OFFSETS.text().apply_pin(text).get();
@@ -1395,7 +1395,7 @@ fn shortcut_font_choices_refresh_after_registration_without_replacing_text_model
 fn shortcut_native_fonts_keep_selected_menlo_and_use_platform_fallbacks_in_both_windows() {
     for detached in [false, true] {
         std::thread::spawn(move || {
-            use slint::fontique_011::fontique;
+            use slint::fontique_012::fontique;
             // Inspect an untouched system collection, not AxSSH's overridden
             // Common/Han list. Fontique's native generic is not always Menlo.
             let mut native = fontique::Collection::new(fontique::CollectionOptions {

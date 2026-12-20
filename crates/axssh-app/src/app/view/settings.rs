@@ -527,13 +527,19 @@ pub(in crate::app) fn terminal_render_line(line: RenderedTerminalLine) -> Termin
         .into_iter()
         .map(|column| column as i32)
         .collect::<Vec<_>>();
+    let mut images = Vec::new();
+    let mut foreground_images = Vec::new();
+    for span in line.images {
+        let destination = if span.above_text {
+            &mut foreground_images
+        } else {
+            &mut images
+        };
+        destination.push(super::terminal::terminal_image_span(span));
+    }
     TerminalRenderLine {
-        images: ModelRc::new(VecModel::from(
-            line.images
-                .into_iter()
-                .map(super::terminal::terminal_image_span)
-                .collect::<Vec<_>>(),
-        )),
+        images: ModelRc::new(VecModel::from(images)),
+        foreground_images: ModelRc::new(VecModel::from(foreground_images)),
         failed_prompt: line.failed_prompt,
         line_size: match line.size {
             ax_ssh::terminal::TerminalLineSize::Normal => 0,

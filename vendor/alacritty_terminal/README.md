@@ -1,7 +1,10 @@
 ## AxSSH patch
 
-The source comes from the crates.io alacritty_terminal 0.26.0 package with
-SHA-256 `bda177466b9524d59f1b12f0dd30b68696788e9992a7e959021c4a0ed96fcf59`.
+The source is based on the `alacritty_terminal` crate at upstream Alacritty
+commit [`3eb15387ad`](https://github.com/alacritty/alacritty/commit/3eb15387addf2861e07fbc02c3aa628725199333),
+which declares version 0.26.1-dev. The upstream GitHub source archive has SHA-256
+`85f522c12f9e2eeb02139e986a95d730f090c1c335c63411fa68994786b44303`.
+The local cell APIs retain AxSSH’s 64-scalar grapheme budget and image tiles.
 The patch preserves the cursor's position when shrinking a row inserts a
 wide-character placeholder. The vendored copy uses modern Rust module paths
 and includes the crate's unit tests. The upstream recording fixtures are

@@ -20,8 +20,11 @@ See the [docs] for more info.
 
 ## AxSSH patch
 
-The source is based on the crates.io VTE 0.15.0 package with SHA-256
-`a5924018406ce0063cd67f8e008104968b74b563ee1b85dde3ed1f7cb87d3dbd`.
+The source is based on upstream VTE commit
+[`d1734759ab`](https://github.com/alacritty/vte/commit/d1734759ab57493d4de707c4ec20523e386e746d).
+The upstream GitHub source archive has SHA-256
+`3b13c332c2bbc33976c1128033fa8e4093ae277502821d026c812ec2caaa79e7`.
+Upstream declares version 0.15.0, Rust edition 2024, and Rust 1.88.
 
 - Route LF, VT, and FF through the newline-mode callback and preserve IND.
 - Map SGR 21 to double underline and expose `CSI 16 t` to the handler.
@@ -37,8 +40,11 @@ The source is based on the crates.io VTE 0.15.0 package with SHA-256
   unsupported values without routing them to ordinary ED/EL.
 - End printable runs at control boundaries and implement REP using the last
   printable scalar. Zero-width suffixes do not replace its source character.
-- Backport the UTF-8 continuation fix from upstream
-  [80d9877](https://github.com/alacritty/vte/commit/80d98771184e0c159f47cd899e4ba15896d3bbd0).
+- Use upstream UTF-8 continuation handling with the same scalar dispatch
+  as the AxSSH ground parser. Keep upstream `Parser::is_idle`.
+- Dispatch OSC 7 both to the upstream CWD callback and to the AxSSH shell
+  integration callback, which validates paths and maintains directory context.
+- Preserve bounded parsing of Kitty APC, Sixel DCS, and tmux passthrough.
 - Consume all declared SGR color components before rejecting an invalid value.
 - Handle synchronized output through the normal DEC private mode dispatch.
   Parse immediately and expose a 150 ms presentation deadline.

@@ -10,8 +10,8 @@
 # See Cargo.toml.orig for the original contents.
 
 [package]
-edition = "2021"
-rust-version = "1.62.1"
+edition = "2024"
+rust-version = "1.88.0"
 name = "vte"
 version = "0.15.0"
 authors = [
@@ -19,7 +19,7 @@ authors = [
     "Christian Duerr <contact@christianduerr.com>",
 ]
 build = false
-exclude = ["/.travis.yml"]
+include = ["README.md", "LICENSE-APACHE", "LICENSE-MIT", "Cargo.toml", "src/**/*.rs"]
 autolib = false
 autobins = false
 autoexamples = false
@@ -40,6 +40,10 @@ categories = [
 ]
 license = "Apache-2.0 OR MIT"
 repository = "https://github.com/alacritty/vte"
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
 
 [features]
 ansi = [

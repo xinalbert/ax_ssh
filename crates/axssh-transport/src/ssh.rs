@@ -975,6 +975,12 @@ impl SshConnection {
         if let Err(error) = channel.set_env(false, "COLORTERM", "truecolor").await {
             debug!(%error, "cannot publish terminal truecolor capability");
         }
+        if let Err(error) = channel
+            .set_env(false, "TERM_PROGRAM", crate::TERMINAL_PROGRAM)
+            .await
+        {
+            debug!(%error, "cannot publish terminal program identity");
+        }
         let x11_status = match x11 {
             Some(x11) => {
                 let fake_cookie = x11.fake_cookie_hex();

@@ -174,9 +174,9 @@ Software presentation 选择器和 pane layout hint 仍只属于 macOS。
 旧工作区若已有受影响产物，只清理本 package 的开发输出：
 `cargo clean --profile dev --package ax_ssh`。
 
-终端从 `vendor/` 构建本地修补的 VTE 0.15.0 和 alacritty_terminal 0.26.0。
-源码附带各自的原始 crate 校验值、许可证和补丁记录。
-升级 VTE 或 Alacritty 时，运行 `cargo test -p axssh-terminal --locked --offline terminal::tests::protocol_base`，
+终端从 `vendor/` 构建本地修补的 VTE 0.15.0（`d1734759ab`）和 alacritty_terminal 0.26.1-dev（`3eb15387ad`）。
+源码附带各自的上游 Git 提交、源码归档校验值、许可证和补丁记录。
+升级 VTE 或 Alacritty 时，运行 `cargo test -p axssh-terminal --locked --offline`，
 并核对 `crates/axssh-terminal/src/terminal/protocol.rs` 转发的回调。
 
 ## 修改规则

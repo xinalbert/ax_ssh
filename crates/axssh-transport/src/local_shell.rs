@@ -828,6 +828,7 @@ fn configure_local_shell_command(command: &mut CommandBuilder, shell_path: &Path
 fn configure_local_shell_terminal_environment(command: &mut CommandBuilder) {
     command.env("TERM", "xterm-256color");
     command.env("COLORTERM", "truecolor");
+    command.env("TERM_PROGRAM", crate::TERMINAL_PROGRAM);
 }
 
 #[cfg(unix)]

@@ -67,8 +67,24 @@ export struct TerminalGridImage {
     source_height: int,
 }
 
+component TerminalImageTile inherits Image {
+    in property <TerminalGridImage> offset-cell;
+    in property <length> cell-width;
+    in property <length> cell-height;
+    x: offset-cell.column * cell-width;
+    width: offset-cell.cells * cell-width;
+    height: cell-height;
+    source: offset-cell.image;
+    source-clip-x: offset-cell.source_x;
+    source-clip-y: offset-cell.source_y;
+    source-clip-width: offset-cell.source_width;
+    source-clip-height: offset-cell.source_height;
+    image-fit: fill;
+}
+
 export struct TerminalRenderLine {
     images: [TerminalGridImage],
+    foreground_images: [TerminalGridImage],
     failed_prompt: bool,
     // 0 normal, 1 double-width, 2/3 double-height top/bottom half.
     line_size: int,
@@ -408,16 +424,10 @@ export component TerminalGrid inherits Rectangle {
                 background: run.background;
             }
 
-            for tile in line.images : Image {
-                x: tile.column * root.cell-width;
-                width: tile.cells * root.cell-width;
-                height: root.cell-height;
-                source: tile.image;
-                source-clip-x: tile.source_x;
-                source-clip-y: tile.source_y;
-                source-clip-width: tile.source_width;
-                source-clip-height: tile.source_height;
-                image-fit: fill;
+            for tile in line.images : TerminalImageTile {
+                offset-cell: tile;
+                cell-width: root.cell-width;
+                cell-height: root.cell-height;
             }
 
             for run in line.runs : TerminalGeometryGlyph {
@@ -605,6 +615,11 @@ export component TerminalGrid inherits Rectangle {
                     height: parent.height;
                     background: run.foreground;
                 }
+            }
+            for tile in line.foreground_images : TerminalImageTile {
+                offset-cell: tile;
+                cell-width: root.cell-width;
+                cell-height: root.cell-height;
             }
         }
 

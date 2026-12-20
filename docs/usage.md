@@ -844,7 +844,7 @@ close cancels the request. Default clipboard access applies to OSC 52 and OSC 55
 The terminal deliberately leaves unsupported reports unanswered: DA3/tertiary
 device attributes, DSR queries other than status and cursor position, and
 window-position/full-screen queries cannot be answered without corresponding
-device or geometry data. Sixel and Kitty graphics remain off. Telnet reports `xterm-256color`
+device or geometry data. Telnet reports `xterm-256color`
 through TTYPE and sends NAWS only after negotiation; Serial is a raw byte stream
 with no TERM/PTY/NAWS contract.
 Foreground programs control raw input through their local or remote PTY.
@@ -1028,6 +1028,12 @@ For example, `printf '\033]22;crosshair\007'` requests a crosshair and
 screens keep separate shapes. Link hover and local text selection take
 precedence. Shape names without a Slint equivalent use the text pointer.
 This subset supports a single shape per sequence.
+
+### Terminal graphics
+
+AxSSH accepts the in-band part of the [Kitty Graphics Protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/) used by Codex CLI image thumbnails, sidebar previews and `/pet`. This includes chunked PNG, raw RGB/RGBA (including the capability query), numbered images, direct and virtual placements, and deletion. Image transmission through local files or shared memory is unavailable. The [DEC Sixel](https://vt100.net/docs/vt3xx-gp/chapter14.html) subset accepts square-pixel raster data, indexed RGB/HLS colors, repeat commands and transparency. These graphics use a 1024 × 1024 source limit, a 2 MiB control string or assembled Kitty transfer limit, and a 16 MiB retained raster budget per screen. AxSSH does not advertise general Sixel support in DA1.
+
+Local shells receive `TERM_PROGRAM=AxSSH-KittyGraphics` alongside `TERM=xterm-256color`. Codex 0.179.0 uses the program name as a Kitty Graphics hint. AxSSH also requests `TERM_PROGRAM` on SSH connections. If the server does not forward it, run `TERM_PROGRAM=AxSSH-KittyGraphics codex` in the remote shell. Codex running inside tmux uses virtual placements in full-screen mode with tmux's `allow-passthrough all` setting. The outer AxSSH terminal accepts Kitty Graphics packets inside that wrapper. [Codex image detection](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/tui/src/terminal_capabilities/images.rs)
 
 ### Extended OSC
 

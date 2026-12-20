@@ -124,6 +124,10 @@ fn local_shell_advertises_truecolor_and_256_color_terminal_capabilities() {
         command.get_env("COLORTERM").and_then(OsStr::to_str),
         Some("truecolor")
     );
+    assert_eq!(
+        command.get_env("TERM_PROGRAM").and_then(OsStr::to_str),
+        Some("AxSSH-KittyGraphics")
+    );
 }
 
 #[cfg(target_os = "macos")]

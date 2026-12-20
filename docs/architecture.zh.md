@@ -611,7 +611,7 @@ callback 竞争。按 Tab 归属的 terminal connection notice 刻意继续保�
    视口在 resize 后也恢复有界 display offset；Follow 和备用屏继续保留各自的底部/备用屏语义。
    历史不足时，已有主屏内容保持顶部对齐，新增空行留在底部；模型不得向下滚动内容或伪造
    空白历史来强制将光标置于新底边。缩小时、备用屏、活动滚动区域、非底行光标和用户正在查看
-   scrollback 时都走终端网格的 resize 路径。Alacritty 0.26.0 本地补丁按源格数映射软换行后的光标。
+   scrollback 时都走终端网格的 resize 路径。Alacritty 本地补丁按源格数映射软换行后的光标。
    行末宽字符占位只占显示格。`TerminalSnapshot` 只携带有样式的可见行及光标/mouse 元数据，
    transport 输出会原样进入该模型：裸 `LF` 只推进到下一行而不复位列，reflow 保留由此产生的状态。
    AxSSH 不会在终端 renderer 或 presentation 路径改写终端输出。
@@ -696,12 +696,16 @@ callback 竞争。按 Tab 归属的 terminal connection notice 刻意继续保�
    Slint 只在终端网格内应用该形状，链接悬停和本地拖选使用各自的指针。RIS 与输入流替换会清除两个屏幕的请求。
    `OSC 52` 剪贴板访问必须在 **Settings > Terminal** 中显式开启。有效目标为单个 `c` 或空目标别名，
    解码文本上限为 64 KiB，畸形负载被忽略。远端读取默认剪贴板时，先在对应 Tab 显示确认提示。
-   只有 Allow 会读取默认剪贴板并向当前 worker 回写有界响应；Deny、20 秒超时、断开、重试或关闭 Tab 都会使请求失效。selection clipboard 访问和图形协议仍关闭。
-   有界事件由终端 monitor 取得后投递到 Slint UI 线程，worker 不直接调用平台剪贴板 API，剪贴板内容也不会写入日志或持久化配置。其余终端协议边界也是有意保留的：tertiary device attributes、除状态/光标（`5`/`6`）以外的 DSR 查询，以及窗口位置/完整屏幕查询（`CSI 13 t`、`CSI 15 t`、`CSI 19 t`）在 AxSSH 不拥有对应设备或几何时保持不应答。Sixel 和 Kitty graphics 保持关闭；即使开启默认剪贴板访问，OSC 52 selection 目标也仍关闭。
+   只有 Allow 会读取默认剪贴板并向当前 worker 回写有界响应；Deny、20 秒超时、断开、重试或关闭 Tab 都会使请求失效。selection clipboard 访问仍关闭。
+   有界事件由终端 monitor 取得后投递到 Slint UI 线程，worker 不直接调用平台剪贴板 API，剪贴板内容也不会写入日志或持久化配置。其余终端协议边界也是有意保留的：tertiary device attributes、除状态/光标（`5`/`6`）以外的 DSR 查询，以及窗口位置/完整屏幕查询（`CSI 13 t`、`CSI 15 t`、`CSI 19 t`）在 AxSSH 不拥有对应设备或几何时保持不应答。即使开启默认剪贴板访问，OSC 52 selection 目标也仍关闭。
 
    OSC 9、99、777 产生有界文本通知，应用按标签页和全局限流，并在交给桌面服务前复查开关及连接代次。
    OSC 9;4 继续更新标签页进度。OSC 66 单行缩放属性随字符格和样式段进入 Slint。OSC 1337 在终端输出路径解码
    有界的 PNG/JPEG，图片分块随网格滚动和编辑，Slint 只消费可见片段与共享像素。
+   VTE 负责 Kitty APC、Sixel DCS 和 tmux DCS 分帧。终端模型按屏管理图片 ID、放置 ID 和像素预算。
+   直接放置用随网格滚动的格引用，虚拟放置由可见 Unicode 占位符解析。输出 monitor 解码像素并通过原 worker 应答查询，
+   发布沿用同步输出的暂停机制。Slint 复用共享的行片段，在文字上方合成 Kitty 和 Sixel 图像。
+   tmux 包装仅接收 Kitty Graphics APC，两种协议均无权读取本机文件或共享内存。输入流替换和 RIS 使未完成传输和图像状态失效。
    OSC 5113 在当前标签页确认后接收一个普通文件。模型在内存中组装负载，应用核对连接及请求令牌，
    将临时文件发布到本机下载目录并阻止覆盖。OSC 5522 复用默认关闭的剪贴板开关、标签页读取确认和代次校验，
    支持纯文本和 HTML，格式枚举只回传可用类型。更换输入流时清除未完成的 OSC 会话。

@@ -510,7 +510,7 @@ SGR、UTF-8 或传统格式发送。macOS 按住 `Cmd`，Windows/Linux 按住 `C
 选区留在当前 pane。远端程序开启鼠标上报时，可以按住 Shift 双击或三击来选择文字。
 既有 copy-on-select 偏好会对语义选区生效。同一短点击序列内第三次左键点击会选中完整的逻辑终端行，
 包括软换行 cell；行边界仍由终端核心计算。行选区留在本地，并沿用语义选区相同的 reporting、修饰键、焦点、刷新和复制规则。
-终端会有意保持未实现上报无响应：DA3/tertiary device attributes、除状态和光标位置外的 DSR 查询，以及没有对应设备或几何数据时的窗口位置/完整屏幕查询。Sixel、Kitty graphics 和 iTerm2 inline images 保持关闭。Telnet 通过 TTYPE 回报 `xterm-256color`，只在协商后发送 NAWS；Serial 是原始字节流，没有 TERM/PTY/NAWS 契约。前台程序通过本地或远端 PTY 控制 Raw Mode，AxSSH 通过对应传输转发终端输入字节。
+终端会有意保持未实现上报无响应：DA3/tertiary device attributes、除状态和光标位置外的 DSR 查询，以及没有对应设备或几何数据时的窗口位置/完整屏幕查询。Telnet 通过 TTYPE 回报 `xterm-256color`，只在协商后发送 NAWS；Serial 是原始字节流，没有 TERM/PTY/NAWS 契约。前台程序通过本地或远端 PTY 控制 Raw Mode，AxSSH 通过对应传输转发终端输入字节。
 一次指针手势从按下到释放或 cancel 始终沿用按下时确定的 owner，指针移出 grid 后也不会切换链路。release
 上报当时的修饰键状态，cancel 使用最近一次 pointer 状态；高频 motion 每个显示帧只保留最新 cell，并在 release
 前刷新最后一帧。alternate-scroll 是终端默认模式，DEC 1007 可显式切换它；它只转换备用屏滚轮，不接管 button 手势。焦点移到另一 pane、
@@ -578,6 +578,12 @@ OSC 8 的绝对文件 URI 自带路径。对于 `src/app.rs:42` 这类普通文�
 程序可用 OSC 22 设置终端网格内的鼠标指针。运行 `printf '\033]22;crosshair\007'` 切换到十字指针，
 运行 `printf '\033]22;\007'` 恢复文本指针。主屏与备用屏分别保留形状。链接悬停和本地拖选时优先显示对应指针。
 Slint 无对应样式的形状回退为文本指针。每条序列可设置一个形状。
+
+### 终端图像
+
+AxSSH 支持 Codex CLI 图片缩略图、侧栏预览和 `/pet` 使用的 [Kitty Graphics Protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/) 子集，包括分片 PNG、原始 RGB/RGBA（含能力查询）、按 ID 保存、直接和虚拟放置及删除。图像只能通过终端字节流提交，文件路径和共享内存模式不开放。[DEC Sixel](https://vt100.net/docs/vt3xx-gp/chapter14.html) 支持方形像素位图、RGB/HLS 索引色、重复指令和透明背景。两种协议的原图上限为 1024 × 1024 像素，单条控制串或组装后的 Kitty 传输上限为 2 MiB，主屏和备用屏各保留最多 16 MiB 图像像素。DA1 暂不声明通用 Sixel 能力。
+
+本地 Shell 设置 `TERM_PROGRAM=AxSSH-KittyGraphics` 并保留 `TERM=xterm-256color`。Codex 0.179.0 会从程序标识识别 Kitty Graphics。SSH 会请求传递 `TERM_PROGRAM`。远端未收到时，可在远端 Shell 执行 `TERM_PROGRAM=AxSSH-KittyGraphics codex`。在 tmux 中，Codex 全屏模式需要 tmux 的 `allow-passthrough all` 才会走 Kitty 虚拟放置。AxSSH 在外层接收该包装内的 Kitty Graphics 序列。[Codex 图像能力识别](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/tui/src/terminal_capabilities/images.rs)
 
 ### 扩展 OSC
 
@@ -812,7 +818,7 @@ Serial 的端口可见性、权限和参数支持取决于目标操作系统与�
 
 ## 终端 agent 的剪贴板图片与语音
 
-粘贴会报告系统剪贴板错误。文本继续走已有 bracketed paste 路径，上限 4 MiB。剪贴板有图片时，后台编码 PNG（最多 4096 × 4096 像素、16 MiB）；SSH 终端通过同一认证连接的独立 SFTP 通道上传，成功后插入远端路径。本地 Shell 插入本机临时路径；Telnet/Serial 明确提示不支持图片附件。服务器须启用 SFTP。这是文件附件，终端内联图形协议仍关闭。CLI 需要支持粘贴图片路径或如 `codex -i <路径>` 的图片参数；插入路径不保证所有 CLI 都自动识别附件。
+粘贴会报告系统剪贴板错误。文本继续走已有 bracketed paste 路径，上限 4 MiB。剪贴板有图片时，后台编码 PNG（最多 4096 × 4096 像素、16 MiB）；SSH 终端通过同一认证连接的独立 SFTP 通道上传，成功后插入远端路径。本地 Shell 插入本机临时路径；Telnet/Serial 明确提示不支持图片附件。服务器须启用 SFTP。图片通过文件路径作为附件传入。CLI 需要支持粘贴图片路径或如 `codex -i <路径>` 的图片参数；插入路径不保证所有 CLI 都自动识别附件。
 
 Unix 的附件目录/文件权限为 `0700`/`0600`；Windows 继承用户临时目录 ACL。每个会话最多 32 个附件，关闭时删除自己创建的文件。断网后的远端清理属于尽力而为，远端 home 中可能残留 `.axssh-attachment-*`。OSC 52 仍只传文本、默认关闭且每次读取需要确认；读写都限制 64 KiB，关闭设置立即撤销待确认请求。
 

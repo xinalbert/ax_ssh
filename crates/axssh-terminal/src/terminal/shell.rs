@@ -275,6 +275,7 @@ impl TerminalModel {
         self.shell.clear();
         self.notifications = Default::default();
         self.inline_images.reset();
+        self.graphics.reset();
         self.mime_clipboard = Default::default();
         self.file_transfer.reset();
         self.file_hyperlink_scope += 1;

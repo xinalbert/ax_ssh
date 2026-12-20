@@ -468,6 +468,10 @@ fn reuse_terminal_render_line_models(
     if replace_vec_model_rows(&current.images, updated_images) {
         updated.images = current.images.clone();
     }
+    let updated_foreground_images = updated.foreground_images.iter().collect::<Vec<_>>();
+    if replace_vec_model_rows(&current.foreground_images, updated_foreground_images) {
+        updated.foreground_images = current.foreground_images.clone();
+    }
 
     let updated_backgrounds = updated.backgrounds.iter().collect::<Vec<_>>();
     if replace_vec_model_rows(&current.backgrounds, updated_backgrounds) {

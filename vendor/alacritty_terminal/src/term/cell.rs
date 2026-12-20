@@ -5,6 +5,7 @@ use bitflags::bitflags;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
+use super::graphemes::MAX_CELL_SCALARS;
 use crate::grid::{self, GridCell};
 use crate::index::Column;
 use crate::vte::ansi::{Color, Hyperlink as VteHyperlink, NamedColor};
@@ -160,6 +161,51 @@ impl PartialEq for ImageTile {
 
 impl Eq for ImageTile {}
 
+/// A cell-relative reference to a runtime graphics placement.
+#[derive(Clone, Debug)]
+pub struct GraphicsTile {
+    pub placement: u64,
+    pub row: u16,
+    pub column: u16,
+    // Shared by cells in the placement. The terminal graphics store can
+    // release pixels as soon as the last grid reference is erased.
+    lifetime: Arc<GraphicsPlacementLifetime>,
+}
+
+impl GraphicsTile {
+    pub fn new(
+        placement: u64,
+        row: u16,
+        column: u16,
+        lifetime: Arc<GraphicsPlacementLifetime>,
+    ) -> Self {
+        Self { placement, row, column, lifetime }
+    }
+}
+
+impl PartialEq for GraphicsTile {
+    fn eq(&self, other: &Self) -> bool {
+        (self.placement, self.row, self.column) == (other.placement, other.row, other.column)
+            && Arc::ptr_eq(&self.lifetime, &other.lifetime)
+    }
+}
+
+impl Eq for GraphicsTile {}
+
+/// Lets image deletion invalidate grid references without traversing scrollback.
+#[derive(Debug, Default)]
+pub struct GraphicsPlacementLifetime(std::sync::atomic::AtomicBool);
+
+impl GraphicsPlacementLifetime {
+    pub fn invalidate(&self) {
+        self.0.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    fn live(&self) -> bool {
+        !self.0.load(std::sync::atomic::Ordering::Relaxed)
+    }
+}
+
 /// This storage is reserved for cell attributes which are rarely set. This allows reducing the
 /// allocation required ahead of time for every cell, with some additional overhead when the extra
 /// storage is actually required.
@@ -178,11 +224,17 @@ pub struct CellExtra {
     text_size: u16,
     #[cfg_attr(feature = "serde", serde(skip))]
     image: Option<ImageTile>,
+    #[cfg_attr(feature = "serde", serde(skip))]
+    graphics_tile: Option<GraphicsTile>,
 }
 
 impl CellExtra {
     fn has_text(&self) -> bool {
-        !self.bidi_prefix.is_empty() || !self.zerowidth.is_empty() || self.text_size != 0 || self.image.is_some()
+        !self.bidi_prefix.is_empty()
+            || !self.zerowidth.is_empty()
+            || self.text_size != 0
+            || self.image.is_some()
+            || self.graphics_tile.as_ref().is_some_and(|tile| tile.lifetime.live())
     }
 }
 
@@ -217,6 +269,14 @@ impl Cell {
 
     pub(super) fn set_image(&mut self, image: ImageTile) {
         Arc::make_mut(self.extra.get_or_insert_with(Default::default)).image = Some(image);
+    }
+
+    pub fn graphics_tile(&self) -> Option<&GraphicsTile> {
+        self.extra.as_ref()?.graphics_tile.as_ref().filter(|tile| tile.lifetime.live())
+    }
+
+    pub fn set_graphics_tile(&mut self, tile: GraphicsTile) {
+        Arc::make_mut(self.extra.get_or_insert_with(Default::default)).graphics_tile = Some(tile);
     }
 
     pub fn text_size(&self) -> u16 {
@@ -267,7 +327,9 @@ impl Cell {
     #[inline]
     pub fn push_zerowidth(&mut self, character: char) {
         let extra = self.extra.get_or_insert(Default::default());
-        Arc::make_mut(extra).zerowidth.push(character);
+        if extra.bidi_prefix.len() + extra.zerowidth.len() < MAX_CELL_SCALARS - 1 {
+            Arc::make_mut(extra).zerowidth.push(character);
+        }
     }
 
     /// Remove all wide char data from a cell.
@@ -411,6 +473,16 @@ mod tests {
 
         // Ensure that cell size isn't growing by accident.
         assert!(mem::size_of::<Cell>() <= EXPECTED_CELL_SIZE);
+    }
+
+    #[test]
+    fn direct_cell_suffixes_respect_grapheme_budget() {
+        let mut cell = Cell::default();
+        cell.set_bidi_prefix(vec!['\u{200e}'; 2]);
+        for _ in 0..MAX_CELL_SCALARS {
+            cell.push_zerowidth('\u{301}');
+        }
+        assert_eq!(cell.zerowidth().map(<[char]>::len), Some(MAX_CELL_SCALARS - 3));
     }
 
     #[test]

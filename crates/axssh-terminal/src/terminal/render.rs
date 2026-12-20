@@ -117,10 +117,22 @@ impl TerminalModel {
         };
 
         let grid = self.term.grid();
+        let top = -(display_offset as i32);
         if std::mem::take(&mut self.shell.refresh_marks) {
             damaged.fill(true);
         }
-        let top = -(display_offset as i32);
+        if self.graphics.take_damage() {
+            let graphics = self.graphics.screen(&self.term);
+            for (row, dirty) in damaged.iter_mut().enumerate() {
+                *dirty |= self
+                    .snapshot_lines
+                    .get(row)
+                    .is_some_and(|line| !line.images.is_empty())
+                    || grid[Line(top + row as i32)][..]
+                        .iter()
+                        .any(|cell| graphics.has_tile(cell));
+            }
+        }
         let bottom = top + rows as i32;
         if display_offset > 0
             && bottom < grid.screen_lines() as i32
@@ -156,8 +168,13 @@ impl TerminalModel {
             for physical in start..end {
                 let row = (physical - top) as usize;
                 let columns = visual.get((physical - paragraph.start) as usize);
-                let mut line =
-                    styled_line(&self.term, &self.query_palette, Line(physical), columns);
+                let mut line = styled_line(
+                    &self.term,
+                    &self.query_palette,
+                    &self.graphics,
+                    Line(physical),
+                    columns,
+                );
                 line.failed_prompt = self.shell.failed_prompt(&grid[Line(physical)][..]);
                 replacements.push((row, line));
                 damaged[row] = false;
@@ -449,6 +466,10 @@ fn append_display_cell_text(text: &mut String, cell: &Cell) {
     if is_wide_continuation(cell) {
         return;
     }
+    if graphics::is_placeholder(cell) {
+        text.push(' ');
+        return;
+    }
     text.push(if cell.c == '\t' { ' ' } else { cell.c });
     text.extend(
         cell.zerowidth()
@@ -461,6 +482,10 @@ fn append_display_cell_text(text: &mut String, cell: &Cell) {
 
 fn append_cell_text_with_tab(text: &mut String, cell: &Cell, tab_character: char) {
     if is_wide_continuation(cell) {
+        return;
+    }
+    if graphics::is_placeholder(cell) {
+        text.push(' ');
         return;
     }
     text.extend(cell.bidi_prefix());
@@ -477,6 +502,9 @@ fn append_cell_text_with_tab(text: &mut String, cell: &Cell, tab_character: char
 pub(super) fn cell_character_count(cell: &Cell) -> usize {
     if is_wide_continuation(cell) {
         return 0;
+    }
+    if graphics::is_placeholder(cell) {
+        return 1;
     }
     1 + cell.bidi_prefix().len() + cell.zerowidth().map_or(0, <[char]>::len)
 }
@@ -687,6 +715,7 @@ fn text_batch_kind(cell: &Cell) -> Option<TextBatchKind> {
 fn styled_line(
     term: &Term<TerminalEventListener>,
     palette: &TerminalQueryPalette,
+    graphics: &graphics::TerminalGraphics,
     line: Line,
     visual: Option<&bidi::VisualColumns>,
 ) -> TerminalStyledLine {
@@ -708,16 +737,21 @@ fn styled_line(
         TerminalColor::Default
     };
     let mut images: Vec<TerminalImageSpan> = Vec::new();
+    let graphic_screen = graphics.screen(term);
+    let graphic_tiles = graphic_screen.row_tiles(&grid[line][..Column(columns)]);
     for column in 0..columns {
         let logical = visual
             .and_then(|map| map.to_logical.get(column))
             .copied()
             .unwrap_or(column);
-        let Some(tile) = grid[line][Column(logical)].image() else {
+        let graphic = graphic_tiles.get(logical).and_then(Option::as_ref);
+        let above_text = graphic.is_some();
+        let Some(tile) = graphic.or_else(|| grid[line][Column(logical)].image()) else {
             continue;
         };
         if let Some(span) = images.last_mut()
             && span.column + span.cells == column
+            && span.above_text == above_text
             && Arc::ptr_eq(&span.tile.image, &tile.image)
             && span.tile.row == tile.row
             && usize::from(span.tile.column) + span.cells == usize::from(tile.column)
@@ -728,6 +762,7 @@ fn styled_line(
                 column,
                 cells: 1,
                 tile: tile.clone(),
+                above_text,
             });
         }
     }

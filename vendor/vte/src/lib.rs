@@ -28,6 +28,7 @@
 //! [Paul Williams' ANSI parser state machine]: https://vt100.net/emu/dec_ansi_parser
 #![deny(clippy::all, clippy::if_not_else, clippy::enum_glob_use)]
 #![cfg_attr(not(feature = "std"), no_std)]
+#![cfg_attr(docsrs, feature(doc_cfg))]
 
 use core::mem::MaybeUninit;
 use core::str;
@@ -38,6 +39,7 @@ use arrayvec::ArrayVec;
 mod params;
 
 #[cfg(feature = "ansi")]
+#[cfg_attr(docsrs, doc(cfg(feature = "ansi")))]
 pub mod ansi;
 pub use params::{Params, ParamsIter};
 
@@ -137,7 +139,7 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
     ///
     /// Returns the number of bytes read before termination.
     ///
-    /// See [`Perform::advance`] for more details.
+    /// See [`Self::advance`] for more details.
     #[inline]
     #[must_use = "Returned value should be used to processs the remaining bytes"]
     pub fn advance_until_terminated<P: Perform>(
@@ -167,6 +169,15 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
         i
     }
 
+    /// Whether the parser is currently not parsing any special sequences.
+    ///
+    /// This is `true` when the parser is not currently in any escape sequence,
+    /// nor is the parser currently in the middle of a UTF-8 sequence.
+    #[inline]
+    pub fn is_idle(&self) -> bool {
+        self.state == State::Ground && self.partial_utf8_len == 0
+    }
+
     #[inline(always)]
     fn change_state<P: Perform>(&mut self, performer: &mut P, byte: u8) {
         match self.state {
@@ -179,6 +190,60 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
             State::DcsIntermediate => self.advance_dcs_intermediate(performer, byte),
             State::DcsParam => self.advance_dcs_param(performer, byte),
             State::DcsPassthrough => self.advance_dcs_passthrough(performer, byte),
+            State::ApcEntry => {
+                self.state = if byte == b'G' && performer.graphics_start(GraphicsString::Kitty) {
+                    State::Graphics(GraphicsString::Kitty)
+                } else {
+                    State::SosPmApcString
+                };
+                if matches!(self.state, State::SosPmApcString) {
+                    self.anywhere(performer, byte);
+                }
+            },
+            State::Graphics(kind) => match byte {
+                0x18 | 0x1a => {
+                    performer.graphics_end(false);
+                    self.state = State::Ground;
+                },
+                0x1b => self.state = State::GraphicsEscape(kind),
+                0x9c if kind != GraphicsString::Tmux => {
+                    performer.graphics_end(true);
+                    self.state = State::Ground;
+                },
+                byte => performer.graphics_put(byte),
+            },
+            State::GraphicsEscape(kind) => match byte {
+                b'\\' => {
+                    performer.graphics_end(true);
+                    self.state = State::Ground;
+                },
+                0x1b if kind == GraphicsString::Tmux => {
+                    performer.graphics_put(byte);
+                    self.state = State::Graphics(kind);
+                },
+                _ if kind == GraphicsString::Tmux => {
+                    performer.graphics_end(false);
+                    self.state = State::GraphicsDiscard;
+                },
+                _ => {
+                    performer.graphics_end(false);
+                    self.reset_params();
+                    self.state = State::Escape;
+                    self.advance_esc(performer, byte);
+                },
+            },
+            State::GraphicsDiscard => match byte {
+                0x18 | 0x1a => self.state = State::Ground,
+                0x1b => self.state = State::GraphicsDiscardEscape,
+                _ => (),
+            },
+            State::GraphicsDiscardEscape => {
+                self.state = if matches!(byte, b'\\' | 0x18 | 0x1a) {
+                    State::Ground
+                } else {
+                    State::GraphicsDiscard
+                };
+            },
             State::Escape => self.advance_esc(performer, byte),
             State::EscapeIntermediate => self.advance_esc_intermediate(performer, byte),
             State::OscString => self.advance_osc_string(performer, byte),
@@ -412,7 +477,8 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
                 self.reset_osc();
                 self.state = State::OscString
             },
-            0x5E..=0x5F => self.state = State::SosPmApcString,
+            0x5E => self.state = State::SosPmApcString,
+            0x5F => self.state = State::ApcEntry,
             0x60..=0x7E => {
                 performer.esc_dispatch(self.intermediates(), self.ignoring, byte);
                 self.state = State::Ground
@@ -516,10 +582,25 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
 
     #[inline]
     fn action_hook<P: Perform>(&mut self, performer: &mut P, byte: u8) {
+        let no_parameters = self.params.is_empty() && self.param == 0;
         if self.params.is_full() {
             self.ignoring = true;
         } else {
             self.params.push(self.param);
+        }
+        if !self.ignoring && self.intermediates().is_empty() {
+            let graphics = match byte {
+                b'q' => {
+                    let background = self.params().iter().nth(1).map_or(0, |param| param[0]);
+                    Some(GraphicsString::Sixel { transparent: background == 1 })
+                },
+                b't' if no_parameters => Some(GraphicsString::Tmux),
+                _ => None,
+            };
+            if let Some(kind) = graphics.filter(|kind| performer.graphics_start(*kind)) {
+                self.state = State::Graphics(kind);
+                return;
+            }
         }
         performer.hook(self.params(), self.intermediates(), self.ignoring, byte as char);
         self.state = State::DcsPassthrough;
@@ -684,7 +765,8 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
                 Self::ground_dispatch(performer, parsed);
                 let mut processed = plain_chars;
 
-                // If there's another character, it must be escape so process it directly.
+                // If there's another character, it must be escape so process it
+                // directly.
                 if processed < num_bytes {
                     performer.escape_start();
                     self.state = State::Escape;
@@ -714,7 +796,8 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
                         //
                         // While we could theoretically try to just re-parse
                         // `bytes[valid_bytes + len..plain_chars]`, it's easier
-                        // to just skip it and invalid utf8 is pretty rare anyway.
+                        // to just skip it and invalid utf8 is pretty rare
+                        // anyway.
                         valid_bytes + len
                     },
                     None => {
@@ -743,49 +826,58 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
     /// Advance the parser while processing a partial utf8 codepoint.
     #[inline]
     fn advance_partial_utf8<P: Perform>(&mut self, performer: &mut P, bytes: &[u8]) -> usize {
-        // Try to copy up to 3 more characters, to ensure the codepoint is complete.
+        // Try to copy up to 3 more characters, to ensure the codepoint is
+        // complete.
         let old_bytes = self.partial_utf8_len;
         let to_copy = bytes.len().min(self.partial_utf8.len() - old_bytes);
         self.partial_utf8[old_bytes..old_bytes + to_copy].copy_from_slice(&bytes[..to_copy]);
         self.partial_utf8_len += to_copy;
 
+        // Helper to dispatch the first char in a string.
+        let mut dispatch_char = |s: &str| {
+            // We only take the first character since we cannot process state
+            // changes here. We know the following characters are part of
+            // `bytes`, since the previous `partial_utf8` buffer contained no
+            // complete utf8 charater.
+            let c = unsafe { s.chars().next().unwrap_unchecked() };
+
+            Self::ground_dispatch_char(performer, c);
+
+            c.len_utf8()
+        };
+
         // Parse the unicode character.
         match str::from_utf8(&self.partial_utf8[..self.partial_utf8_len]) {
-            // If the entire buffer is valid, use the first character and continue parsing.
+            // If the entire buffer is valid, use the first character and
+            // continue parsing.
             Ok(parsed) => {
-                let c = unsafe { parsed.chars().next().unwrap_unchecked() };
-                Self::ground_dispatch_char(performer, c);
-
                 self.partial_utf8_len = 0;
-                c.len_utf8() - old_bytes
+                dispatch_char(parsed) - old_bytes
             },
             Err(err) => {
                 let valid_bytes = err.valid_up_to();
-                // If we have any valid bytes, that means we partially copied another
-                // utf8 character into `partial_utf8`. Since we only care about the
-                // first character, we just ignore the rest.
+                // If we have any valid bytes, that means we partially copied
+                // another utf8 character into `partial_utf8`. Since we only
+                // care about the first character, we just ignore the rest.
                 if valid_bytes > 0 {
-                    let c = unsafe {
-                        let parsed = str::from_utf8_unchecked(&self.partial_utf8[..valid_bytes]);
-                        parsed.chars().next().unwrap_unchecked()
-                    };
-
-                    Self::ground_dispatch_char(performer, c);
+                    let parsed =
+                        unsafe { str::from_utf8_unchecked(&self.partial_utf8[..valid_bytes]) };
 
                     self.partial_utf8_len = 0;
-                    return c.len_utf8() - old_bytes;
+                    return dispatch_char(parsed) - old_bytes;
                 }
 
                 match err.error_len() {
-                    // If the partial character was also invalid, emit the replacement
-                    // character.
+                    // If the partial character was also invalid, emit the
+                    // replacement character.
                     Some(invalid_len) => {
                         performer.print('�');
 
                         self.partial_utf8_len = 0;
                         invalid_len - old_bytes
                     },
-                    // If the character still isn't complete, wait for more data.
+                    // If the character still isn't complete, wait for more
+                    // data.
                     None => to_copy,
                 }
             },
@@ -820,6 +912,11 @@ enum State {
     DcsIntermediate,
     DcsParam,
     DcsPassthrough,
+    ApcEntry,
+    Graphics(GraphicsString),
+    GraphicsEscape(GraphicsString),
+    GraphicsDiscard,
+    GraphicsDiscardEscape,
     Escape,
     EscapeIntermediate,
     OscString,
@@ -828,6 +925,14 @@ enum State {
     Vt52(Vt52State),
     #[default]
     Ground,
+}
+
+/// Control strings carrying terminal graphics.
+#[derive(PartialEq, Eq, Debug, Copy, Clone)]
+pub enum GraphicsString {
+    Kitty,
+    Sixel { transparent: bool },
+    Tmux,
 }
 
 #[derive(PartialEq, Eq, Debug, Copy, Clone)]
@@ -849,6 +954,17 @@ enum Vt52State {
 /// referenced if something isn't clear. If the site disappears at some point in
 /// the future, consider checking archive.org.
 pub trait Perform {
+    /// Select a graphics consumer, or return false to use normal ANSI handling.
+    fn graphics_start(&mut self, _kind: GraphicsString) -> bool {
+        false
+    }
+
+    /// Pass one byte to the graphics consumer.
+    fn graphics_put(&mut self, _byte: u8) {}
+
+    /// Finish on ST, or discard on an interrupted control string.
+    fn graphics_end(&mut self, _complete: bool) {}
+
     /// Draw a character to the screen and update states.
     fn print(&mut self, _c: char) {}
 
@@ -1140,8 +1256,9 @@ mod tests {
     #[test]
     fn parse_csi_max_params() {
         // This will build a list of repeating '1;'s
-        // The length is MAX_PARAMS - 1 because the last semicolon is interpreted
-        // as an implicit zero, making the total number of parameters MAX_PARAMS
+        // The length is MAX_PARAMS - 1 because the last semicolon is
+        // interpreted as an implicit zero, making the total number of
+        // parameters MAX_PARAMS
         let params = "1;".repeat(params::MAX_PARAMS - 1);
         let input = format!("\x1b[{}p", &params[..]).into_bytes();
 
@@ -1164,7 +1281,8 @@ mod tests {
     fn parse_csi_params_ignore_long_params() {
         // This will build a list of repeating '1;'s
         // The length is MAX_PARAMS because the last semicolon is interpreted
-        // as an implicit zero, making the total number of parameters MAX_PARAMS + 1
+        // as an implicit zero, making the total number of parameters
+        // MAX_PARAMS + 1
         let params = "1;".repeat(params::MAX_PARAMS);
         let input = format!("\x1b[{}p", &params[..]).into_bytes();
 
@@ -1514,9 +1632,10 @@ mod tests {
 
     #[test]
     fn partial_utf8_separating_utf8() {
-        // This is different from the `partial_utf8` test since it has a multi-byte UTF8
-        // character after the partial UTF8 state, causing a partial byte to be present
-        // in the `partial_utf8` buffer after the 2-byte codepoint.
+        // This is different from the `partial_utf8` test since it has a
+        // multi-byte UTF8 character after the partial UTF8 state, causing a
+        // partial byte to be present in the `partial_utf8` buffer after the
+        // 2-byte codepoint.
 
         // "ĸ🎉"
         const INPUT: &[u8] = b"\xC4\xB8\xF0\x9F\x8E\x89";
@@ -1615,5 +1734,109 @@ mod tests {
         assert_eq!(dispatcher.dispatched.len(), 2);
         assert_eq!(dispatcher.dispatched[0], Sequence::Execute(0x18));
         assert_eq!(dispatcher.dispatched[1], Sequence::Execute(0x1A));
+    }
+
+    #[test]
+    fn test_is_idle_base() {
+        const INPUT: &[u8] = b"";
+
+        let mut dispatcher = Dispatcher::default();
+        let mut parser = Parser::new();
+
+        parser.advance(&mut dispatcher, INPUT);
+        assert!(parser.is_idle());
+    }
+
+    #[test]
+    fn test_is_idle_plain() {
+        const INPUT: &[u8] = b"hello world";
+
+        let mut dispatcher = Dispatcher::default();
+        let mut parser = Parser::new();
+
+        parser.advance(&mut dispatcher, INPUT);
+        assert!(parser.is_idle());
+    }
+
+    #[test]
+    fn test_is_idle_utf8() {
+        let mut dispatcher = Dispatcher::default();
+        let mut parser = Parser::new();
+
+        parser.advance(&mut dispatcher, b"h");
+        assert!(parser.is_idle());
+        parser.advance(&mut dispatcher, &"é".as_bytes()[0..1]);
+        assert!(!parser.is_idle());
+        parser.advance(&mut dispatcher, &"é".as_bytes()[1..2]);
+        assert!(parser.is_idle());
+    }
+
+    #[test]
+    fn test_is_idle_osc() {
+        const PARTS: &[(&[u8], bool)] = &[
+            (b"", true),
+            (b"\x1b]0;ti", false),
+            (b"tle", false),
+            (b"\x07", true),
+            (b"data", true),
+        ];
+
+        let mut dispatcher = Dispatcher::default();
+        let mut parser = Parser::new();
+
+        for (part, expected_is_idle) in PARTS {
+            parser.advance(&mut dispatcher, part);
+            assert_eq!(parser.is_idle(), *expected_is_idle);
+        }
+    }
+
+    #[test]
+    fn partial_utf8_split() {
+        // "źdźbło"
+        const INPUT: &[u8] = b"\xC5\xBAd\xC5\xBAb\xC5\x82o";
+
+        let mut dispatcher = Dispatcher::default();
+        let mut parser = Parser::new();
+        for b in INPUT {
+            parser.advance(&mut dispatcher, &[*b]);
+        }
+
+        assert_eq!(dispatcher.dispatched.len(), 6);
+        assert_eq!(dispatcher.dispatched[0], Sequence::Print('ź'));
+        assert_eq!(dispatcher.dispatched[1], Sequence::Print('d'));
+        assert_eq!(dispatcher.dispatched[2], Sequence::Print('ź'));
+        assert_eq!(dispatcher.dispatched[3], Sequence::Print('b'));
+        assert_eq!(dispatcher.dispatched[4], Sequence::Print('ł'));
+        assert_eq!(dispatcher.dispatched[5], Sequence::Print('o'));
+    }
+
+    #[test]
+    fn partial_utf8_c1_split() {
+        const INPUT: &[u8] = b"\xC2\x8D";
+
+        let mut dispatcher = Dispatcher::default();
+        let mut parser = Parser::new();
+        for b in INPUT {
+            parser.advance(&mut dispatcher, &[*b]);
+        }
+
+        assert_eq!(dispatcher.dispatched.len(), 1);
+        assert_eq!(dispatcher.dispatched[0], Sequence::Execute(b'\x8D'));
+    }
+
+    #[test]
+    fn partial_utf8_c1_sandwich() {
+        const INPUT: &[u8] = b"\xC2\x8D\xC2a";
+
+        let mut dispatcher = Dispatcher::default();
+        let mut parser = Parser::new();
+        for b in INPUT {
+            parser.advance(&mut dispatcher, &[*b]);
+        }
+
+        assert_eq!(dispatcher.dispatched.len(), 3);
+        assert_eq!(dispatcher.dispatched[0], Sequence::Execute(b'\x8D'));
+        assert_eq!(dispatcher.dispatched[1], Sequence::Print('�'));
+        assert_eq!(dispatcher.dispatched[2], Sequence::Print('a'));
     }
 }

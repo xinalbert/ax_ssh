@@ -25,7 +25,7 @@ axssh-media = { path = "crates/axssh-media" }
 axssh-terminal = { path = "crates/axssh-terminal" }
 axssh-transport = { path = "crates/axssh-transport" }
 axssh-app = { path = "crates/axssh-app" }
-alacritty_terminal = "0.26.0"
+alacritty_terminal = "=0.26.1-dev"
 anyhow = "1"
 base64 = "0.23.1"
 directories = "6"
@@ -66,7 +66,7 @@ zeroize = "1.9.2"
 # surface. The upstream backend still handles multiple damage rectangles.
 i-slint-backend-winit = { path = "vendor/i-slint-backend-winit" }
 softbuffer = { path = "vendor/softbuffer" }
-# Terminal compatibility fixes preserve the locked grid and parser versions.
+# Use the checked-in terminal grid and parser with AxSSH protocol extensions.
 alacritty_terminal = { path = "vendor/alacritty_terminal" }
 vte = { path = "vendor/vte" }
 

@@ -870,6 +870,13 @@ async fn idle_shell_does_not_disconnect_when_no_channel_data_arrives() {
             .expect("environment request capture should remain open"),
         ("COLORTERM".to_owned(), "truecolor".to_owned())
     );
+    assert_eq!(
+        timeout(Duration::from_secs(2), environment_rx.recv())
+            .await
+            .expect("SSH shell should identify the terminal program")
+            .expect("environment request capture should remain open"),
+        ("TERM_PROGRAM".to_owned(), "AxSSH-KittyGraphics".to_owned())
+    );
 
     // The SSH handshake needs real I/O time; only pause the post-connect idle interval.
     pause();

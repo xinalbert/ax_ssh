@@ -1045,6 +1045,7 @@ fn terminal_render_lines_reuse_existing_rows_when_output_is_unchanged() {
         &current,
         &[TerminalRenderLine {
             images: Default::default(),
+            foreground_images: Default::default(),
             failed_prompt: false,
             line_size: 0,
             blinking: false,
@@ -1106,6 +1107,7 @@ fn terminal_pane_snapshots_reset_existing_nested_models_when_row_counts_change()
     updated_pane.terminal.render_lines = ModelRc::new(VecModel::from(vec![
         TerminalRenderLine {
             images: Default::default(),
+            foreground_images: Default::default(),
             failed_prompt: false,
             line_size: 0,
             blinking: false,
@@ -1393,6 +1395,7 @@ fn terminal_render_line_with_revision(
 ) -> TerminalRenderLine {
     TerminalRenderLine {
         images: Default::default(),
+        foreground_images: Default::default(),
         failed_prompt: false,
         line_size: 0,
         blinking: false,

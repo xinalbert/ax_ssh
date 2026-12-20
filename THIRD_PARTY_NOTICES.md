@@ -26,7 +26,7 @@ upstream per-component layer cache cleanup.
 
 ## Alacritty terminal core
 
-AxSSH distributes its patched alacritty_terminal 0.26.0 under the Apache
+AxSSH distributes its patched alacritty_terminal 0.26.1-dev under the Apache
 License, Version 2.0. The source in `vendor/alacritty_terminal/` records the
 grid reflow, DCH/CPR compatibility, legacy alternate-buffer switching,
 text-blink attributes, DECSCNM/DECSTR, DECLRMM/DECSLRM rectangular margins,
