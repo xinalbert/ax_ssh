@@ -18,6 +18,8 @@ project to its reference checkout.
    `.slint`, the app build script, UI models, callbacks, or event-loop work.
 4. Read both references for changes that cross the UI/application/worker
    boundary. Read `docs/architecture*.md` before changing ownership or flow.
+   For terminal targets, tmux click routing, or SFTP downloads triggered by
+   terminal links, also read [terminal-links.md](references/terminal-links.md).
 5. Define the layer that owns the new state, operation, and lifetime. Keep the
    smallest public contract that allows the adjacent layer to use it.
 6. Implement a focused change and preserve the deny-by-default SSH trust

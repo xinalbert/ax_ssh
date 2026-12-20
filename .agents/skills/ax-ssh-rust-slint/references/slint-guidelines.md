@@ -75,8 +75,16 @@ and migration notes are updated together.
 
 - Let `slint_build::compile` report every imported `.slint` dependency to Cargo;
   keep `build.rs` deterministic and free of network/runtime discovery.
+- When adding a setting, trace the value through the draft property, preview
+  and save callbacks, both window routes, and the Rust callback and persistence
+  mapping. Compare argument order at every positional forwarding step. Adjacent
+  arguments of the same type can be swapped and still compile.
 - A successful syntax edit alone is insufficient. Run Cargo check so generated
   Rust types and callback/property signatures are type-checked together.
+- For bounded regeneration with a cached Slint build script, use the version
+  in `Cargo.lock` and supply its Cargo package context, including
+  `CARGO_MANIFEST_DIR`, `CARGO_PKG_NAME`, and a scratch `OUT_DIR`.
+  Report generation and Rust type checking separately.
 - Test Rust-side mapping, state, and worker behavior without a real window when
   possible. Manually verify rendering, focus order, keyboard input, resizing,
   accessibility, and high-frequency updates for affected UI flows.
