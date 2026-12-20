@@ -163,9 +163,12 @@ fn complex_script_glyphs(
     layout.break_all_lines(None);
     let mut painted_colors = std::collections::BTreeSet::new();
     let mut glyphs = Vec::new();
-    for run in layout.lines().flat_map(|line| line.runs()) {
-        let font = run.font();
-        for glyph in run.clusters().flat_map(|cluster| cluster.glyphs()) {
+    for item in layout.lines().flat_map(|line| line.items()) {
+        let parley::PositionedLayoutItem::GlyphRun(run) = item else {
+            continue;
+        };
+        let font = run.run().font();
+        for glyph in run.glyphs() {
             assert_ne!(glyph.id, 0, "missing glyph for {text:?} with {family}");
             assert!(
                 font.data.as_ref()
@@ -175,8 +178,8 @@ fn complex_script_glyphs(
                     )),
                 "expected platform fallback for {text:?}"
             );
-            painted_colors.insert(layout.styles()[glyph.style_index()].brush);
-            glyphs.push((run.font().clone(), glyph.id));
+            painted_colors.insert(run.style().brush);
+            glyphs.push((font.clone(), glyph.id));
         }
     }
     assert!(!glyphs.is_empty(), "no glyphs for {text:?}");
