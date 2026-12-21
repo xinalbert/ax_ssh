@@ -18,12 +18,16 @@ pub(crate) use axssh_transport::{local_shell, serial, sftp, ssh, telnet, x_serve
 mod app;
 #[cfg(any(feature = "slint-ui", feature = "egui-preview"))]
 mod credential_reads;
+#[cfg(any(feature = "slint-ui", feature = "egui-preview"))]
+mod credential_tasks;
 #[cfg(feature = "egui-preview")]
 mod egui_preview;
 #[cfg(any(feature = "slint-ui", feature = "egui-preview"))]
 mod file_open;
 #[cfg(any(feature = "slint-ui", feature = "egui-preview"))]
 mod session_groups;
+#[cfg(any(feature = "slint-ui", feature = "egui-preview"))]
+mod session_transfer;
 #[cfg(any(feature = "slint-ui", feature = "egui-preview"))]
 mod sftp_uploads;
 #[cfg(any(feature = "slint-ui", feature = "egui-preview"))]

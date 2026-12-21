@@ -23,9 +23,8 @@ use uuid::Uuid;
 
 use ax_ssh::config::{
     AppSettings, AppSettingsInput, AppearanceSettingsInput, AuthMethod, ConfigStore,
-    ConnectionProfile, CredentialStorage, MAX_HOST_CHARS, MAX_PRIVATE_KEY_PATH_CHARS,
-    MAX_SESSION_NAME_CHARS, MAX_USERNAME_CHARS, RendererPreference, SerialDataBits,
-    SerialFlowControl, SerialParity, SerialStopBits, SessionProfile, SessionStore,
+    ConnectionProfile, CredentialStorage, MAX_SESSION_NAME_CHARS, RendererPreference,
+    SerialDataBits, SerialFlowControl, SerialParity, SerialStopBits, SessionProfile, SessionStore,
     SftpTransferFilterSettings, ShortcutSettings, SoftwarePresentationMode, TerminalColorScheme,
     TerminalSemanticColorsInput, TerminalSettingsInput, ThemePalette, ThemeSettings, UiLanguage,
     WorkspaceSettingsInput, X11ForwardingMode, X11Settings, normalize_group_name,
@@ -40,7 +39,6 @@ use ax_ssh::ssh::{SshSessionEvent, SshSessionHandle, discover_private_keys, prob
 use ax_ssh::telnet::{TelnetSessionEvent, TelnetSessionHandle};
 use ax_ssh::terminal::TerminalSnapshot;
 
-use self::credential_tasks::{delete_password, save_password};
 use self::input::{
     UiKeyboardInputMetadata, format_shortcut_event_with_current_modifiers,
     menu_shortcut_from_setting, normalized_keyboard_input_from_ui, terminal_input_modifiers,
@@ -62,6 +60,7 @@ use self::state::{
 use crate::credential_reads::{
     load_system_password, load_vault_password, load_vault_unlock_password,
 };
+use crate::credential_tasks::{delete_password, save_password};
 use crate::session_groups::{
     group_options, profile_endpoint, profile_sidebar_details, profile_sidebar_endpoint,
     session_groups,
@@ -75,7 +74,6 @@ use crate::terminal_render::{
 mod behavior_tests;
 mod connection;
 mod connection_monitor;
-mod credential_tasks;
 mod diagnostics;
 mod file_icons;
 mod font_bridge;

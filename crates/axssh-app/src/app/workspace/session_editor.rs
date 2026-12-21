@@ -1,8 +1,8 @@
 use super::*;
-use crate::app::credential_tasks::{
+use crate::app::state::PersistenceCoordinator;
+use crate::credential_tasks::{
     CredentialRollback, credential_storage_for_save, vault_password_for_save,
 };
-use crate::app::state::PersistenceCoordinator;
 
 pub(in crate::app) struct SessionEditorContext {
     state: Arc<Mutex<AppState>>,
@@ -343,7 +343,7 @@ pub(super) async fn clear_saved_password_in_store(
         finish_profile_mutation(state, session_id, mutation_token);
         return Err(error);
     }
-    let rollback = match crate::app::credential_tasks::delete_password_in_store(
+    let rollback = match crate::credential_tasks::delete_password_in_store(
         store,
         session_id,
         storage,

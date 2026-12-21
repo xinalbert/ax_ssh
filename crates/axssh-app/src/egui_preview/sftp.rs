@@ -5,7 +5,7 @@ use axssh_transport::sftp::{SftpConflictChoice, SftpTransferAction};
 use eframe::egui;
 use uuid::Uuid;
 
-use super::{color, sidebar::State, ssh_prompt::ConnectionPrompt};
+use super::{color, controls::primary_button, sidebar::State, ssh_prompt::ConnectionPrompt};
 use directory::{Directory, Entry, MAX_PATH, Navigate, Side, parent};
 use drag::{DropChoice, DroppedUpload, PaneDrag};
 use transfers::{Destination, Request};
@@ -52,6 +52,10 @@ impl SftpView {
 
     pub(super) fn title(&self) -> &str {
         &self.title
+    }
+
+    pub(super) fn dialog_open(&self) -> bool {
+        self.prompt.is_waiting_for_decision() || self.dropped_upload.is_some()
     }
 
     pub(super) fn connection_state(&self) -> State {
@@ -114,6 +118,7 @@ impl SftpView {
                 ui.available_rect_before_wrap(),
                 self.id,
                 color(&palette.text),
+                color(&palette.overlay),
             );
             return;
         };
@@ -209,6 +214,7 @@ impl SftpView {
                 self.prompt.endpoint(),
                 self.queue_busy,
                 self.drop_notice.as_deref(),
+                color(&palette.overlay),
             ) {
                 Some(DropChoice::Upload) => {
                     if let Ok(permit) = session.intents.try_reserve() {
@@ -298,8 +304,7 @@ impl Pane {
                 ),
             };
             let can_transfer = can_drag && !self.selected.is_empty();
-            if ui
-                .add_enabled(can_transfer, egui::Button::new(label))
+            if primary_button(ui, can_transfer, label)
                 .on_hover_text(tooltip)
                 .clicked()
                 && let Some(destination) = Destination::capture(target)

@@ -13,11 +13,27 @@ cargo run --locked
 
 ### 从 egui 预览连接
 
-启动 [egui 工作区预览](development.zh.md#egui-工作区预览)，点击侧栏里已保存的 SSH 服务器即可连接。支持密码、私钥、SSH agent，以及系统凭据库或加密保险库里已保存的密码。连接首次见到的主机时，核对显示的指纹，再选择 **Trust once and connect**。确认只用于当前连接。主机密钥变更或撤销时，请在 Slint 前端处理。关闭标签即可断开连接，创建和编辑会话也请使用 Slint 前端。
+启动 [egui 工作区预览](development.zh.md#egui-工作区预览)，点击侧栏里已保存的 SSH 服务器即可连接。支持密码、私钥、SSH agent，以及系统凭据库或加密保险库里已保存的密码。连接首次见到的主机时，核对显示的指纹，再选择 **Trust once and connect**。确认只用于当前连接。主机密钥变更或撤销时，请在 Slint 前端处理。关闭标签即可断开连接。
 
-已打开的 SSH 和 SFTP 标签列在所属服务器下。点击服务器旁的箭头可展开或收起标签，点击标签行可切换，点击行内的 **×** 可断开并关闭。窄栏显示标签编号，悬停可查看标题和连接状态。搜索支持分组、服务器、地址、标签标题和 `#2` 这样的标签编号。清空搜索后恢复原来的分组和服务器展开状态。
+SSH 提示和 SFTP 拖入确认的主操作都在弹窗右下角，旁边是 **Cancel**。按 Esc 可取消。
 
-点击已保存服务器旁的 **SFTP**，在左侧浏览远端文件，右侧浏览本地文件。双击文件夹，或输入目录后点击 **Go**。有远端后续页时可点击 **Load more**。选中文件或文件夹后，点击 **Upload** 或 **Download** 批量传到另一栏正在显示的目录。目录上传按扫描到的文件创建所需的相对目录。按住 Cmd/Ctrl 点击可切换单项选择，Shift 点击可连续多选，也可用 **Select all** 选择已加载的列表。下方显示进度，可暂停、继续或取消批次。遇到重名，可选择 **Skip**、**Keep both** 或 **Overwrite**。勾选 **Apply to this batch** 后，同一批次的其他重名沿用该决定。关闭 SFTP 标签会断开连接并取消当前批次。
+macOS 使用系统菜单栏，Windows 和 Linux 使用窗口顶部菜单。**File** 可新建 SSH 服务器和分组。**Edit** 跟随当前输入框或终端焦点，终端里的 **Select All** 选中当前可见文本。**View** 可切换侧栏和全屏，按 `Cmd/Ctrl+Shift+L` 可聚焦连接搜索。**Pane** 可用 `Cmd/Ctrl+Shift+T` 新开本地 Shell，也可在同一已保存连接的 SSH 和 SFTP 标签间切换。**Window** 可切换、关闭标签或最小化窗口。其他设置页、工作区打开和保存、配置导入及端口转发等 SSH 工具在发行版中提供。
+
+打开 **Help > Keyboard Shortcuts**，或按 `Cmd/Ctrl+,`，可查看固定快捷键，并修改打开此窗口、新建 SSH 服务器、切换侧栏、切换 SSH/SFTP、终端复制和粘贴的绑定。点击 **Save** 后立即生效。macOS 终端默认用 `Cmd+C` 复制、`Cmd+V` 粘贴，Windows 和 Linux 默认用 `Ctrl+Shift+C`、`Ctrl+Shift+V`。文本框使用系统编辑快捷键。终端里即使有选区，默认的 `Ctrl+C` 仍会发送中断。在 Windows 和 Linux 上，默认的 `Ctrl+V` 也交给 Shell 处理。剪贴板为空时，按住 `Ctrl` 再松开 `V`。
+
+在运行中的本地或 SSH 终端里右键单击，可复制选区或粘贴文本。**Select visible text** 只选中当前可见的文本，不包含屏幕外的滚动历史。
+
+egui 终端使用 Painter 绘制 Sixel 和 OSC 1337 图片，忽略 Kitty Graphics 指令。仅支持 Kitty Graphics 的程序不会显示内嵌图片。本地 Shell 与 SSH 请求使用 `TERM_PROGRAM=AxSSH`，SSH 服务器可能拒绝环境变量。
+
+在 SFTP 两栏双击文件或聚焦后按 Enter，由操作系统选择默认应用。支持常见图片、文本、PDF、办公文档和音视频格式。本地打开原文件。远端文件最多 8 MiB，先下载到随机命名的临时副本，修改不会回传。每个标签保留最近八份，断开连接时尝试清理。需要长期保存或打开更大的文件时请使用下载。可执行文件、快捷方式和符号链接不能直接打开。
+
+在本地或 SSH 终端运行 `python3 scripts/axssh-img.py photo.png --width 24` 可用 OSC 1337 显示图片。[脚本](../scripts/axssh-img.py) 和图片都要位于执行命令的机器上。支持小型 PNG 和常见 JPEG，文件上限 768 KiB，每边最多 1024 像素，显示宽度为 1–32 列。若 tmux 等程序过滤控制序列，请先在普通 Shell 测试。
+
+展开侧栏显示各组的服务器数量，服务器图标、名称和遮蔽后的地址排在同一行。悬停服务器可看完整连接信息，悬停标签可看完整标题、协议和连接状态。点击服务器旁的箭头可展开或收起已打开的标签，点击标签行可切换，右击标签选择 **Close tab** 可断开并关闭。窄栏显示标签编号和 **×** 按钮。拖动分隔线可调整侧栏宽度。**Search connections…** 支持分组、服务器、地址、标签标题和 `#2` 这样的标签编号。清空搜索会恢复原来的展开状态。
+
+右击侧栏列表空白处可新建分组或 SSH 服务器。右击分组可添加服务器、复制配置、复制为新分组、重命名或删除分组。删除分组后，组内服务器移到「未分组」。右击服务器可连接、打开 SFTP、复制地址或配置、创建副本、编辑或删除。复制配置使用 AxSSH JSON 格式，移除凭据引用和主机指纹。编辑可保存 SSH 的名称、分组、主机、端口、用户名和认证方式。已有保存密码的服务器在修改连接身份时需勾选 **Remove saved password on save**。删除前会弹窗确认。聚焦侧栏菜单对应区域后可按 Shift+F10 打开。
+
+右击已保存的服务器并选择 **Open SFTP**，在左侧浏览远端文件，右侧浏览本地文件。窄栏可点击 **⇄**。双击文件夹，或输入目录后点击 **Go**。有远端后续页时可点击 **Load more**。选中文件或文件夹后，点击 **Upload** 或 **Download** 批量传到另一栏正在显示的目录。目录上传按扫描到的文件创建所需的相对目录。按住 Cmd/Ctrl 点击可切换单项选择，Shift 点击可连续多选，也可用 **Select all** 选择已加载的列表。下方显示进度，可暂停、继续或取消批次。遇到重名，可选择 **Skip**、**Keep both** 或 **Overwrite**。勾选 **Apply to this batch** 后，同一批次的其他重名沿用该决定。关闭 SFTP 标签会断开连接并取消当前批次。
 
 把文件、文件夹或已选条目拖到对侧文件列表即可开始传输。从 Finder 或其他系统文件管理器上传时，先打开 SFTP 目标目录，将条目拖入窗口，再核对服务器和目录并点击 **Upload**。
 
@@ -591,9 +607,9 @@ Slint 无对应样式的形状回退为文本指针。每条序列可设置一�
 
 ### 终端图像
 
-AxSSH 支持 Codex CLI 图片缩略图、侧栏预览和 `/pet` 使用的 [Kitty Graphics Protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/) 子集，包括分片 PNG、原始 RGB/RGBA（含能力查询）、按 ID 保存、直接和虚拟放置及删除。图像只能通过终端字节流提交，文件路径和共享内存模式不开放。[DEC Sixel](https://vt100.net/docs/vt3xx-gp/chapter14.html) 支持方形像素位图、RGB/HLS 索引色、重复指令和透明背景。两种协议的原图上限为 1024 × 1024 像素，单条控制串或组装后的 Kitty 传输上限为 2 MiB，主屏和备用屏各保留最多 16 MiB 图像像素。DA1 暂不声明通用 Sixel 能力。
+Slint 发布版支持 Codex CLI 图片缩略图、侧栏预览和 `/pet` 使用的 [Kitty Graphics Protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/) 子集，包括分片 PNG、原始 RGB/RGBA（含能力查询）、按 ID 保存、直接和虚拟放置及删除。图像只能通过终端字节流提交，文件路径和共享内存模式不开放。[DEC Sixel](https://vt100.net/docs/vt3xx-gp/chapter14.html) 支持方形像素位图、RGB/HLS 索引色、重复指令和透明背景。两种协议的原图上限为 1024 × 1024 像素，单条控制串或组装后的 Kitty 传输上限为 2 MiB，主屏和备用屏各保留最多 16 MiB 图像像素。DA1 暂不声明通用 Sixel 能力。
 
-本地 Shell 设置 `TERM_PROGRAM=AxSSH-KittyGraphics` 并保留 `TERM=xterm-256color`。Codex 0.179.0 会从程序标识识别 Kitty Graphics。SSH 会请求传递 `TERM_PROGRAM`。远端未收到时，可在远端 Shell 执行 `TERM_PROGRAM=AxSSH-KittyGraphics codex`。在 tmux 中，Codex 全屏模式需要 tmux 的 `allow-passthrough all` 才会走 Kitty 虚拟放置。AxSSH 在外层接收该包装内的 Kitty Graphics 序列。[Codex 图像能力识别](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/tui/src/terminal_capabilities/images.rs)
+Slint 发布版的本地 Shell 设置 `TERM_PROGRAM=AxSSH-KittyGraphics` 并保留 `TERM=xterm-256color`。Codex 0.179.0 会从程序标识识别 Kitty Graphics。SSH 会请求传递 `TERM_PROGRAM`。远端未收到时，可在远端 Shell 执行 `TERM_PROGRAM=AxSSH-KittyGraphics codex`。在 tmux 中，Codex 全屏模式需要 tmux 的 `allow-passthrough all` 才会走 Kitty 虚拟放置。AxSSH 在外层接收该包装内的 Kitty Graphics 序列。[Codex 图像能力识别](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/tui/src/terminal_capabilities/images.rs)
 
 ### 扩展 OSC
 

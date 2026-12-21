@@ -4,23 +4,25 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Result, anyhow};
-use axssh_config::config::{
-    AppSettings, ConfigStore, MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH, SessionProfile, ThemeMode,
-    ThemePalette,
-};
+use axssh_config::config::{AppSettings, ConfigStore, SessionProfile, ThemeMode, ThemePalette};
 use eframe::egui::{self, Color32, FontData, FontFamily, Stroke};
 use tokio::runtime::Handle;
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use super::terminal_render::TerminalRenderer;
+use saved_sessions::SavedSessions;
 use session::{Launch, Session, ssh};
 use sidebar::{Action, Kind, Sidebar};
 use ssh_prompt::ConnectionPrompt;
 use terminal::{TerminalView, render_settings};
 
+mod controls;
+mod menu;
+mod saved_sessions;
 mod session;
 mod sftp;
+mod shortcuts;
 mod sidebar;
 mod ssh_prompt;
 mod terminal;
@@ -29,8 +31,10 @@ const MAX_TABS: u32 = 8;
 
 pub fn run() -> Result<()> {
     super::terminal_render::prepare_semantic_highlighting();
-    let store = ConfigStore::new(ConfigStore::default_path()?).load()?;
-    let sidebar = Sidebar::new(&store);
+    let config = ConfigStore::new(ConfigStore::default_path()?);
+    let store = config.load()?;
+    let mut sidebar = Sidebar::new(&store);
+    sidebar.load_icons();
     let settings = store.settings;
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -52,9 +56,14 @@ pub fn run() -> Result<()> {
         Box::new(move |creation| {
             let context = &creation.egui_ctx;
             configure_style(context, &settings);
+            sidebar.upload_icons(context);
             let mut workspace = Workspace {
+                menu: menu::Menu::new(context, &settings.shortcuts),
+                terminal_keys: shortcuts::TerminalKeys::default(),
                 settings,
                 sidebar,
+                saved_sessions: SavedSessions::new(config.clone()),
+                config,
                 runtime: handle,
                 permits: workspace_permits,
                 credential_access: Arc::new(Semaphore::new(1)),
@@ -79,7 +88,11 @@ pub fn run() -> Result<()> {
 
 struct Workspace {
     settings: AppSettings,
+    config: ConfigStore,
     sidebar: Sidebar,
+    saved_sessions: SavedSessions,
+    menu: menu::Menu,
+    terminal_keys: shortcuts::TerminalKeys,
     runtime: Handle,
     permits: Arc<Semaphore>,
     credential_access: Arc<Semaphore>,
@@ -319,9 +332,19 @@ impl Workspace {
         let mut select = None;
         let mut close = None;
         ui.horizontal_centered(|ui| {
+            let new_shell = menu::Command::LocalShell;
+            let availability = self.menu_availability(ui.ctx(), self.menu.focus(ui.ctx()));
+            let label = match availability.shortcut(new_shell, &self.settings.shortcuts) {
+                Some(binding) => format!(
+                    "{} ({})",
+                    new_shell.label(),
+                    ui.ctx().format_shortcut(&binding)
+                ),
+                None => new_shell.label().to_owned(),
+            };
             open = ui
                 .add_enabled(self.can_open_tab(), egui::Button::new("+"))
-                .on_hover_text("New Local Shell")
+                .on_hover_text(label)
                 .clicked();
             egui::ScrollArea::horizontal().show(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -402,7 +425,16 @@ impl Workspace {
             }
             Some(Action::Activate(id)) => self.select(id),
             Some(Action::Close(id)) => self.close(id),
-            None => {}
+            Some(Action::Manage(action)) if !self.menu.dialog_open() => {
+                self.saved_sessions.activate(
+                    action,
+                    &self.sidebar,
+                    ui.ctx(),
+                    &self.runtime,
+                    &self.credential_access,
+                )
+            }
+            Some(Action::Manage(_)) | None => {}
         }
     }
 }
@@ -416,7 +448,19 @@ impl Drop for Workspace {
 }
 
 impl eframe::App for Workspace {
-    fn raw_input_hook(&mut self, _: &egui::Context, input: &mut egui::RawInput) {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        let explicit_paste = shortcuts::check_paste_target(ctx, input);
+        let availability = self.menu_availability(ctx, ctx.memory(|memory| memory.focused()));
+        if input.focused && availability.accepts_terminal_keys() {
+            self.terminal_keys.restore(
+                input,
+                ctx.input(|input| input.modifiers),
+                &self.settings.shortcuts,
+                explicit_paste,
+            );
+        } else {
+            self.terminal_keys.clear();
+        }
         if !input.dropped_files.is_empty()
             && let Some(Tab {
                 view: TabView::Sftp(view),
@@ -429,27 +473,18 @@ impl eframe::App for Workspace {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
+        self.saved_sessions.poll(&mut self.sidebar, ui.ctx());
+        self.menu.poll_shortcuts(&mut self.settings.shortcuts);
         let palette = self.palette(ui.ctx());
+        self.show_menu_bar(ui, &palette);
         let panel = egui::Frame::new().fill(color(&palette.panel));
         egui::Panel::top("workspace_tabs")
             .exact_size(32.0)
             .frame(panel.inner_margin(egui::Margin::symmetric(8, 2)))
             .show(ui, |ui| self.tabs(ui, &palette));
-        let sidebar = if self.sidebar.compact() {
-            egui::Panel::left("session_navigation_rail")
-                .exact_size(sidebar::RAIL_WIDTH)
-                .frame(panel.fill(color(&palette.panel_alt)).inner_margin(5))
-        } else {
-            let min_width = f32::from(MIN_SIDEBAR_WIDTH);
-            let max_width =
-                f32::from(MAX_SIDEBAR_WIDTH).min((ui.available_width() - 200.0).max(min_width));
-            let initial_width =
-                f32::from(self.settings.workspace.sidebar_width).clamp(min_width, max_width);
-            egui::Panel::left("session_navigation")
-                .default_size(initial_width)
-                .size_range(min_width..=max_width)
-                .frame(panel.inner_margin(8))
-        };
+        let sidebar = self
+            .sidebar
+            .panel(ui, &palette, self.settings.workspace.sidebar_width);
         sidebar.show(ui, |ui| self.sidebar(ui));
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(color(&palette.background)))
@@ -467,12 +502,29 @@ impl eframe::App for Workspace {
                     }
                 } else {
                     ui.centered_and_justified(|ui| {
-                        if ui.button("New Local Shell").clicked() {
+                        if controls::primary_button(ui, true, "New Local Shell").clicked() {
                             self.open_local(ui.ctx());
                         }
                     });
                 }
             });
+        self.saved_sessions.show(
+            ui.ctx(),
+            &self.runtime,
+            &self.credential_access,
+            &self.sidebar,
+        );
+        self.menu.show_dialog(
+            ui.ctx(),
+            &self.settings.shortcuts,
+            color(&palette.overlay),
+            &self.config,
+            &self.runtime,
+        );
+        self.menu.update_native(
+            self.menu_availability(ui.ctx(), self.menu.focus(ui.ctx())),
+            &self.settings.shortcuts,
+        );
     }
 }
 
@@ -487,28 +539,11 @@ fn configure_style(ctx: &egui::Context, settings: &AppSettings) {
         ThemeMode::Light => egui::ThemePreference::Light,
         ThemeMode::Dark => egui::ThemePreference::Dark,
     });
-    for (theme, palette, mut visuals) in [
-        (
-            egui::Theme::Light,
-            settings.light_palette(),
-            egui::Visuals::light(),
-        ),
-        (
-            egui::Theme::Dark,
-            settings.dark_palette(),
-            egui::Visuals::dark(),
-        ),
+    for (theme, palette) in [
+        (egui::Theme::Light, settings.light_palette()),
+        (egui::Theme::Dark, settings.dark_palette()),
     ] {
-        visuals.override_text_color = Some(color(&palette.text));
-        visuals.panel_fill = color(&palette.panel);
-        visuals.window_fill = color(&palette.panel);
-        visuals.extreme_bg_color = color(&palette.background);
-        visuals.faint_bg_color = color(&palette.panel_alt);
-        visuals.selection.bg_fill = color(&palette.accent).gamma_multiply(0.18);
-        visuals.selection.stroke = Stroke::new(1.0, color(&palette.accent));
-        visuals.widgets.inactive.bg_fill = color(&palette.panel_alt);
-        visuals.widgets.hovered.bg_fill = color(&palette.accent).gamma_multiply(0.24);
-        ctx.set_visuals_of(theme, visuals);
+        ctx.style_mut_of(theme, |style| controls::apply_theme(style, &palette));
     }
     let mut fonts = egui::FontDefinitions::default();
     let faces = [

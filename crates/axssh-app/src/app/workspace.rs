@@ -29,11 +29,14 @@ use self::session_editor::{
 };
 #[cfg(test)]
 use self::session_management::{
+    SessionImportMode, duplicate_session_group, duplicate_session_profile, export_session_profile,
+    import_session_transfer_into_store, update_session_group,
+};
+#[cfg(test)]
+use crate::session_transfer::{
     MAX_SESSION_TRANSFER_BYTES, SESSION_TRANSFER_FORMAT, SESSION_TRANSFER_VERSION,
-    SessionImportMode, SessionTransferEnvelope, SessionTransferKind, duplicate_session_group,
-    duplicate_session_name, duplicate_session_profile, export_session_group,
-    export_session_profile, import_session_transfer_into_store, parse_session_transfer,
-    update_session_group,
+    SessionTransferEnvelope, SessionTransferKind, duplicate_session_name, export_session_group,
+    parse_session_transfer,
 };
 
 #[cfg(test)]

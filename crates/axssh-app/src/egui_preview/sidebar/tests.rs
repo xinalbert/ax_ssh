@@ -126,10 +126,63 @@ fn clearing_search_restores_disclosure_in_either_mode() {
 
     sidebar.compact = true;
     sidebar.clear_search();
-    assert!(sidebar.compact());
+    assert!(sidebar.compact);
     assert!(!sidebar.disclosure.group_open("Production"));
     assert!(!sidebar.disclosure.server_open(first));
     assert!(sidebar.search_disclosure.server_open(first));
+}
+
+#[test]
+fn pointer_motion_keeps_sidebar_width_until_the_divider_is_dragged() {
+    let (mut sidebar, _, _) = sidebar_with_profiles();
+    let context = egui::Context::default();
+    let settings = axssh_config::config::AppSettings::default();
+    crate::egui_preview::configure_style(&context, &settings);
+    let palette = settings.appearance.theme.dark_palette();
+    let initial = settings.workspace.sidebar_width;
+    let mut frame = |events| {
+        let mut width = 0.0;
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1180.0, 740.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                width = sidebar
+                    .panel(ui, &palette, initial)
+                    .show(ui, |ui| sidebar.show(ui, &[], true))
+                    .response
+                    .rect
+                    .width();
+            },
+        );
+        output.textures_delta.clear();
+        width
+    };
+
+    let expected = f32::from(initial);
+    let divider = egui::pos2(expected, 360.0);
+    for pointer in [egui::pos2(20.0, 80.0), divider, egui::pos2(620.0, 180.0)] {
+        let width = frame(vec![egui::Event::PointerMoved(pointer)]);
+        assert_eq!(width, expected, "pointer at {pointer:?}");
+    }
+
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let target = divider + egui::vec2(54.0, 0.0);
+    frame(vec![egui::Event::PointerMoved(divider)]);
+    frame(vec![button(divider, true)]);
+    assert_eq!(frame(vec![egui::Event::PointerMoved(target)]), target.x);
+    assert_eq!(frame(vec![button(target, false)]), target.x);
+    assert_eq!(frame(vec![]), target.x);
 }
 
 #[test]
@@ -137,6 +190,11 @@ fn sidebar_tab_buttons_fit_and_route_actions_in_both_modes() {
     for compact in [false, true] {
         let context = egui::Context::default();
         context.enable_accesskit();
+        crate::egui_preview::configure_style(&context, &Default::default());
+        context.style_mut_of(context.theme(), |style| {
+            style.interaction.show_tooltips_only_when_still = false;
+            style.interaction.tooltip_delay = 0.0;
+        });
         let name = "Database with a long server name for testing elision";
         let profile = SessionProfile::new(name, "db.example.com", "alice");
         let profile_id = profile.id;
@@ -161,7 +219,9 @@ fn sidebar_tab_buttons_fit_and_route_actions_in_both_modes() {
             state: State::Connected,
             active: false,
         }];
+        let mut time = 0.0;
         let mut frame = |events| {
+            time += 0.2;
             let mut action = None;
             let mut output = context.run_ui(
                 egui::RawInput {
@@ -169,6 +229,7 @@ fn sidebar_tab_buttons_fit_and_route_actions_in_both_modes() {
                         egui::Pos2::ZERO,
                         egui::vec2(520.0, 360.0),
                     )),
+                    time: Some(time),
                     events,
                     ..Default::default()
                 },
@@ -176,7 +237,7 @@ fn sidebar_tab_buttons_fit_and_route_actions_in_both_modes() {
                     action = egui::Panel::left("test-sidebar")
                         .exact_size(width)
                         .frame(egui::Frame::new().inner_margin(margin))
-                        .show(ui, |ui| sidebar.show(ui, &links, false))
+                        .show(ui, |ui| sidebar.show(ui, &links, true))
                         .inner;
                 },
             );
@@ -184,35 +245,30 @@ fn sidebar_tab_buttons_fit_and_route_actions_in_both_modes() {
             (action, output.platform_output.accesskit_update.unwrap())
         };
         let (_, accessibility) = frame(Vec::new());
-        let bounds = |label: &str| {
+        let bounds = |accessibility: &egui::accesskit::TreeUpdate, label: &str| {
             accessibility
                 .nodes
                 .iter()
-                .find(|(_, node)| node.label() == Some(label))
+                .find(|(_, node)| node.label() == Some(label) || node.value() == Some(label))
                 .unwrap_or_else(|| panic!("missing {label} in compact={compact}"))
                 .1
                 .bounds()
                 .unwrap()
         };
-        let select = bounds(&format!("Switch to tab 3 {title}"));
-        let close = bounds(&format!("Close tab 3 {title}"));
-        let connect = bounds(&format!("Connect to {name}"));
-        let sftp = bounds(&format!("Open SFTP for {name}"));
+        let select = bounds(&accessibility, &format!("Switch to tab 3 {title}"));
+        let connect = bounds(&accessibility, &format!("Connect to {name}"));
         let right_edge = f64::from(width - f32::from(margin));
-        assert!(select.x1 <= close.x0, "sidebar buttons overlap");
-        assert!(close.x1 <= right_edge, "close button is clipped");
-        assert!(connect.x1 <= sftp.x0, "server buttons overlap");
-        assert!(sftp.x1 <= right_edge, "SFTP button is clipped");
 
-        let mut click = |pos| {
-            let button = |pressed| egui::Event::PointerButton {
-                pos,
-                button: egui::PointerButton::Primary,
-                pressed,
-                modifiers: egui::Modifiers::NONE,
-            };
+        let button = |pos, button, pressed| egui::Event::PointerButton {
+            pos,
+            button,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let click = |frame: &mut dyn FnMut(Vec<egui::Event>) -> _, pos, mouse| {
+            let button = |pressed| button(pos, mouse, pressed);
             frame(vec![egui::Event::PointerMoved(pos), button(true)]);
-            frame(vec![button(false)]).0
+            frame(vec![button(false)])
         };
         let center = |rect: egui::accesskit::Rect| {
             egui::pos2(
@@ -220,8 +276,78 @@ fn sidebar_tab_buttons_fit_and_route_actions_in_both_modes() {
                 ((rect.y0 + rect.y1) / 2.0) as f32,
             )
         };
-        assert!(matches!(click(center(select)), Some(Action::Activate(82))));
-        assert!(matches!(click(center(close)), Some(Action::Close(82))));
+        let primary = egui::PointerButton::Primary;
+        let secondary = egui::PointerButton::Secondary;
+        assert!(matches!(
+            click(&mut frame, center(select), primary).0,
+            Some(Action::Activate(82))
+        ));
+
+        if compact {
+            let close = bounds(&accessibility, &format!("Close tab 3 {title}"));
+            let sftp = bounds(&accessibility, &format!("Open SFTP for {name}"));
+            assert!(select.x1 <= close.x0 && close.x1 <= right_edge);
+            assert!(connect.x1 <= sftp.x0 && sftp.x1 <= right_edge);
+            assert!(matches!(
+                click(&mut frame, center(close), primary).0,
+                Some(Action::Close(82))
+            ));
+            assert!(matches!(
+                click(&mut frame, center(sftp), primary).0,
+                Some(Action::Connect(id, Kind::Sftp)) if id == profile_id
+            ));
+        } else {
+            assert!(
+                select.x1 <= right_edge && connect.x1 <= right_edge,
+                "expanded sidebar right edge {right_edge}, tab {select:?}, server {connect:?}",
+            );
+            assert!(select.x0 > connect.x0 && select.y0 >= connect.y1);
+            assert!(matches!(
+                click(&mut frame, center(connect), primary).0,
+                Some(Action::Connect(id, Kind::Ssh)) if id == profile_id
+            ));
+            frame(vec![egui::Event::PointerMoved(
+                center(connect) + egui::vec2(1.0, 0.0),
+            )]);
+            let (_, tooltip) = frame(Vec::new());
+            bounds(&tooltip, "SSH · alice@db.example.com:22");
+            let (action, _) = click(&mut frame, center(connect), secondary);
+            assert!(action.is_none());
+            let (_, menu) = frame(Vec::new());
+            let sftp = bounds(&menu, "Open SFTP");
+            assert!(matches!(
+                click(&mut frame, center(sftp), primary).0,
+                Some(Action::Connect(id, Kind::Sftp)) if id == profile_id
+            ));
+            frame(Vec::new());
+            let (tab_node, _) = accessibility
+                .nodes
+                .iter()
+                .find(|(_, node)| node.label() == Some(&format!("Switch to tab 3 {title}")))
+                .unwrap();
+            frame(vec![egui::Event::AccessKitActionRequest(
+                egui::accesskit::ActionRequest {
+                    action: egui::accesskit::Action::Focus,
+                    target_tree: egui::accesskit::TreeId::ROOT,
+                    target_node: *tab_node,
+                    data: None,
+                },
+            )]);
+            let (action, _) = frame(vec![egui::Event::Key {
+                key: egui::Key::F10,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::SHIFT,
+            }]);
+            assert!(action.is_none());
+            let (_, menu) = frame(Vec::new());
+            let close = bounds(&menu, "Close tab");
+            assert!(matches!(
+                click(&mut frame, center(close), primary).0,
+                Some(Action::Close(82))
+            ));
+        }
     }
 }
 
@@ -242,8 +368,14 @@ async fn closing_a_tab_by_id_preserves_the_other_active_tab() {
     let permits = Arc::new(Semaphore::new(MAX_TABS as usize));
     let (sidebar, _, _) = sidebar_with_profiles();
     let mut workspace = Workspace {
+        menu: Default::default(),
+        terminal_keys: Default::default(),
         settings,
+        config: axssh_config::config::ConfigStore::new(""),
         sidebar,
+        saved_sessions: super::super::SavedSessions::new(axssh_config::config::ConfigStore::new(
+            "",
+        )),
         runtime: Handle::current(),
         permits: permits.clone(),
         credential_access: Arc::new(Semaphore::new(1)),
@@ -278,4 +410,89 @@ async fn closing_a_tab_by_id_preserves_the_other_active_tab() {
             .await
             .unwrap()
             .unwrap();
+}
+
+#[test]
+fn right_click_targets_the_list_group_and_server_even_when_tabs_are_full() {
+    for compact in [false, true] {
+        let context = egui::Context::default();
+        context.enable_accesskit();
+        let settings = axssh_config::config::AppSettings::default();
+        crate::egui_preview::configure_style(&context, &settings);
+        let palette = settings.appearance.theme.dark_palette();
+        let mut profile = SessionProfile::new("Database", "db.example.com", "alice");
+        profile.group_name = "Production".into();
+        let id = profile.id;
+        let mut sidebar = Sidebar::new(&SessionStore {
+            groups: vec![profile.group_name.clone()],
+            sessions: vec![profile],
+            ..Default::default()
+        });
+        sidebar.compact = compact;
+        let mut frame = |events| {
+            let mut action = None;
+            let mut output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(520.0, 360.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    action = sidebar
+                        .panel(ui, &palette, settings.workspace.sidebar_width)
+                        .show(ui, |ui| sidebar.show(ui, &[], false))
+                        .inner;
+                },
+            );
+            output.textures_delta.clear();
+            (action, output.platform_output.accesskit_update.unwrap())
+        };
+        let pos = |tree: &egui::accesskit::TreeUpdate, text: &str| {
+            let node = tree
+                .nodes
+                .iter()
+                .find(|(_, node)| node.label() == Some(text))
+                .unwrap_or_else(|| panic!("missing {text}, compact={compact}"));
+            let rect = node.1.bounds().unwrap();
+            egui::pos2(
+                ((rect.x0 + rect.x1) / 2.0) as f32,
+                ((rect.y0 + rect.y1) / 2.0) as f32,
+            )
+        };
+        let click = |frame: &mut dyn FnMut(Vec<egui::Event>) -> _, pos, button| {
+            let event = |pressed| egui::Event::PointerButton {
+                pos,
+                button,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            frame(vec![egui::Event::PointerMoved(pos), event(true)]);
+            frame(vec![event(false)])
+        };
+        let (_, tree) = frame(Vec::new());
+        let cases = [
+            (egui::pos2(30.0, 324.0), "New Group", Management::NewGroup),
+            (
+                pos(&tree, "Collapse Production group"),
+                "Rename Group",
+                Management::RenameGroup("Production".into()),
+            ),
+            (
+                pos(&tree, "Actions for Database"),
+                "Edit Server",
+                Management::EditServer(id),
+            ),
+        ];
+        for (target, label, expected) in cases {
+            let (action, _) = click(&mut frame, target, egui::PointerButton::Secondary);
+            assert!(action.is_none());
+            let (_, menu) = frame(Vec::new());
+            let (action, _) = click(&mut frame, pos(&menu, label), egui::PointerButton::Primary);
+            assert!(matches!(action, Some(Action::Manage(actual)) if actual == expected));
+            frame(Vec::new());
+        }
+    }
 }

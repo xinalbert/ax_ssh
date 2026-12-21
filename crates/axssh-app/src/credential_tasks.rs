@@ -1,24 +1,29 @@
 //! Tokio boundary for synchronous platform credential operations.
 
 use anyhow::{Context, Result};
+#[cfg(feature = "slint-ui")]
 use base64::{Engine as _, engine::general_purpose::STANDARD_NO_PAD};
+#[cfg(feature = "slint-ui")]
 use tokio::time::Duration;
 
+#[cfg(feature = "slint-ui")]
 use crate::credential_reads::{OPERATION_TIMEOUT, run_with_deadline};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use ax_ssh::config::CredentialStorage;
-use ax_ssh::credentials::{CredentialBackup, CredentialStore};
+use axssh_config::config::CredentialStorage;
+use axssh_config::credentials::{CredentialBackup, CredentialStore};
 
-pub(in crate::app) fn credential_storage_for_save(
+#[cfg(feature = "slint-ui")]
+pub(crate) fn credential_storage_for_save(
     requested: CredentialStorage,
     _vault_password_supplied: bool,
 ) -> CredentialStorage {
     requested
 }
 
-pub(in crate::app) fn vault_password_for_save(
+#[cfg(feature = "slint-ui")]
+pub(crate) fn vault_password_for_save(
     storage: CredentialStorage,
     vault_password: &str,
 ) -> (Zeroizing<String>, bool) {
@@ -29,6 +34,7 @@ pub(in crate::app) fn vault_password_for_save(
     (Zeroizing::new(vault_password.to_owned()), false)
 }
 
+#[cfg(feature = "slint-ui")]
 pub(super) async fn save_password(
     storage: CredentialStorage,
     session_id: Uuid,
@@ -120,19 +126,22 @@ pub(super) struct CredentialRollback {
 }
 
 impl CredentialRollback {
+    #[cfg(feature = "slint-ui")]
     pub(super) async fn restore(self) -> Result<()> {
-        run_mutation(move || {
-            let store = self.store;
-            restore_backups(&store, self.session_id, self.backups)?;
-            if let Some(backup) = self.vault_unlock_backup {
-                store.restore_vault_unlock_password(self.session_id, backup)?;
-            }
-            Ok(())
-        })
-        .await
+        run_mutation(move || self.restore_blocking()).await
+    }
+
+    pub(super) fn restore_blocking(self) -> Result<()> {
+        restore_backups(&self.store, self.session_id, self.backups)?;
+        if let Some(backup) = self.vault_unlock_backup {
+            self.store
+                .restore_vault_unlock_password(self.session_id, backup)?;
+        }
+        Ok(())
     }
 }
 
+#[cfg(feature = "slint-ui")]
 pub(super) async fn delete_password(
     session_id: Uuid,
     previous_storage: CredentialStorage,
@@ -147,6 +156,7 @@ pub(super) async fn delete_password(
     .await
 }
 
+#[cfg(feature = "slint-ui")]
 pub(super) async fn delete_password_in_store(
     store: CredentialStore,
     session_id: Uuid,
@@ -154,30 +164,42 @@ pub(super) async fn delete_password_in_store(
     vault_password_generated: bool,
 ) -> Result<CredentialRollback> {
     run_mutation(move || {
-        let backup = store.backup(previous_storage, session_id)?;
-        let vault_unlock_backup = vault_password_generated
-            .then(|| store.backup_vault_unlock_password(session_id))
-            .transpose()?;
-        if let Err(error) = store.delete_password(previous_storage, session_id) {
-            return Err(error).context("failed to remove remembered password");
-        }
-        if vault_password_generated
-            && let Err(error) = store.delete_vault_unlock_password(session_id)
-        {
-            restore_backups(&store, session_id, vec![(previous_storage, backup)])?;
-            if let Some(unlock_backup) = vault_unlock_backup {
-                store.restore_vault_unlock_password(session_id, unlock_backup)?;
-            }
-            return Err(error).context("failed to remove encrypted vault unlock key");
-        }
-        Ok(CredentialRollback {
+        remove_password(
             store,
             session_id,
-            backups: vec![(previous_storage, backup)],
-            vault_unlock_backup,
-        })
+            previous_storage,
+            vault_password_generated,
+        )
     })
     .await
+}
+
+pub(super) fn remove_password(
+    store: CredentialStore,
+    session_id: Uuid,
+    previous_storage: CredentialStorage,
+    vault_password_generated: bool,
+) -> Result<CredentialRollback> {
+    let backup = store.backup(previous_storage, session_id)?;
+    let vault_unlock_backup = vault_password_generated
+        .then(|| store.backup_vault_unlock_password(session_id))
+        .transpose()?;
+    if let Err(error) = store.delete_password(previous_storage, session_id) {
+        return Err(error).context("failed to remove remembered password");
+    }
+    if vault_password_generated && let Err(error) = store.delete_vault_unlock_password(session_id) {
+        restore_backups(&store, session_id, vec![(previous_storage, backup)])?;
+        if let Some(unlock_backup) = vault_unlock_backup {
+            store.restore_vault_unlock_password(session_id, unlock_backup)?;
+        }
+        return Err(error).context("failed to remove encrypted vault unlock key");
+    }
+    Ok(CredentialRollback {
+        store,
+        session_id,
+        backups: vec![(previous_storage, backup)],
+        vault_unlock_backup,
+    })
 }
 
 fn restore_backups(
@@ -198,6 +220,7 @@ fn restore_backups(
 /// while the platform keyring/vault operation could still modify storage. The
 /// mutation callers hold that gate until this future completes, so waiting for
 /// the join handle is required to preserve write ordering.
+#[cfg(feature = "slint-ui")]
 async fn run_mutation<T>(operation: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T>
 where
     T: Send + 'static,
@@ -205,6 +228,7 @@ where
     run_mutation_with_deadline(OPERATION_TIMEOUT, operation).await
 }
 
+#[cfg(feature = "slint-ui")]
 async fn run_mutation_with_deadline<T>(
     deadline: Duration,
     operation: impl FnOnce() -> Result<T> + Send + 'static,
@@ -215,7 +239,7 @@ where
     run_with_deadline(deadline, "mutation", operation).await
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "slint-ui"))]
 mod tests {
     use super::*;
     use std::sync::{

@@ -669,6 +669,7 @@ dependencies = [
  "rand",
  "raw-window-handle",
  "regex",
+ "resvg",
  "russh",
  "serde",
  "serde_json",

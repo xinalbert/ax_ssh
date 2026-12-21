@@ -15,6 +15,7 @@ use super::super::terminal_render::{
     RenderedTerminalLine, RgbColor, SemanticColorOverrides, TerminalRenderSettings,
     TerminalRenderer,
 };
+use super::color;
 use super::session::{Cell, Frame, Intent, Selection, Session};
 use super::sidebar::State;
 use super::ssh_prompt::ConnectionPrompt;
@@ -30,6 +31,7 @@ pub(super) struct TerminalView {
     metrics: Option<TerminalGridMetrics>,
     selection: Option<Selection>,
     clipboard: Option<oneshot::Receiver<String>>,
+    input_id: Option<egui::Id>,
     focused: bool,
     focus_on_show: bool,
     preedit: String,
@@ -55,6 +57,7 @@ impl TerminalView {
             metrics: None,
             selection: None,
             clipboard: None,
+            input_id: None,
             focused: false,
             focus_on_show: true,
             preedit: String::new(),
@@ -95,6 +98,43 @@ impl TerminalView {
         self.focus_on_show = true;
     }
 
+    pub(super) fn menu_target(&self, focus: Option<egui::Id>) -> bool {
+        focus.is_some() && self.input_id == focus
+    }
+
+    pub(super) fn dialog_open(&self) -> bool {
+        self.connection
+            .as_ref()
+            .is_some_and(ConnectionPrompt::is_waiting_for_decision)
+    }
+
+    pub(super) fn menu_editable(&self) -> bool {
+        self.session
+            .frames
+            .borrow()
+            .as_ref()
+            .is_some_and(|frame| !frame.exited)
+    }
+
+    pub(super) fn can_copy(&self) -> bool {
+        self.selection.is_some() && self.menu_editable()
+    }
+
+    pub(super) fn copy_from_menu(&mut self) {
+        if self.can_copy() {
+            self.input(egui::Event::Copy, self.last_frame);
+        }
+    }
+
+    pub(super) fn select_visible_from_menu(&mut self) {
+        let frame = self.session.frames.borrow();
+        if let Some(frame) = frame.as_ref().filter(|frame| !frame.exited) {
+            self.selection =
+                visible_selection(frame.terminal.lines.len(), frame.terminal.max_columns);
+            self.last_frame = frame.revision;
+        }
+    }
+
     pub(super) fn blur(&mut self) {
         self.session.set_visible(false);
         self.preedit.clear();
@@ -126,6 +166,7 @@ impl TerminalView {
                 ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag())
             })
             .inner;
+        self.input_id = Some(response.id);
         response
             .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Other, true, &self.title));
         let render = render_settings(settings, palette, ui.ctx().theme());
@@ -138,6 +179,7 @@ impl TerminalView {
                     rect,
                     self.id,
                     to_color(render.default_foreground),
+                    color(&palette.overlay),
                 );
             }
             return;
@@ -290,6 +332,38 @@ impl TerminalView {
         if frame.exited {
             return;
         }
+        // Keep menu navigation (especially Escape and Enter) out of the PTY.
+        let was_open = response.context_menu_opened();
+        let visible = visible_selection(frame.terminal.lines.len(), frame.terminal.max_columns);
+        let menu = response.context_menu(|ui| {
+            if ui
+                .add_enabled(self.selection.is_some(), egui::Button::new("Copy"))
+                .clicked()
+            {
+                response.request_focus();
+                self.input(egui::Event::Copy, frame.revision);
+                ui.close();
+            }
+            if ui.button("Paste").clicked() {
+                response.request_focus();
+                super::shortcuts::request_paste(ui.ctx(), response.id);
+                ui.close();
+            }
+            if ui
+                .add_enabled(visible.is_some(), egui::Button::new("Select visible text"))
+                .clicked()
+            {
+                response.request_focus();
+                self.selection = visible;
+                ui.close();
+            }
+        });
+        if was_open || menu.is_some() {
+            if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+                response.request_focus();
+            }
+            return;
+        }
         let focused = response.has_focus() && ui.input(|input| input.focused);
         let gained_focus = focused && !self.focused;
         if focused != self.focused && self.send(Intent::Focus(focused)) {
@@ -308,7 +382,7 @@ impl TerminalView {
         }
         if let Some(pointer) = response.interact_pointer_pos() {
             let end = grid.hit(pointer, &frame.terminal);
-            if response.drag_started() {
+            if response.drag_started_by(egui::PointerButton::Primary) {
                 let anchor = ui
                     .input(|input| input.pointer.press_origin())
                     .unwrap_or(pointer);
@@ -316,7 +390,7 @@ impl TerminalView {
                     start: grid.hit(anchor, &frame.terminal),
                     end,
                 });
-            } else if response.dragged()
+            } else if response.dragged_by(egui::PointerButton::Primary)
                 && let Some(selection) = self.selection.as_mut()
             {
                 selection.end = end;
@@ -383,11 +457,8 @@ impl TerminalView {
                     }) {
                         self.clipboard = Some(receive);
                     }
-                } else if !cfg!(target_os = "macos") {
-                    self.control("c");
                 }
             }
-            egui::Event::Cut if !cfg!(target_os = "macos") => self.control("x"),
             egui::Event::Key {
                 key,
                 pressed: true,
@@ -410,16 +481,6 @@ impl TerminalView {
             }
             _ => {}
         }
-    }
-
-    fn control(&mut self, letter: &str) {
-        self.send(Intent::Key(
-            TerminalKey::Text(letter.into()),
-            TerminalModifiers {
-                control: true,
-                ..TerminalModifiers::default()
-            },
-        ));
     }
 
     fn paint_rows(
@@ -585,6 +646,13 @@ impl Grid {
     }
 }
 
+fn visible_selection(rows: usize, columns: usize) -> Option<Selection> {
+    Some(Selection {
+        start: (0, 0),
+        end: (rows.checked_sub(1)?, columns.checked_sub(1)?),
+    })
+}
+
 fn selection_row(selection: Selection, row: usize, columns: usize) -> Option<(usize, usize)> {
     let first = selection.start.min(selection.end);
     let last = selection.start.max(selection.end);
@@ -735,5 +803,18 @@ mod tests {
         terminal.process(b"\x1b[2J");
         textures.update(&ctx, &terminal.snapshot());
         assert!(textures.0.is_empty());
+    }
+
+    #[test]
+    fn visible_selection_covers_only_the_current_grid() {
+        assert!(visible_selection(0, 80).is_none());
+        assert!(visible_selection(24, 0).is_none());
+        for (rows, columns) in [(1, 1), (24, 80)] {
+            let selection = visible_selection(rows, columns).unwrap();
+            for row in 0..rows {
+                assert_eq!(selection_row(selection, row, columns), Some((0, columns)));
+            }
+            assert_eq!(selection_row(selection, rows, columns), None);
+        }
     }
 }

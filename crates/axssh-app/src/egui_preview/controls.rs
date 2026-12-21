@@ -1,0 +1,201 @@
+use axssh_config::config::ThemePalette;
+use eframe::egui::{self, Color32, Stroke};
+
+use super::color;
+
+pub(super) fn apply_theme(style: &mut egui::Style, palette: &ThemePalette) {
+    let panel = color(&palette.panel);
+    let surface = color(&palette.panel_alt);
+    let border = color(&palette.border);
+    let text = color(&palette.text);
+    let muted = color(&palette.muted);
+    let accent = color(&palette.accent);
+    let control_border = surface.lerp_to_gamma(border, 0.55);
+    let visuals = &mut style.visuals;
+
+    visuals.weak_text_color = Some(muted);
+    visuals.panel_fill = panel;
+    visuals.window_fill = surface;
+    visuals.window_stroke = Stroke::new(1.0, border);
+    visuals.window_corner_radius = 10.into();
+    visuals.extreme_bg_color = color(&palette.background);
+    visuals.faint_bg_color = surface;
+    visuals.selection.bg_fill = surface.lerp_to_gamma(accent, 0.18);
+    visuals.selection.stroke = Stroke::new(1.0, accent);
+
+    for (widget, fill, stroke, foreground) in [
+        (
+            &mut visuals.widgets.noninteractive,
+            surface,
+            Stroke::new(1.0, control_border),
+            muted,
+        ),
+        (
+            &mut visuals.widgets.inactive,
+            surface,
+            Stroke::new(1.0, control_border),
+            text,
+        ),
+        (
+            &mut visuals.widgets.hovered,
+            surface.lerp_to_gamma(accent, 0.12),
+            Stroke::new(1.0, border),
+            text,
+        ),
+        (
+            &mut visuals.widgets.active,
+            surface.lerp_to_gamma(accent, 0.20),
+            Stroke::new(2.0, accent),
+            text,
+        ),
+        (
+            &mut visuals.widgets.open,
+            surface.lerp_to_gamma(accent, 0.18),
+            Stroke::new(1.0, accent),
+            text,
+        ),
+    ] {
+        widget.bg_fill = fill;
+        widget.weak_bg_fill = fill;
+        widget.bg_stroke = stroke;
+        widget.corner_radius = 5.into();
+        widget.fg_stroke.color = foreground;
+        widget.expansion = 0.0;
+    }
+    // Plain labels and disabled controls share egui's noninteractive foreground.
+    visuals.override_text_color = Some(text);
+    style.spacing.button_padding = egui::vec2(6.0, 3.0);
+    style.spacing.interact_size.y = 22.0;
+}
+
+pub(super) fn primary_button(ui: &mut egui::Ui, enabled: bool, label: &str) -> egui::Response {
+    ui.scope(|ui| {
+        let visuals = ui.visuals_mut();
+        let accent = visuals.selection.stroke.color;
+        let surface = visuals.widgets.inactive.weak_bg_fill;
+        for (widget, tint) in [
+            (&mut visuals.widgets.inactive, 0.18),
+            (&mut visuals.widgets.hovered, 0.26),
+            (&mut visuals.widgets.active, 0.32),
+        ] {
+            widget.weak_bg_fill = surface.lerp_to_gamma(accent, tint);
+            widget.bg_stroke.color = accent;
+        }
+        ui.add_enabled(enabled, egui::Button::new(label))
+    })
+    .inner
+}
+
+pub(super) fn dialog<T>(
+    ctx: &egui::Context,
+    id: egui::Id,
+    title: impl Into<egui::RichText>,
+    backdrop: Color32,
+    body: impl FnOnce(&mut egui::Ui) -> T,
+) -> egui::ModalResponse<T> {
+    const MARGIN: i8 = 16;
+    let frame = egui::Frame::window(&ctx.style_of(ctx.theme())).inner_margin(MARGIN);
+    let width = (ctx.content_rect().width() - 4.0 * f32::from(MARGIN)).clamp(1.0, 420.0);
+    egui::Modal::new(id)
+        .backdrop_color(backdrop)
+        .frame(frame)
+        .show(ctx, |ui| {
+            ui.set_width(width);
+            ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
+            ui.heading(title);
+            body(ui)
+        })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum DialogAction {
+    Confirm,
+    Cancel,
+}
+
+pub(super) fn dialog_actions(
+    ui: &mut egui::Ui,
+    confirm_label: &str,
+    confirm_enabled: bool,
+) -> Option<DialogAction> {
+    ui.separator();
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        ui.spacing_mut().interact_size.y = 30.0;
+        ui.spacing_mut().button_padding.x = 12.0;
+        let confirm = primary_button(ui, confirm_enabled, confirm_label);
+        let cancel = ui.button("Cancel");
+        if confirm.clicked() {
+            Some(DialogAction::Confirm)
+        } else if cancel.clicked() {
+            Some(DialogAction::Cancel)
+        } else {
+            None
+        }
+    })
+    .inner
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dialog_keeps_actions_inside_a_small_viewport_and_dismisses_on_escape() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        crate::egui_preview::configure_style(&ctx, &Default::default());
+        let viewport = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(520.0, 360.0));
+        let frame = |events| {
+            let mut action = None;
+            let mut dismissed = false;
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(viewport),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    let response = dialog(
+                        ui.ctx(),
+                        egui::Id::new("dialog-test"),
+                        "SSH connection",
+                        Color32::from_black_alpha(100),
+                        |ui| dialog_actions(ui, "Trust once and connect", true),
+                    );
+                    action = response.inner;
+                    dismissed = response.should_close();
+                },
+            );
+            output.textures_delta.clear();
+            (action, dismissed, output.platform_output.accesskit_update)
+        };
+        frame(Vec::new());
+        let (action, dismissed, tree) = frame(Vec::new());
+        assert_eq!(action, None);
+        assert!(!dismissed);
+        let tree = tree.unwrap();
+        let bounds = |label| {
+            tree.nodes
+                .iter()
+                .find(|(_, node)| node.label() == Some(label))
+                .and_then(|(_, node)| node.bounds())
+                .unwrap()
+        };
+        let cancel = bounds("Cancel");
+        let confirm = bounds("Trust once and connect");
+        assert!(cancel.x1 <= confirm.x0);
+        assert!((cancel.y0 - confirm.y0).abs() <= 1.0);
+        assert!(confirm.x1 < f64::from(viewport.right()));
+        assert!(cancel.x0 > f64::from(viewport.left()));
+
+        let (action, dismissed, _) = frame(vec![egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        assert_eq!(action, None);
+        assert!(dismissed);
+    }
+}

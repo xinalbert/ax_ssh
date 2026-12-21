@@ -2,15 +2,24 @@
 
 use std::collections::HashSet;
 
-use axssh_config::config::{SessionProfile, SessionStore};
-use eframe::egui::{self, Button, Response, WidgetInfo, WidgetType};
+use axssh_config::config::{
+    MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH, SessionProfile, SessionStore, ThemePalette,
+    system_icon_id,
+};
+use eframe::egui::{self, AtomExt as _, Button, Response, WidgetInfo, WidgetType};
 use uuid::Uuid;
 
-use crate::session_groups::{
-    profile_endpoint, profile_sidebar_details, profile_sidebar_endpoint, session_groups,
-};
+use crate::session_groups::{profile_sidebar_details, profile_sidebar_endpoint, session_groups};
 
-pub(super) const RAIL_WIDTH: f32 = 74.0;
+use super::color;
+use icons::Icons;
+
+mod icons;
+mod menu;
+pub(super) use menu::Management;
+
+const RAIL_WIDTH: f32 = 74.0;
+const ROW_HEIGHT: f32 = 27.0;
 
 #[derive(Clone, Copy)]
 pub(super) enum Kind {
@@ -59,11 +68,14 @@ pub(super) enum Action {
     Connect(Uuid, Kind),
     Activate(u64),
     Close(u64),
+    Manage(Management),
 }
 
 struct SavedServer {
     profile: SessionProfile,
+    icon: Option<&'static str>,
     endpoint: String,
+    details: String,
     searchable: String,
 }
 
@@ -137,6 +149,8 @@ impl Disclosure {
 
 pub(super) struct Sidebar {
     groups: Vec<SavedGroup>,
+    icons: Icons,
+    local_icon: Option<&'static str>,
     compact: bool,
     filter: String,
     focus_search: bool,
@@ -156,15 +170,20 @@ impl Sidebar {
                     .into_iter()
                     .map(|profile| {
                         let endpoint = profile_sidebar_endpoint(profile, mask);
-                        let searchable = format!(
-                            "{}\n{}\n{endpoint}",
-                            profile.name,
-                            profile_sidebar_details(profile),
-                        )
-                        .to_lowercase();
+                        let details = profile_sidebar_details(profile);
+                        let searchable =
+                            format!("{}\n{details}\n{endpoint}", profile.name).to_lowercase();
                         SavedServer {
                             profile: profile.clone(),
+                            icon: profile
+                                .system_icon_override
+                                .as_deref()
+                                .and_then(system_icon_id)
+                                .or_else(|| {
+                                    profile.cached_system()?.icon_id().and_then(system_icon_id)
+                                }),
                             endpoint,
+                            details,
                             searchable,
                         }
                     })
@@ -173,6 +192,14 @@ impl Sidebar {
             .collect();
         Self {
             groups,
+            icons: Icons::new(store.settings.appearance.system_icons_follow_theme),
+            local_icon: store
+                .settings
+                .appearance
+                .local_shell_icon_override
+                .as_deref()
+                .and_then(system_icon_id)
+                .or_else(|| system_icon_id(std::env::consts::OS)),
             compact: false,
             filter: String::new(),
             focus_search: false,
@@ -181,8 +208,50 @@ impl Sidebar {
         }
     }
 
-    pub(super) fn compact(&self) -> bool {
-        self.compact
+    pub(super) fn load_icons(&mut self) {
+        let ids = self
+            .groups
+            .iter()
+            .flat_map(|group| group.servers.iter().filter_map(|server| server.icon));
+        self.icons.load(self.local_icon.into_iter().chain(ids));
+    }
+
+    pub(super) fn upload_icons(&mut self, context: &egui::Context) {
+        self.icons.upload(context);
+    }
+
+    pub(super) fn replace_profiles(&mut self, mut updated: Self, ctx: &egui::Context) {
+        updated.upload_icons(ctx);
+        self.groups = updated.groups;
+        self.icons = updated.icons;
+        self.local_icon = updated.local_icon;
+        for disclosure in [&mut self.disclosure, &mut self.search_disclosure] {
+            disclosure
+                .collapsed_groups
+                .retain(|name| self.groups.iter().any(|group| &group.name == name));
+            disclosure.collapsed_servers.retain(|id| {
+                self.groups
+                    .iter()
+                    .any(|group| group.servers.iter().any(|server| server.profile.id == *id))
+            });
+        }
+    }
+
+    pub(super) fn panel(&self, ui: &egui::Ui, palette: &ThemePalette, width: u16) -> egui::Panel {
+        let frame = egui::Frame::new();
+        if self.compact {
+            return egui::Panel::left("session_navigation_rail")
+                .exact_size(RAIL_WIDTH)
+                .frame(frame.fill(color(&palette.panel_alt)).inner_margin(5));
+        }
+
+        let min_width = f32::from(MIN_SIDEBAR_WIDTH);
+        let max_width =
+            f32::from(MAX_SIDEBAR_WIDTH).min((ui.available_width() - 200.0).max(min_width));
+        egui::Panel::left("session_navigation")
+            .default_size(f32::from(width).clamp(min_width, max_width))
+            .size_range(min_width..=max_width)
+            .frame(frame.fill(color(&palette.panel)).inner_margin(8))
     }
 
     pub(super) fn profile(&self, id: Uuid) -> Option<&SessionProfile> {
@@ -191,6 +260,26 @@ impl Sidebar {
             .flat_map(|group| &group.servers)
             .find(|server| server.profile.id == id)
             .map(|server| &server.profile)
+    }
+
+    pub(super) fn named_groups(&self) -> impl Iterator<Item = &str> {
+        self.groups
+            .iter()
+            .map(|group| group.name.as_str())
+            .filter(|name| !name.is_empty())
+    }
+
+    pub(super) fn toggle(&mut self) {
+        if self.compact {
+            self.focus_search();
+        } else {
+            self.compact = true;
+        }
+    }
+
+    pub(super) fn focus_search(&mut self) {
+        self.compact = false;
+        self.focus_search = true;
     }
 
     pub(super) fn show(
@@ -223,30 +312,75 @@ impl Sidebar {
             "Collapse session sidebar"
         };
         if describe(toggle, label, true).clicked() {
-            self.compact = !compact;
-            self.focus_search = compact;
+            self.toggle();
             ui.ctx().request_repaint();
         }
 
-        let shell = if compact { ">_" } else { "Local Shell" };
+        ui.separator();
+        let icon = self.icons.atom(self.local_icon, ">_");
+        let shell = if compact {
+            Button::new(icon)
+        } else {
+            let mut title = egui::text::LayoutJob::default();
+            title.append(
+                "Local Shell\n",
+                0.0,
+                egui::TextFormat {
+                    font_id: egui::FontId::new(14.0, bold_family()),
+                    color: egui::Color32::PLACEHOLDER,
+                    ..Default::default()
+                },
+            );
+            title.append(
+                "Open a new local shell",
+                0.0,
+                egui::TextFormat {
+                    font_id: egui::TextStyle::Small.resolve(ui.style()),
+                    color: ui.visuals().weak_text_color(),
+                    ..Default::default()
+                },
+            );
+            let gap = 8.0;
+            let padding = 2.0 * (gap + ui.spacing().button_padding.x);
+            title.wrap.max_width = (ui.available_width() - icons::LOGICAL_SIZE - padding).max(0.0);
+            title.wrap.max_rows = 2;
+            let title = ui.fonts_mut(|fonts| fonts.layout_job(title));
+            Button::new((icon, egui::WidgetText::from(title)))
+                .right_text(())
+                .gap(gap)
+        };
         let open_local = describe(
             ui.add_enabled(
                 can_connect,
-                Button::new(shell).min_size(egui::vec2(ui.available_width(), 24.0)),
+                shell
+                    .frame_when_inactive(false)
+                    .image_tint_follows_text_color(self.icons.follow_theme)
+                    .min_size(egui::vec2(
+                        ui.available_width(),
+                        if compact { ROW_HEIGHT } else { 46.0 },
+                    )),
             ),
             "Open a new local shell",
             can_connect,
         )
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
         .clicked();
         let mut action = open_local.then_some(Action::LocalShell);
 
         if !compact {
             ui.horizontal(|ui| {
-                let width = (ui.available_width() - 27.0).max(40.0);
+                let clear_size = [22.0, 26.0];
+                let can_clear = !self.filter.is_empty();
+                let width = if can_clear {
+                    ui.available_width() - clear_size[0] - ui.spacing().item_spacing.x
+                } else {
+                    ui.available_width()
+                };
                 let input = ui.add(
                     egui::TextEdit::singleline(&mut self.filter)
-                        .hint_text("Search servers and tabs")
+                        .hint_text("Search connections…")
                         .char_limit(128)
+                        .margin(egui::Margin::symmetric(8, 6))
                         .desired_width(width),
                 );
                 if std::mem::take(&mut self.focus_search) {
@@ -255,13 +389,13 @@ impl Sidebar {
                 if input.changed() {
                     self.search_disclosure = Disclosure::default();
                 }
-                let can_clear = !self.filter.is_empty();
-                if describe(
-                    ui.add_enabled(can_clear, Button::new("×")),
-                    "Clear search",
-                    can_clear,
-                )
-                .clicked()
+                if can_clear
+                    && describe(
+                        ui.add_sized(clear_size, Button::new("×").truncate()),
+                        "Clear search",
+                        true,
+                    )
+                    .clicked()
                 {
                     self.clear_search();
                     input.request_focus();
@@ -280,9 +414,20 @@ impl Sidebar {
         } else {
             &mut self.search_disclosure
         };
+        let list_menu = ui.interact(
+            ui.available_rect_before_wrap(),
+            ui.id().with("saved-servers-menu"),
+            egui::Sense::click(),
+        );
+        list_menu.widget_info(|| {
+            WidgetInfo::labeled(WidgetType::Button, true, "Saved server list actions")
+        });
         egui::ScrollArea::vertical()
             .id_salt("session-list")
             .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 1.0;
+                ui.visuals_mut().indent_has_left_vline = compact;
+                ui.visuals_mut().interact_cursor = Some(egui::CursorIcon::PointingHand);
                 let mut shown = false;
                 for group in &self.groups {
                     let rows = group.matching_servers(&query, links);
@@ -292,10 +437,20 @@ impl Sidebar {
                     {
                         continue;
                     }
+                    if shown && !compact {
+                        ui.add_space(7.0);
+                    }
                     shown = true;
                     ui.push_id(&group.name, |ui| {
-                        let group_action =
-                            show_group(ui, group, &rows, disclosure, compact, can_connect);
+                        let group_action = show_group(
+                            ui,
+                            group,
+                            &rows,
+                            disclosure,
+                            &self.icons,
+                            compact,
+                            can_connect,
+                        );
                         action = action.take().or(group_action);
                     });
                 }
@@ -312,6 +467,7 @@ impl Sidebar {
                     }
                 }
             });
+        menu::background(&list_menu, &mut action);
         action
     }
 
@@ -326,6 +482,7 @@ fn show_group(
     group: &SavedGroup,
     rows: &[ServerRow<'_>],
     disclosure: &mut Disclosure,
+    icons: &Icons,
     compact: bool,
     can_connect: bool,
 ) -> Option<Action> {
@@ -334,10 +491,23 @@ fn show_group(
         .iter()
         .any(|row| row.children.iter().any(|link| link.active));
     let arrow = disclosure_arrow(open);
-    let label = if compact {
-        format!("{arrow}  \u{f07b}")
+    let button = if compact {
+        Button::selectable(active, format!("{arrow}  \u{f114}"))
     } else {
-        format!("{arrow}  {}", group.label())
+        Button::selectable(
+            active,
+            (
+                arrow,
+                egui::RichText::new("\u{f114}").size(18.0).weak(),
+                bold(group.label()).atom_shrink(true),
+            ),
+        )
+        .right_text(
+            egui::RichText::new(group.servers.len().to_string())
+                .small()
+                .weak(),
+        )
+        .gap(6.0)
     };
     let description = format!(
         "{} {} group",
@@ -345,25 +515,39 @@ fn show_group(
         group.label()
     );
     let response = ui.add(
-        Button::selectable(active, label)
+        button
             .truncate()
-            .min_size(egui::vec2(ui.available_width(), 24.0)),
+            .min_size(egui::vec2(ui.available_width(), ROW_HEIGHT)),
     );
-    if describe(response, &description, true).clicked() {
+    let heading = response.rect;
+    let response = describe(response, &description, true);
+    if response.clicked() {
         disclosure.toggle_group(&group.name);
     }
     let mut action = None;
-    if disclosure.group_open(&group.name) {
-        ui.spacing_mut().indent = if compact { 4.0 } else { 12.0 };
+    menu::group(&response, &group.name, &mut action);
+    if disclosure.group_open(&group.name) && !rows.is_empty() {
+        ui.spacing_mut().indent = if compact { 4.0 } else { 22.0 };
         ui.indent("group-profiles", |ui| {
-            ui.vertical(|ui| {
-                for row in rows {
-                    ui.push_id(row.server.profile.id, |ui| {
-                        let server_action = show_server(ui, row, disclosure, compact, can_connect);
-                        action = action.take().or(server_action);
-                    });
+            let guide_x = heading.left() + 13.0;
+            let mut last_y = heading.bottom();
+            for row in rows {
+                let (server_action, rect, branch_end) = ui
+                    .push_id(row.server.profile.id, |ui| {
+                        show_server(ui, row, disclosure, icons, compact, can_connect)
+                    })
+                    .inner;
+                action = action.take().or(server_action);
+                last_y = rect.center().y;
+                if !compact {
+                    ui.painter()
+                        .hline(guide_x..=branch_end, last_y, branch_stroke(ui));
                 }
-            });
+            }
+            if !compact {
+                ui.painter()
+                    .vline(guide_x, heading.bottom()..=last_y, branch_stroke(ui));
+            }
         });
     }
     action
@@ -373,16 +557,17 @@ fn show_server(
     ui: &mut egui::Ui,
     row: &ServerRow<'_>,
     disclosure: &mut Disclosure,
+    icons: &Icons,
     compact: bool,
     can_connect: bool,
-) -> Option<Action> {
+) -> (Option<Action>, egui::Rect, f32) {
     let profile = &row.server.profile;
     let ssh = profile.ssh().is_some();
     let allowed = ssh && can_connect;
     let active = row.children.iter().any(|link| link.active);
     let mut action = None;
-    let name = if compact { "\u{f233}" } else { &profile.name };
-    ui.horizontal(|ui| {
+    let row_ui = ui.horizontal(|ui| {
+        let toggle_size = [15.0, ROW_HEIGHT];
         if !row.children.is_empty() {
             let open = disclosure.server_open(profile.id);
             let label = format!(
@@ -391,86 +576,104 @@ fn show_server(
                 profile.name
             );
             let toggle = ui.add_sized(
-                [15.0, 21.0],
-                Button::new(disclosure_arrow(open)).frame(false),
+                toggle_size,
+                Button::new(disclosure_arrow(open)).frame(false).truncate(),
             );
             if describe(toggle, &label, true).clicked() {
                 disclosure.toggle_server(profile.id);
             }
         } else {
-            ui.add_space(15.0);
+            ui.allocate_space(egui::vec2(toggle_size[0], 0.0));
         }
-        let sftp_width = if compact { 18.0 } else { 43.0 };
-        let width = if ssh {
+        let sftp_width = 18.0;
+        let width = if compact && ssh {
             (ui.available_width() - sftp_width - ui.spacing().item_spacing.x).max(16.0)
         } else {
             ui.available_width()
         };
-        let connect = ui
-            .add_enabled_ui(allowed, |ui| {
-                ui.add_sized([width, 22.0], Button::selectable(active, name).truncate())
-            })
-            .inner;
-        let label = if ssh {
+        let icon = icons.atom(row.server.icon, "\u{f233}");
+        let button = if compact {
+            Button::selectable(active, icon)
+        } else {
+            let endpoint = egui::RichText::new(&row.server.endpoint)
+                .small()
+                .weak()
+                .atom_max_width(70.0_f32.min(width * 0.45));
+            Button::selectable(active, (icon, bold(&profile.name).atom_shrink(true)))
+                .right_text(endpoint)
+                .gap(6.0)
+        };
+        let connect = ui.add(
+            button
+                .truncate()
+                .min_size(egui::vec2(width, ROW_HEIGHT))
+                .image_tint_follows_text_color(icons.follow_theme),
+        );
+        let label = if allowed {
             format!("Connect to {}", profile.name)
         } else {
-            format!("{} is unavailable in the egui preview", profile.name)
+            format!("Actions for {}", profile.name)
         };
-        connect.widget_info(|| WidgetInfo::selected(WidgetType::Button, allowed, active, &label));
-        let connect = connect.on_hover_text(format!("{label}\n{}", row.server.endpoint));
-        if connect.clicked() {
+        connect.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, active, &label));
+        let tooltip = |ui: &mut egui::Ui| {
+            ui.set_max_width(320.0);
+            ui.label(bold(&profile.name));
+            ui.label(&row.server.details);
+            if !ssh {
+                ui.weak("This protocol opens in the Slint frontend");
+            } else if !can_connect {
+                ui.weak("Close a tab to open another connection");
+            }
+        };
+        let connect = connect.on_hover_ui(tooltip);
+        if allowed && connect.clicked() {
             action = Some(Action::Connect(profile.id, Kind::Ssh));
         }
-        connect.context_menu(|ui| {
-            for (caption, kind) in [("Connect with SSH", Kind::Ssh), ("Open SFTP", Kind::Sftp)] {
-                if ui.add_enabled(allowed, Button::new(caption)).clicked() {
-                    action = Some(Action::Connect(profile.id, kind));
-                    ui.close();
-                }
-            }
-            if ui.button("Copy address").clicked() {
-                ui.ctx().copy_text(profile_endpoint(profile));
-                ui.close();
-            }
-        });
+        menu::server(&connect, profile, allowed, &mut action);
 
-        if ssh {
-            let caption = if compact { "⇄" } else { "SFTP" };
-            let button = Button::new(caption)
+        if compact && ssh {
+            let button = Button::new("⇄")
                 .truncate()
-                .min_size(egui::vec2(sftp_width, 22.0));
+                .min_size(egui::vec2(sftp_width, ROW_HEIGHT));
             let sftp = ui.add_enabled(allowed, button);
             if describe(sftp, &format!("Open SFTP for {}", profile.name), allowed).clicked() {
                 action = Some(Action::Connect(profile.id, Kind::Sftp));
             }
         }
+        if row.children.is_empty() {
+            connect.rect.left() + ui.spacing().button_padding.x
+        } else {
+            ui.min_rect().left() + 1.0
+        }
     });
-    if !compact {
-        ui.horizontal(|ui| {
-            ui.add_space(15.0);
-            ui.add(
-                egui::Label::new(egui::RichText::new(&row.server.endpoint).small().weak())
-                    .truncate(),
-            )
-            .on_hover_text(&row.server.endpoint);
-        });
-    }
+    let line = row_ui.response.rect;
     if !row.children.is_empty() && disclosure.server_open(profile.id) {
-        ui.spacing_mut().indent = if compact { 8.0 } else { 22.0 };
+        ui.spacing_mut().indent = if compact { 8.0 } else { 24.0 };
         ui.indent("open-tabs", |ui| {
+            let guide_x = line.left() + 7.0;
+            let mut last_y = line.bottom();
             for link in &row.children {
-                ui.push_id(link.id, |ui| {
-                    let tab_action = show_link(ui, link, compact);
-                    action = action.take().or(tab_action);
-                });
+                let (tab_action, rect) =
+                    ui.push_id(link.id, |ui| show_link(ui, link, compact)).inner;
+                action = action.take().or(tab_action);
+                last_y = rect.center().y;
+                if !compact {
+                    ui.painter()
+                        .hline(guide_x..=rect.left() + 1.0, last_y, branch_stroke(ui));
+                }
+            }
+            if !compact {
+                ui.painter()
+                    .vline(guide_x, line.bottom()..=last_y, branch_stroke(ui));
             }
         });
     }
-    action
+    (action, line, row_ui.inner)
 }
 
-fn show_link(ui: &mut egui::Ui, link: &Link<'_>, compact: bool) -> Option<Action> {
-    ui.horizontal(|ui| {
+fn show_link(ui: &mut egui::Ui, link: &Link<'_>, compact: bool) -> (Option<Action>, egui::Rect) {
+    let row = ui.horizontal(|ui| {
+        ui.spacing_mut().button_padding.x = 3.0;
         let number = link.number;
         let caption = if compact {
             format!("#{number}")
@@ -483,11 +686,14 @@ fn show_link(ui: &mut egui::Ui, link: &Link<'_>, compact: bool) -> Option<Action
             _ => caption,
         };
         let close_width = 18.0;
-        let width = (ui.available_width() - close_width - ui.spacing().item_spacing.x).max(21.0);
-        let select = ui.add_sized(
-            [width, 21.0],
-            Button::selectable(link.active, caption).truncate(),
-        );
+        let mut width = ui.available_width();
+        let mut button = Button::selectable(link.active, caption).truncate();
+        if compact {
+            width -= close_width + ui.spacing().item_spacing.x;
+        } else {
+            button = button.right_text(());
+        }
+        let select = ui.add(button.min_size(egui::vec2(width, ROW_HEIGHT)));
         let label = format!("Switch to tab {number} {}", link.title);
         select.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, link.active, &label));
         let select = select.on_hover_text(format!(
@@ -495,15 +701,65 @@ fn show_link(ui: &mut egui::Ui, link: &Link<'_>, compact: bool) -> Option<Action
             link.kind.label(),
             link.state.label()
         ));
-        let close = ui.add_sized([close_width, 21.0], Button::new("×").small().truncate());
-        let close = describe(close, &format!("Close tab {number} {}", link.title), true);
-        if close.clicked() {
-            Some(Action::Close(link.id))
-        } else {
-            select.clicked().then_some(Action::Activate(link.id))
+        let mut action = select.clicked().then_some(Action::Activate(link.id));
+        if compact {
+            let close = ui.add_sized(
+                [close_width, ROW_HEIGHT],
+                Button::new("×").small().truncate(),
+            );
+            if describe(close, &format!("Close tab {number} {}", link.title), true).clicked() {
+                action = Some(Action::Close(link.id));
+            }
         }
-    })
-    .inner
+        row_menu(&select).show(|ui| {
+            if ui.button("Close tab").clicked() {
+                action = Some(Action::Close(link.id));
+                ui.close();
+            }
+        });
+        action
+    });
+    (row.inner, row.response.rect)
+}
+
+fn row_menu(response: &Response) -> egui::Popup<'_> {
+    context_menu(response, response.rect.left_bottom())
+}
+
+fn context_menu(response: &Response, keyboard_position: egui::Pos2) -> egui::Popup<'_> {
+    let key = egui::Id::new("sidebar-keyboard-menu");
+    let keyboard = response.has_focus()
+        && response
+            .ctx
+            .input_mut(|input| input.consume_key(egui::Modifiers::SHIFT, egui::Key::F10));
+    if keyboard || response.secondary_clicked() {
+        response.ctx.data_mut(|data| {
+            data.insert_temp(key, keyboard.then_some(response.id));
+        });
+    }
+    let keyboard_anchor = response
+        .ctx
+        .data(|data| data.get_temp::<Option<egui::Id>>(key).flatten() == Some(response.id));
+    let mut menu = egui::Popup::context_menu(response);
+    if keyboard_anchor {
+        menu = menu.anchor(keyboard_position);
+    }
+    if keyboard {
+        menu = menu.open_memory(Some(egui::SetOpenCommand::Bool(true)));
+    }
+    menu
+}
+
+fn branch_stroke(ui: &egui::Ui) -> egui::Stroke {
+    ui.visuals().widgets.noninteractive.bg_stroke
+}
+
+fn bold_family() -> egui::FontFamily {
+    egui::FontFamily::Name("AxSSH bold".into())
+}
+
+fn bold(value: &str) -> egui::RichText {
+    egui::RichText::new(value).family(bold_family())
 }
 
 fn describe(response: Response, label: &str, enabled: bool) -> Response {

@@ -1,5 +1,5 @@
 use super::*;
-use crate::app::credential_tasks::{credential_storage_for_save, vault_password_for_save};
+use crate::credential_tasks::{credential_storage_for_save, vault_password_for_save};
 
 async fn clear_missing_auto_vault_credential(
     state: &Arc<Mutex<AppState>>,

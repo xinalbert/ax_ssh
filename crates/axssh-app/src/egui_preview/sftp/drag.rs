@@ -9,6 +9,7 @@ use eframe::egui::{self, Color32, PointerButton, Rect};
 use super::directory::{MAX_ENTRIES, Side};
 use super::transfers::{Destination, Request};
 use super::worker::Frame;
+use crate::egui_preview::controls::{DialogAction, dialog, dialog_actions};
 
 pub(super) struct PaneDrag {
     pub(super) tab: u64,
@@ -144,44 +145,49 @@ impl DroppedUpload {
         server: &str,
         queue_busy: bool,
         notice: Option<&str>,
+        backdrop: Color32,
     ) -> Option<DropChoice> {
-        let response =
-            egui::Modal::new(egui::Id::new(("sftp-dropped-upload", tab))).show(ctx, |ui| {
-                ui.set_max_width(420.0);
-                let count = self.paths.len();
-                let item = if count == 1 { "item" } else { "items" };
-                ui.heading(format!("Upload {count} dropped {item}"));
-                ui.label(server);
+        let count = self.paths.len();
+        let item = if count == 1 { "item" } else { "items" };
+        let response = dialog(
+            ctx,
+            egui::Id::new(("sftp-dropped-upload", tab)),
+            format!("Upload {count} dropped {item}"),
+            backdrop,
+            |ui| {
+                ui.weak(server);
                 ui.add(egui::Label::new(&self.destination.path).truncate())
                     .on_hover_text(&self.destination.path);
                 ui.separator();
-                let row_height = ui.text_style_height(&egui::TextStyle::Body);
-                egui::ScrollArea::vertical()
-                    .max_height(row_height * 7.0)
-                    .show_rows(ui, row_height, self.paths.len(), |ui, rows| {
-                        for path in &self.paths[rows] {
-                            let name = path
-                                .file_name()
-                                .unwrap_or(path.as_os_str())
-                                .to_string_lossy();
-                            ui.add(egui::Label::new(name).truncate())
-                                .on_hover_text(path.display().to_string());
-                        }
-                    });
+                ui.scope(|ui| {
+                    ui.spacing_mut().item_spacing.y = 3.0;
+                    let row_height = ui.text_style_height(&egui::TextStyle::Body);
+                    let list_height = 7.0 * (row_height + ui.spacing().item_spacing.y);
+                    egui::ScrollArea::vertical()
+                        .max_height(list_height)
+                        .show_rows(ui, row_height, self.paths.len(), |ui, rows| {
+                            for path in &self.paths[rows] {
+                                let name = path
+                                    .file_name()
+                                    .unwrap_or(path.as_os_str())
+                                    .to_string_lossy();
+                                ui.add(egui::Label::new(name).truncate())
+                                    .on_hover_text(path.display().to_string());
+                            }
+                        });
+                });
                 if queue_busy {
                     ui.label("SFTP is busy. Try again.");
                 }
                 if let Some(notice) = notice {
                     ui.label(notice);
                 }
-                ui.horizontal(|ui| {
-                    if ui.button("Upload").clicked() {
-                        return Some(DropChoice::Upload);
-                    }
-                    ui.button("Cancel").clicked().then_some(DropChoice::Cancel)
+                dialog_actions(ui, "Upload", true).map(|action| match action {
+                    DialogAction::Confirm => DropChoice::Upload,
+                    DialogAction::Cancel => DropChoice::Cancel,
                 })
-                .inner
-            });
+            },
+        );
         response
             .inner
             .or_else(|| response.should_close().then_some(DropChoice::Cancel))
