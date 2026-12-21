@@ -18,6 +18,7 @@ use ssh_prompt::ConnectionPrompt;
 use terminal::{TerminalView, render_settings};
 
 mod controls;
+mod i18n;
 mod menu;
 mod saved_sessions;
 mod session;
@@ -38,6 +39,10 @@ pub fn run() -> Result<()> {
     let mut sidebar = Sidebar::new(&store);
     sidebar.load_icons();
     let settings = store.settings;
+    let locale = settings
+        .ui_language
+        .resolved_locale(sys_locale::get_locale().as_deref());
+    let locale = i18n::Localizer::new(locale)?;
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .worker_threads(2)
@@ -59,6 +64,7 @@ pub fn run() -> Result<()> {
             let mut workspace = Workspace {
                 menu: menu::Menu::new(context, &settings.shortcuts),
                 terminal_keys: shortcuts::TerminalKeys::default(),
+                locale,
                 settings,
                 sidebar,
                 saved_sessions: SavedSessions::new(config.clone()),
@@ -88,6 +94,7 @@ pub fn run() -> Result<()> {
 
 struct Workspace {
     settings: AppSettings,
+    locale: i18n::Localizer,
     config: ConfigStore,
     sidebar: Sidebar,
     saved_sessions: SavedSessions,
@@ -116,33 +123,34 @@ enum TabView {
 }
 
 impl Tab {
-    fn title(&self) -> &str {
-        match &self.view {
-            TabView::Terminal(view) => view.title(),
-            TabView::Sftp(view) => view.title(),
-            TabView::Settings(_) => "Settings",
-        }
-    }
-
-    fn close_label(&self) -> &'static str {
-        match &self.view {
-            TabView::Terminal(view) => view.close_label(),
-            TabView::Sftp(_) => "Disconnect and close SFTP tab",
-            TabView::Settings(_) => "Close Settings tab",
-        }
-    }
-
-    fn tab_entry<'a>(&'a self, sidebar: &'a Sidebar) -> tab_bar::Entry<'a> {
-        let (sftp, state, window_title) = match &self.view {
-            TabView::Terminal(view) => (false, Some(view.connection_state()), view.window_title()),
-            TabView::Sftp(view) => (true, Some(view.connection_state()), None),
-            TabView::Settings(_) => (false, None, None),
+    fn tab_entry<'a>(
+        &'a self,
+        sidebar: &'a Sidebar,
+        settings_title: &'a str,
+        settings_close: &'a str,
+    ) -> tab_bar::Entry<'a> {
+        let (title, close_label, sftp, state, window_title) = match &self.view {
+            TabView::Terminal(view) => (
+                view.title(),
+                view.close_label(),
+                false,
+                Some(view.connection_state()),
+                view.window_title(),
+            ),
+            TabView::Sftp(view) => (
+                view.title(),
+                "Disconnect and close SFTP tab",
+                true,
+                Some(view.connection_state()),
+                None,
+            ),
+            TabView::Settings(_) => (settings_title, settings_close, false, None, None),
         };
         tab_bar::Entry {
             id: self.id,
-            title: self.title(),
+            title,
             window_title,
-            close_label: self.close_label(),
+            close_label,
             icon: sidebar.tab_icon(self.profile_id),
             system_release: self.profile_id.and_then(|id| {
                 sidebar
@@ -181,16 +189,16 @@ impl Tab {
 
     fn sidebar_link(&self, number: usize, active: Option<u64>) -> Option<sidebar::Link<'_>> {
         let profile_id = self.profile_id?;
-        let (kind, state) = match &self.view {
-            TabView::Terminal(view) => (Kind::Ssh, view.connection_state()),
-            TabView::Sftp(view) => (Kind::Sftp, view.connection_state()),
+        let (kind, state, title) = match &self.view {
+            TabView::Terminal(view) => (Kind::Ssh, view.connection_state(), view.title()),
+            TabView::Sftp(view) => (Kind::Sftp, view.connection_state(), view.title()),
             TabView::Settings(_) => return None,
         };
         Some(sidebar::Link {
             id: self.id,
             profile_id,
             number,
-            title: self.title(),
+            title,
             kind,
             state,
             active: active == Some(self.id),
@@ -366,10 +374,12 @@ impl Workspace {
 
     fn tabs(&mut self, ui: &mut egui::Ui, palette: &ThemePalette) {
         let can_open = self.can_open_tab();
+        let settings_title = self.locale.text("settings");
+        let settings_close = self.locale.text("settings-close-tab");
         let tabs = self
             .views
             .iter()
-            .map(|tab| tab.tab_entry(&self.sidebar))
+            .map(|tab| tab.tab_entry(&self.sidebar, &settings_title, &settings_close))
             .collect::<Vec<_>>();
         let action = self.tab_bar.show(
             ui,
@@ -507,7 +517,7 @@ impl eframe::App for Workspace {
                         TabView::Sftp(view) => view.show(ui, &palette),
                         TabView::Settings(view) => {
                             settings_closed = view
-                                .show(ui, &palette, &self.sidebar, can_save_settings)
+                                .show(ui, &palette, &self.sidebar, &self.locale, can_save_settings)
                                 .map(|target| (tab.id, target));
                             if view.take_save_request() {
                                 view.save(ui.ctx(), &self.config, &self.runtime);
@@ -581,6 +591,10 @@ fn configure_fonts(ctx: &egui::Context) {
             include_bytes!("../../../assets/fonts/MapleMono-NF-CN-Regular.ttf").as_slice(),
         ),
         (
+            "AxSSH Hangul fallback",
+            include_bytes!("../../../assets/fonts/AxSSH-HangulFallback-Regular.ttf").as_slice(),
+        ),
+        (
             "AxSSH Nerd fallback",
             include_bytes!("../../../assets/fonts/AxSSH-NerdFontFallback-Regular.ttf").as_slice(),
         ),
@@ -606,6 +620,7 @@ fn configure_fonts(ctx: &egui::Context) {
             [
                 primary.into(),
                 "AxSSH CJK".into(),
+                "AxSSH Hangul fallback".into(),
                 "AxSSH Nerd fallback".into(),
             ],
         );

@@ -6,6 +6,7 @@ use axssh_config::config::{
 };
 use eframe::egui::{self, Align, Layout, Rect, Response, Ui, vec2};
 
+use super::super::i18n::Localizer;
 use super::super::menu::{Availability, Command, EDITABLE_COMMANDS, commands};
 use super::super::shortcuts::editor;
 use super::{PAGES, Page, SettingsView, Sidebar, bold, color};
@@ -15,11 +16,13 @@ pub(super) fn show(
     ui: &mut Ui,
     palette: &ThemePalette,
     sidebar: &Sidebar,
+    locale: &Localizer,
 ) {
     let query = view.search.trim().to_lowercase();
     let mut form = Form {
         ui,
         palette,
+        locale,
         query: &query,
         page: view.page,
         shown: false,
@@ -34,263 +37,235 @@ pub(super) fn show(
         form.page = page;
         match page {
             Page::General => {
-                form.group("Interface");
-                form.row(
-                    "Language",
-                    "Language used by the release interface",
-                    |ui, width, label| {
-                        let options = std::iter::once(UiLanguage::SYSTEM)
-                            .chain(UiLanguage::bundled())
-                            .map(|option| (option, option.native_name()));
-                        combo(ui, width, label, &mut draft.ui_language, options);
-                    },
-                );
-                form.group("Defaults");
-                form.row(
-                    "Local shell",
-                    "Executable used for new local terminal tabs",
-                    |ui, width, label| {
-                        let mut options = draft.terminal.clone();
-                        options.merge_known_shells(view.discovered_shells.iter().cloned());
-                        let options = options.known_shells.into_iter().map(|shell| {
-                            let name = if shell == SYSTEM_DEFAULT_SHELL {
-                                "System default".to_owned()
+                form.group("settings-interface");
+                form.row("settings-language", |ui, width, label| {
+                    let options = std::iter::once(UiLanguage::SYSTEM)
+                        .chain(UiLanguage::bundled())
+                        .map(|option| {
+                            let name = if option == UiLanguage::SYSTEM {
+                                locale.text("settings-follow-system")
                             } else {
-                                shell.clone()
+                                option.native_name().into()
                             };
-                            (shell, name)
+                            (option, name)
                         });
-                        combo(ui, width, label, &mut draft.terminal.local_shell, options);
-                    },
-                );
-                form.row(
-                    "Local shell icon",
-                    "System icon shown for local terminal tabs",
-                    |ui, width, label| {
-                        let selected = &mut draft.appearance.local_shell_icon_override;
-                        let icon = selected
-                            .as_deref()
-                            .or_else(|| config::system_icon_id(std::env::consts::OS));
-                        let slot =
-                            Rect::from_min_size(ui.cursor().min + vec2(6.0, 7.0), vec2(18.0, 18.0));
-                        let preview = sidebar.paint_system_icon(
-                            ui.painter(),
-                            slot,
-                            icon,
-                            color(&palette.text),
-                        );
-                        let options = std::iter::once((None, "Automatic")).chain(
-                            system_icon_choices()
-                                .iter()
-                                .map(|icon| (Some(icon.id.to_owned()), icon.name)),
-                        );
-                        if preview {
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 0.0;
-                                ui.add_space(29.0);
-                                combo(ui, (width - 29.0).max(1.0), label, selected, options);
-                            });
+                    combo(ui, width, label, &mut draft.ui_language, options);
+                });
+                form.group("settings-defaults");
+                form.row("settings-local-shell", |ui, width, label| {
+                    let mut options = draft.terminal.clone();
+                    options.merge_known_shells(view.discovered_shells.iter().cloned());
+                    let options = options.known_shells.into_iter().map(|shell| {
+                        let name = if shell == SYSTEM_DEFAULT_SHELL {
+                            locale.text("settings-system-default").into_owned()
                         } else {
-                            combo(ui, width, label, selected, options);
-                        }
-                    },
-                );
-                form.row(
-                    "Remembered password storage",
-                    "Default backend for new saved passwords in the release frontend",
-                    |ui, width, label| {
-                        combo(
-                            ui,
-                            width,
-                            label,
-                            &mut draft.credential_storage,
-                            [
-                                (CredentialStorage::SystemKeyring, "System credential store"),
-                                (
-                                    CredentialStorage::EncryptedVault,
-                                    "Encrypted application vault",
-                                ),
-                            ],
-                        );
-                    },
-                );
-                form.row(
-                    "Default terminal size",
-                    "10–300 columns, 3–100 rows",
-                    |ui, width, _| {
+                            shell.clone()
+                        };
+                        (shell, name)
+                    });
+                    combo(ui, width, label, &mut draft.terminal.local_shell, options);
+                });
+                form.row("settings-local-shell-icon", |ui, width, label| {
+                    let selected = &mut draft.appearance.local_shell_icon_override;
+                    let icon = selected
+                        .as_deref()
+                        .or_else(|| config::system_icon_id(std::env::consts::OS));
+                    let slot =
+                        Rect::from_min_size(ui.cursor().min + vec2(6.0, 7.0), vec2(18.0, 18.0));
+                    let preview =
+                        sidebar.paint_system_icon(ui.painter(), slot, icon, color(&palette.text));
+                    let options = std::iter::once((None, locale.text("settings-automatic"))).chain(
+                        system_icon_choices()
+                            .iter()
+                            .map(|icon| (Some(icon.id.to_owned()), icon.name.into())),
+                    );
+                    if preview {
                         ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 8.0;
-                            let size = (width - 28.0) * 0.5;
-                            number(
-                                ui,
-                                size,
-                                &mut draft.terminal.default_columns,
-                                config::MIN_TERMINAL_COLUMNS..=config::MAX_TERMINAL_COLUMNS,
-                            )
-                            .on_hover_text("Default terminal columns");
-                            ui.label("×");
-                            number(
-                                ui,
-                                size,
-                                &mut draft.terminal.default_rows,
-                                config::MIN_TERMINAL_ROWS..=config::MAX_TERMINAL_ROWS,
-                            )
-                            .on_hover_text("Default terminal rows");
+                            ui.spacing_mut().item_spacing.x = 0.0;
+                            ui.add_space(29.0);
+                            combo(ui, (width - 29.0).max(1.0), label, selected, options);
                         });
-                    },
-                );
+                    } else {
+                        combo(ui, width, label, selected, options);
+                    }
+                });
+                form.row("settings-password-storage", |ui, width, label| {
+                    combo(
+                        ui,
+                        width,
+                        label,
+                        &mut draft.credential_storage,
+                        [
+                            (
+                                CredentialStorage::SystemKeyring,
+                                locale.text("settings-system-credential-store"),
+                            ),
+                            (
+                                CredentialStorage::EncryptedVault,
+                                locale.text("settings-encrypted-vault"),
+                            ),
+                        ],
+                    );
+                });
+                form.row("settings-terminal-size", |ui, width, _| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        let size = (width - 28.0) * 0.5;
+                        number(
+                            ui,
+                            size,
+                            &mut draft.terminal.default_columns,
+                            config::MIN_TERMINAL_COLUMNS..=config::MAX_TERMINAL_COLUMNS,
+                        )
+                        .on_hover_text(locale.text("settings-terminal-columns"));
+                        ui.label("×");
+                        number(
+                            ui,
+                            size,
+                            &mut draft.terminal.default_rows,
+                            config::MIN_TERMINAL_ROWS..=config::MAX_TERMINAL_ROWS,
+                        )
+                        .on_hover_text(locale.text("settings-terminal-rows"));
+                    });
+                });
             }
             Page::Appearance => {
-                form.group("Theme");
-                form.row(
-                    "Display mode",
-                    "Choose light, dark, or follow the operating system",
-                    |ui, width, label| {
-                        combo(
-                            ui,
-                            width,
-                            label,
-                            &mut draft.appearance.theme.mode,
-                            [
-                                (ThemeMode::System, "Follow system"),
-                                (ThemeMode::Light, "Light"),
-                                (ThemeMode::Dark, "Dark"),
-                            ],
-                        );
-                    },
-                );
-                form.row(
-                    "Color palette",
-                    "Colors used by the interface and terminal",
-                    |ui, width, label| {
-                        combo(
-                            ui,
-                            width,
-                            label,
-                            &mut draft.appearance.theme.palette,
-                            [
-                                (ThemePaletteKind::AxSsh, "AxSSH"),
-                                (ThemePaletteKind::Solarized, "Solarized"),
-                                (ThemePaletteKind::Arctic, "Arctic"),
-                                (ThemePaletteKind::Tokyo, "Tokyo"),
-                                (ThemePaletteKind::Ember, "Ember"),
-                                (ThemePaletteKind::Forest, "Forest"),
-                                (ThemePaletteKind::Custom, "Custom"),
-                            ],
-                        );
-                    },
-                );
+                form.group("settings-theme");
+                form.row("settings-display-mode", |ui, width, label| {
+                    combo(
+                        ui,
+                        width,
+                        label,
+                        &mut draft.appearance.theme.mode,
+                        [
+                            (ThemeMode::System, locale.text("settings-follow-system")),
+                            (ThemeMode::Light, locale.text("settings-light")),
+                            (ThemeMode::Dark, locale.text("settings-dark")),
+                        ],
+                    );
+                });
+                form.row("settings-color-palette", |ui, width, label| {
+                    combo(
+                        ui,
+                        width,
+                        label,
+                        &mut draft.appearance.theme.palette,
+                        [
+                            (ThemePaletteKind::AxSsh, "AxSSH".into()),
+                            (ThemePaletteKind::Solarized, "Solarized".into()),
+                            (ThemePaletteKind::Arctic, "Arctic".into()),
+                            (ThemePaletteKind::Tokyo, "Tokyo".into()),
+                            (ThemePaletteKind::Ember, "Ember".into()),
+                            (ThemePaletteKind::Forest, "Forest".into()),
+                            (
+                                ThemePaletteKind::Custom,
+                                locale.text("settings-palette-custom"),
+                            ),
+                        ],
+                    );
+                });
                 form.toggle(
-                    "Tint system icons",
-                    "Use theme colors for local and server icons",
+                    "settings-tint-icons",
                     &mut draft.appearance.system_icons_follow_theme,
                 );
             }
             Page::Terminal => {
-                form.group("Text");
+                form.group("settings-text");
                 form.number(
-                    "Font size",
-                    "Terminal text size in points",
+                    "settings-font-size",
                     &mut draft.appearance.terminal_font_size,
                     config::MIN_TERMINAL_FONT_SIZE..=config::MAX_TERMINAL_FONT_SIZE,
                 );
                 form.number(
-                    "Line height",
-                    "Percentage of the font's line height",
+                    "settings-line-height",
                     &mut draft.appearance.terminal_line_height_percent,
                     config::MIN_TERMINAL_LINE_HEIGHT..=config::MAX_TERMINAL_LINE_HEIGHT,
                 );
                 form.number(
-                    "Text brightness",
-                    "Terminal text brightness in percent",
+                    "settings-text-brightness",
                     &mut draft.appearance.terminal_text_brightness_percent,
                     config::MIN_TERMINAL_TEXT_BRIGHTNESS_PERCENT
                         ..=config::MAX_TERMINAL_TEXT_BRIGHTNESS_PERCENT,
                 );
                 form.toggle(
-                    "Bright bold text",
-                    "Use bright ANSI colors for bold text",
+                    "settings-bright-bold",
                     &mut draft.appearance.bright_bold_text,
                 );
                 form.toggle(
-                    "Semantic highlighting",
-                    "Highlight links and recognizable output",
+                    "settings-semantic-highlighting",
                     &mut draft.appearance.terminal_semantic_highlighting,
                 );
-                form.group("Behavior");
+                form.group("settings-behavior");
                 form.toggle(
-                    "Blinking cursor",
-                    "Allow the terminal cursor to blink",
+                    "settings-blinking-cursor",
                     &mut draft.appearance.terminal_cursor_blink,
                 );
                 form.number(
-                    "Scrollback lines",
-                    "History kept by newly opened terminals",
+                    "settings-scrollback-lines",
                     &mut draft.terminal.scrollback_lines,
                     config::MIN_SCROLLBACK_LINES..=config::MAX_SCROLLBACK_LINES,
                 );
             }
             Page::X11 => {
-                form.group("Forwarding");
-                form.row(
-                    "X11 forwarding",
-                    "Configure X11 forwarding in the release frontend",
-                    |_, _, _| {},
-                );
+                form.group("settings-forwarding");
+                form.row("settings-x11-forwarding", |_, _, _| {});
             }
             Page::Sftp => {
-                form.group("Transfers");
+                form.group("settings-transfers");
                 form.number(
-                    "Simultaneous transfers per tab",
-                    "Applies to newly opened SFTP tabs",
+                    "settings-per-tab-transfers",
                     &mut draft.sftp_transfers.per_tab_transfers,
                     config::MIN_SFTP_PER_TAB_TRANSFERS..=config::MAX_SFTP_PER_TAB_TRANSFERS,
                 );
                 form.number(
-                    "Global simultaneous uploads",
-                    "Upload limit across all SFTP tabs",
+                    "settings-global-uploads",
                     &mut draft.sftp_transfers.global_uploads,
                     config::MIN_SFTP_GLOBAL_UPLOADS..=config::MAX_SFTP_GLOBAL_UPLOADS,
                 );
                 form.number(
-                    "Bandwidth limit (MiB/s)",
-                    "Per connection for new SFTP tabs. Zero means unlimited.",
+                    "settings-bandwidth-limit",
                     &mut draft.sftp_transfers.rate_limit_mib_per_second,
                     0..=config::MAX_SFTP_RATE_LIMIT_MIB_PER_SECOND,
                 );
             }
             Page::Workspace => {
-                form.group("Layout");
+                form.group("settings-layout");
                 form.number(
-                    "Session sidebar width",
-                    "Width of the expanded session sidebar in points",
+                    "settings-sidebar-width",
                     &mut draft.workspace.sidebar_width,
                     config::MIN_SIDEBAR_WIDTH..=config::MAX_SIDEBAR_WIDTH,
                 );
                 form.number(
-                    "Tab width",
-                    "Width of workspace tabs in points",
+                    "settings-tab-width",
                     &mut draft.workspace.tab_width,
                     config::MIN_TAB_WIDTH..=config::MAX_TAB_WIDTH,
                 );
             }
             Page::Shortcuts => {
-                form.group("Editable");
+                form.group("settings-editable");
                 let defaults = &mut config::ShortcutSettings::default();
+                let reset = locale.text("settings-reset");
                 for ((command, value), (_, default)) in
                     editor::editable_fields(&mut draft.shortcuts)
                         .into_iter()
                         .zip(editor::editable_fields(defaults))
                 {
-                    let name = match command {
-                        Command::Copy => "Copy Terminal Selection",
-                        Command::Paste => "Paste into Terminal",
-                        _ => command.label(),
-                    };
-                    form.row(name, "", |ui, width, label| {
+                    let name = shortcut_message(command);
+                    form.row(name, |ui, width, label| {
                         ui.horizontal(|ui| {
-                            let reset_width = 60.0;
                             let spacing = ui.spacing().item_spacing.x;
+                            let reset_font = egui::TextStyle::Button.resolve(ui.style());
+                            let reset_width = ui
+                                .painter()
+                                .layout_no_wrap(
+                                    reset.to_string(),
+                                    reset_font,
+                                    ui.visuals().text_color(),
+                                )
+                                .size()
+                                .x
+                                + ui.spacing().button_padding.x * 2.0;
+                            let reset_width = reset_width.max(60.0).min(width * 0.55);
                             ui.add_sized(
                                 [(width - reset_width - spacing).max(1.0), 32.0],
                                 egui::TextEdit::singleline(value).char_limit(64),
@@ -299,8 +274,11 @@ pub(super) fn show(
                             if ui
                                 .add_enabled(
                                     *value != *default,
-                                    egui::Button::new("Reset").min_size(vec2(reset_width, 32.0)),
+                                    egui::Button::new(reset.as_ref())
+                                        .truncate()
+                                        .min_size(vec2(reset_width, 32.0)),
                                 )
+                                .on_hover_text(reset.as_ref())
                                 .clicked()
                             {
                                 value.clone_from(default);
@@ -308,40 +286,33 @@ pub(super) fn show(
                         });
                     });
                 }
-                form.group("Fixed");
+                form.group("settings-fixed");
                 for command in commands().filter(|command| !EDITABLE_COMMANDS.contains(command)) {
                     if let Some(binding) =
                         Availability::for_terminal_shortcuts().shortcut(command, &draft.shortcuts)
                     {
-                        let name = if command == Command::SelectAll {
-                            "Select Visible Terminal Text"
-                        } else {
-                            command.label()
-                        };
+                        let name = shortcut_message(command);
                         let shortcut = form.ui.ctx().format_shortcut(&binding);
                         form.static_value(name, &shortcut);
                     }
                 }
-                form.static_value("Open Sidebar Context Menu", "Shift+F10");
+                form.static_value("shortcut-sidebar-menu", "Shift+F10");
             }
             Page::About => {
-                form.group("Application");
-                form.row(
-                    "AxSSH",
-                    "egui workspace for local terminals, SSH and SFTP",
-                    |_, _, _| {},
-                );
+                form.group("settings-application");
+                form.row("settings-about-product", |_, _, _| {});
             }
         }
     }
     if !form.shown {
-        form.ui.label("No matching settings.");
+        form.ui.label(locale.text("settings-no-results"));
     }
 }
 
 struct Form<'a> {
     ui: &'a mut Ui,
     palette: &'a ThemePalette,
+    locale: &'a Localizer,
     query: &'a str,
     page: Page,
     shown: bool,
@@ -355,22 +326,37 @@ impl Form<'_> {
         self.group_started = false;
     }
 
-    fn row(&mut self, title: &str, description: &str, field: impl FnOnce(&mut Ui, f32, egui::Id)) {
-        if !self.query.is_empty()
-            && !self.query.split_whitespace().all(|word| {
-                [title, description, self.page.title(), self.group]
-                    .iter()
-                    .any(|part| part.to_lowercase().contains(word))
-            })
-        {
-            return;
+    fn row(&mut self, id: &str, field: impl FnOnce(&mut Ui, f32, egui::Id)) {
+        let title = self.locale.text(id);
+        let description = self.locale.description(id);
+        let page = self.locale.text(self.page.message());
+        let group = self.locale.text(self.group);
+        if !self.query.is_empty() {
+            let terms = [
+                title.as_ref(),
+                description.as_ref(),
+                page.as_ref(),
+                group.as_ref(),
+                self.locale.english(id, None).as_ref(),
+                self.locale.english(id, Some("description")).as_ref(),
+                self.locale.english(self.page.message(), None).as_ref(),
+                self.locale.english(self.group, None).as_ref(),
+            ]
+            .map(str::to_lowercase);
+            if !self
+                .query
+                .split_whitespace()
+                .all(|word| terms.iter().any(|term| term.contains(word)))
+            {
+                return;
+            }
         }
         let ui = &mut self.ui;
         if !self.group_started {
             let heading = if self.query.is_empty() {
-                self.group.to_uppercase()
+                group.to_uppercase()
             } else {
-                format!("{} · {}", self.page.title(), self.group)
+                format!("{page} · {group}")
             };
             ui.add_space(8.0);
             ui.label(bold(&heading, 11.0).color(color(&self.palette.muted)));
@@ -401,7 +387,7 @@ impl Form<'_> {
         };
         let mut labels = ui.new_child(
             egui::UiBuilder::new()
-                .id_salt((title, "label"))
+                .id_salt((id, "label"))
                 .max_rect(Rect::from_min_size(
                     row.min + vec2(0.0, 10.0),
                     vec2(label_width, 36.0),
@@ -409,16 +395,18 @@ impl Form<'_> {
                 .layout(Layout::top_down(Align::Min)),
         );
         labels.spacing_mut().item_spacing.y = 2.0;
-        let label = labels.add(
-            egui::Label::new(egui::RichText::new(title).size(14.0))
-                .truncate()
-                .selectable(false),
-        );
+        let label = labels
+            .add(
+                egui::Label::new(egui::RichText::new(title.as_ref()).size(14.0))
+                    .truncate()
+                    .selectable(false),
+            )
+            .on_hover_text(title);
         if !description.is_empty() {
             labels
                 .add(
                     egui::Label::new(
-                        egui::RichText::new(description)
+                        egui::RichText::new(description.as_ref())
                             .size(11.0)
                             .color(color(&self.palette.muted)),
                     )
@@ -429,7 +417,7 @@ impl Form<'_> {
         }
         let mut control = ui.new_child(
             egui::UiBuilder::new()
-                .id_salt((title, "field"))
+                .id_salt((id, "field"))
                 .max_rect(Rect::from_min_size(field_corner, vec2(field_width, 32.0)))
                 .layout(Layout::left_to_right(Align::Center)),
         );
@@ -441,28 +429,49 @@ impl Form<'_> {
         );
     }
 
-    fn toggle(&mut self, title: &str, description: &str, value: &mut bool) {
-        self.row(title, description, |ui, _, label| {
+    fn toggle(&mut self, id: &str, value: &mut bool) {
+        self.row(id, |ui, _, label| {
             ui.checkbox(value, "").labelled_by(label);
         });
     }
 
     fn number<T: egui::emath::Numeric>(
         &mut self,
-        title: &str,
-        description: &str,
+        id: &str,
         value: &mut T,
         range: RangeInclusive<T>,
     ) {
-        self.row(title, description, |ui, width, label| {
+        self.row(id, |ui, width, label| {
             number(ui, width, value, range).labelled_by(label);
         });
     }
 
-    fn static_value(&mut self, title: &str, value: &str) {
-        self.row(title, "", |ui, _, _| {
+    fn static_value(&mut self, id: &str, value: &str) {
+        self.row(id, |ui, _, _| {
             ui.monospace(value);
         });
+    }
+}
+
+fn shortcut_message(command: Command) -> &'static str {
+    match command {
+        Command::NewServer => "shortcut-new-server",
+        Command::NewGroup => "shortcut-new-group",
+        Command::Copy => "shortcut-copy-terminal",
+        Command::Paste => "shortcut-paste-terminal",
+        Command::SelectAll => "shortcut-select-terminal",
+        Command::ToggleSidebar => "shortcut-toggle-sidebar",
+        Command::FindConnections => "shortcut-find-connections",
+        Command::Fullscreen => "shortcut-fullscreen",
+        Command::LocalShell => "shortcut-local-shell",
+        Command::SwitchSftp => "shortcut-switch-sftp",
+        Command::PreviousTab => "shortcut-previous-tab",
+        Command::NextTab => "shortcut-next-tab",
+        Command::CloseTab => "shortcut-close-tab",
+        Command::Minimize => "shortcut-minimize",
+        Command::Settings => "shortcut-settings",
+        Command::Shortcuts => "shortcut-keyboard-shortcuts",
+        Command::About => "shortcut-about",
     }
 }
 

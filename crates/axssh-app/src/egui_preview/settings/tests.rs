@@ -5,6 +5,7 @@ use egui::{Event, Pos2, RawInput, Rect};
 fn labels(
     ctx: &egui::Context,
     view: &mut SettingsView,
+    locale: &Localizer,
     width: f32,
     events: Vec<Event>,
 ) -> Vec<(String, Rect)> {
@@ -18,7 +19,7 @@ fn labels(
             ..Default::default()
         },
         |ui| {
-            view.show(ui, &palette, &sidebar, true);
+            view.show(ui, &palette, &sidebar, locale, true);
         },
     );
     output.textures_delta.clear();
@@ -49,7 +50,8 @@ async fn settings_search_finds_other_pages_from_a_narrow_window() {
     let current = AppSettings::default();
     super::super::configure_style(&ctx, &current);
     let mut view = SettingsView::new(Page::General, &current, &Handle::current(), &ctx);
-    let general = labels(&ctx, &mut view, 420.0, vec![]);
+    let locale = Localizer::new("en").unwrap();
+    let general = labels(&ctx, &mut view, &locale, 420.0, vec![]);
     assert!(
         general.iter().any(|(label, _)| label == "Language"),
         "{general:?}"
@@ -60,6 +62,7 @@ async fn settings_search_finds_other_pages_from_a_narrow_window() {
     let found = labels(
         &ctx,
         &mut view,
+        &locale,
         420.0,
         vec![Event::Text("sftp bandwidth".into())],
     );
@@ -69,6 +72,34 @@ async fn settings_search_finds_other_pages_from_a_narrow_window() {
         .unwrap();
     assert!(field.left() >= 44.0 && field.right() <= 420.0, "{field:?}");
     assert!(!found.iter().any(|(label, _)| label == "Language"));
+}
+
+#[tokio::test]
+async fn settings_search_follows_the_active_locale_and_keeps_english_aliases() {
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let current = AppSettings::default();
+    super::super::configure_style(&ctx, &current);
+    let mut view = SettingsView::new(Page::General, &current, &Handle::current(), &ctx);
+    let mut locale = Localizer::new("en").unwrap();
+    let _ = labels(&ctx, &mut view, &locale, 420.0, vec![]);
+    let focus = ctx.memory(|memory| memory.focused());
+    assert!(focus.is_some());
+    locale.set_locale("zh-CN").unwrap();
+
+    let localized = labels(
+        &ctx,
+        &mut view,
+        &locale,
+        420.0,
+        vec![Event::Text("带宽上限".into())],
+    );
+    let title = locale.text("settings-bandwidth-limit");
+    assert!(localized.iter().any(|(label, _)| label == title.as_ref()));
+    assert_eq!(ctx.memory(|memory| memory.focused()), focus);
+    view.search = "sftp bandwidth".into();
+    let english = labels(&ctx, &mut view, &locale, 420.0, vec![]);
+    assert!(english.iter().any(|(label, _)| label == title.as_ref()));
 }
 
 #[tokio::test]

@@ -297,6 +297,9 @@ AxSSH Nerd Font Fallback derives from the Nerd Fonts v3.5.1
 Symbols Only release. `assets/fonts/LICENSE-NerdFontFallback.txt` includes
 the license and attribution for the font and the icon sets in the subset.
 
+AxSSH Hangul Fallback derives from Noto Sans KR under the SIL Open Font
+License 1.1. The notice is in `assets/fonts/LICENSE-NotoSansKR.txt`.
+
 ## Platform File Icons
 
 AxSSH obtains file-type icons from operating-system facilities: AppKit and

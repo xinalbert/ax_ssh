@@ -118,12 +118,21 @@ pub(super) fn dialog_actions(
     confirm_label: &str,
     confirm_enabled: bool,
 ) -> Option<DialogAction> {
+    dialog_actions_with_cancel(ui, confirm_label, confirm_enabled, "Cancel")
+}
+
+pub(super) fn dialog_actions_with_cancel(
+    ui: &mut egui::Ui,
+    confirm_label: &str,
+    confirm_enabled: bool,
+    cancel_label: &str,
+) -> Option<DialogAction> {
     ui.separator();
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
         ui.spacing_mut().interact_size.y = 30.0;
         ui.spacing_mut().button_padding.x = 12.0;
         let confirm = primary_button(ui, confirm_enabled, confirm_label);
-        let cancel = ui.button("Cancel");
+        let cancel = ui.button(cancel_label);
         if confirm.clicked() {
             Some(DialogAction::Confirm)
         } else if cancel.clicked() {

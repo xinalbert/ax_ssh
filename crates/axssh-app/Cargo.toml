@@ -9,7 +9,7 @@ publish.workspace = true
 [features]
 default = ["slint-ui"]
 slint-ui = ["dep:i-slint-core", "dep:slint", "dep:slint-build", "dep:softbuffer", "dep:ttf-parser"]
-egui-preview = ["dep:eframe", "dep:resvg"]
+egui-preview = ["dep:eframe", "dep:fluent-bundle", "dep:resvg"]
 
 [dependencies]
 axssh-config.workspace = true
@@ -22,6 +22,7 @@ arboard = { version = "3.7.0", features = ["wayland-data-control"] }
 base64.workspace = true
 directories.workspace = true
 eframe = { version = "=0.36.2", optional = true, default-features = false, features = ["accesskit", "default_fonts", "wgpu", "wayland", "x11"] }
+fluent-bundle = { version = "0.16.0", optional = true }
 fontdb = "0.24.0"
 icu_properties.workspace = true
 image.workspace = true

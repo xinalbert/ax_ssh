@@ -19,8 +19,20 @@ AxSSH 使用英文源文案，并内嵌十一个翻译目录：
 | `zh-CN` | 简体中文 |
 | `zh-TW` | 繁體中文 |
 
-Slint 在构建期将译文编译为静态表；
-运行中的应用不会扫描这个目录或解析 PO 文件。
+## egui 设置
+
+`egui_preview/i18n.rs` 内嵌各语言目录中的 `egui.ftl`。修改消息文案和对应的
+`.description` 属性时，各语言目录须保留相同的消息 ID 和属性。新增 egui 目录后在
+`egui_preview/i18n.rs` 登记。设置页复用发布版的语言注册表，逐条回退到英文。
+搜索同时匹配当前语言和英文文案。
+
+```bash
+cargo test -p axssh-app --lib --locked --offline --no-default-features --features egui-preview egui_preview::i18n
+```
+
+## Slint 发布版
+
+Slint 在构建期将译文编译为静态表，应用运行时无需扫描目录或解析 PO 文件。
 
 直接编辑 `LOCALE/LC_MESSAGES/ax_ssh.po`。没有 context 的条目对应 Slint `@tr` 文案。
 `msgctxt "settings-search"` 条目对应 `settings-search.json` 中的固定设置搜索项，生成静态

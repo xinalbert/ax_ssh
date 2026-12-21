@@ -76,7 +76,7 @@ pub(super) struct Entry<'a> {
     pub(super) id: u64,
     pub(super) title: &'a str,
     pub(super) window_title: Option<Arc<str>>,
-    pub(super) close_label: &'static str,
+    pub(super) close_label: &'a str,
     pub(super) icon: Option<&'static str>,
     pub(super) system_release: Option<&'a str>,
     pub(super) state: Option<State>,

@@ -414,6 +414,7 @@ async fn closing_a_tab_by_id_preserves_the_other_active_tab() {
     let mut workspace = Workspace {
         menu: Default::default(),
         terminal_keys: Default::default(),
+        locale: super::super::i18n::Localizer::new("en").unwrap(),
         settings,
         config: axssh_config::config::ConfigStore::new(""),
         sidebar,

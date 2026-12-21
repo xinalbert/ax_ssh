@@ -19,8 +19,23 @@ AxSSH includes English source text and eleven bundled catalogs:
 | `zh-CN` | 简体中文 |
 | `zh-TW` | 繁體中文 |
 
-Translations are compiled by Slint into static tables. The running application
-never scans this directory or parses PO files.
+## egui Settings
+
+Each locale has an `egui.ftl` catalog embedded by `egui_preview/i18n.rs`.
+Edit the message value and, where present, its `.description` attribute.
+Keep the same IDs and attributes in each catalog. Register new egui catalogs in
+`egui_preview/i18n.rs`. Settings uses the same language registry as the release
+build and falls back to English per message.
+Search matches the localized text and its English equivalent.
+
+```bash
+cargo test -p axssh-app --lib --locked --offline --no-default-features --features egui-preview egui_preview::i18n
+```
+
+## Slint release
+
+Slint compiles translations into static tables. The running application
+does not scan this directory or parse PO files.
 
 Edit `LOCALE/LC_MESSAGES/ax_ssh.po` directly. The context-free entries translate
 Slint `@tr` messages. Entries with `msgctxt "settings-search"` translate the

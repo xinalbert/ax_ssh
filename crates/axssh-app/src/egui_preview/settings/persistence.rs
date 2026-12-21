@@ -123,10 +123,15 @@ mod tests {
 
         let mut draft = original.clone();
         draft.terminal.default_columns = 141;
+        draft.ui_language = axssh_config::config::UiLanguage::from_setting("zh-TW");
         draft.shortcuts.copy_selection = "Ctrl+Alt+K".to_owned();
         let updated = save(&config, &original, draft.clone()).unwrap().settings;
         assert_eq!(config.load().unwrap().groups, store.groups);
         assert_eq!(updated.terminal.default_columns, 141);
+        assert_eq!(
+            config.load().unwrap().settings.ui_language.as_setting(),
+            "zh-TW"
+        );
         assert_eq!(updated.terminal.default_rows, 40);
         assert_eq!(updated.shortcuts.export_selected, "Ctrl+Alt+E");
         assert_eq!(updated.shortcuts.copy_selection, "Ctrl+Alt+K");

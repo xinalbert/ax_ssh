@@ -5,6 +5,7 @@ use axssh_config::config::{AppSettings, ConfigStore, ThemePalette};
 use eframe::egui::{self, Align, Layout, Ui, vec2};
 use tokio::{runtime::Handle, sync::oneshot};
 
+use super::i18n::Localizer;
 use super::{Sidebar, TabView, Workspace, apply_theme, color, controls};
 use controls::DialogAction;
 
@@ -42,16 +43,16 @@ const PAGES: [Page; 8] = [
 ];
 
 impl Page {
-    fn title(self) -> &'static str {
+    fn message(self) -> &'static str {
         match self {
-            Self::General => "General",
-            Self::Appearance => "Appearance",
-            Self::Terminal => "Terminal",
-            Self::X11 => "X11",
-            Self::Sftp => "SFTP",
-            Self::Workspace => "Workspace",
-            Self::Shortcuts => "Shortcuts",
-            Self::About => "About",
+            Self::General => "settings-general",
+            Self::Appearance => "settings-appearance",
+            Self::Terminal => "settings-terminal",
+            Self::X11 => "settings-x11",
+            Self::Sftp => "settings-sftp",
+            Self::Workspace => "settings-workspace",
+            Self::Shortcuts => "settings-shortcuts",
+            Self::About => "settings-about",
         }
     }
 }
@@ -183,6 +184,7 @@ impl SettingsView {
         ui: &mut Ui,
         palette: &ThemePalette,
         sidebar: &Sidebar,
+        locale: &Localizer,
         can_save: bool,
     ) -> Option<CloseTarget> {
         let nav_width = if ui.available_width() >= 580.0 {
@@ -195,10 +197,12 @@ impl SettingsView {
                 .exact_size(nav_width)
                 .resizable(false)
                 .frame(egui::Frame::new().fill(color(&palette.panel)))
-                .show(ui, |ui| self.navigation(ui, palette, nav_width > 44.0));
-            self.header(ui, palette);
+                .show(ui, |ui| {
+                    self.navigation(ui, palette, locale, nav_width > 44.0)
+                });
+            self.header(ui, palette, locale);
             if self.pending.is_some() || self.draft != self.original || self.error.is_some() {
-                self.footer(ui, can_save);
+                self.footer(ui, locale, can_save);
             }
             egui::ScrollArea::vertical()
                 .id_salt(("fields", self.page, self.search.is_empty()))
@@ -209,19 +213,24 @@ impl SettingsView {
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width().clamp(1.0, 900.0));
                             ui.add_enabled_ui(self.pending.is_none(), |ui| {
-                                form::show(self, ui, palette, sidebar);
+                                form::show(self, ui, palette, sidebar, locale);
                             });
                         });
                 });
         });
-        self.confirm_discard(ui.ctx(), palette)
+        self.confirm_discard(ui.ctx(), palette, locale)
     }
 
-    fn navigation(&mut self, ui: &mut Ui, palette: &ThemePalette, expanded: bool) {
+    fn navigation(
+        &mut self,
+        ui: &mut Ui,
+        palette: &ThemePalette,
+        locale: &Localizer,
+        expanded: bool,
+    ) {
         egui::Frame::new()
             .inner_margin(egui::Margin::symmetric(if expanded { 10 } else { 4 }, 10))
             .show(ui, |ui| {
-                let width = ui.available_width();
                 egui::Panel::bottom("settings_about")
                     .exact_size(36.0)
                     .show_separator_line(true)
@@ -230,11 +239,13 @@ impl SettingsView {
                         ..Default::default()
                     }))
                     .show(ui, |ui| {
-                        self.nav_button(ui, palette, Page::About, width, expanded)
+                        self.nav_button(ui, palette, locale, Page::About, expanded)
                     });
                 ui.add_space(5.0);
                 if expanded {
-                    ui.add(egui::Label::new(bold("Settings", 18.0)).selectable(false));
+                    ui.add(
+                        egui::Label::new(bold(&locale.text("settings"), 18.0)).selectable(false),
+                    );
                     ui.add_space(10.0);
                 }
                 egui::ScrollArea::vertical()
@@ -242,7 +253,7 @@ impl SettingsView {
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 4.0;
                         for page in PAGES.into_iter().filter(|page| *page != Page::About) {
-                            self.nav_button(ui, palette, page, ui.available_width(), expanded);
+                            self.nav_button(ui, palette, locale, page, expanded);
                         }
                     });
             });
@@ -252,24 +263,18 @@ impl SettingsView {
         &mut self,
         ui: &mut Ui,
         palette: &ThemePalette,
+        locale: &Localizer,
         page: Page,
-        width: f32,
         expanded: bool,
     ) {
-        let (rect, response) = ui.allocate_exact_size(vec2(width, 32.0), egui::Sense::click());
+        let title = locale.text(page.message());
+        let (rect, response) =
+            ui.allocate_exact_size(vec2(ui.available_width(), 32.0), egui::Sense::click());
         let active = self.search.trim().is_empty() && self.page == page;
         response.widget_info(|| {
-            egui::WidgetInfo::selected(
-                egui::WidgetType::SelectableLabel,
-                true,
-                active,
-                page.title(),
-            )
+            egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, active, &title)
         });
         let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
-        if !expanded {
-            response.clone().on_hover_text(page.title());
-        }
         if active || response.hovered() || response.has_focus() {
             ui.painter().rect_filled(rect, 4, color(&palette.panel_alt));
         }
@@ -296,30 +301,42 @@ impl SettingsView {
                 color(&palette.muted)
             },
         );
+        let mut truncated = !expanded;
         if expanded {
-            ui.painter().text(
-                center + vec2(19.0, 0.0),
-                egui::Align2::LEFT_CENTER,
-                page.title(),
+            let left = center.x + 19.0;
+            let mut job = egui::text::LayoutJob::simple_singleline(
+                title.to_string(),
                 egui::FontId::proportional(14.0),
                 color(&palette.text),
             );
+            job.wrap =
+                egui::text::TextWrapping::truncate_at_width((rect.right() - left - 4.0).max(1.0));
+            let galley = ui.painter().layout_job(job);
+            truncated = galley.elided;
+            ui.painter().galley(
+                egui::pos2(left, center.y - galley.size().y * 0.5),
+                galley,
+                color(&palette.text),
+            );
+        }
+        if truncated {
+            response.clone().on_hover_text(title);
         }
         if response.clicked() {
             self.set_page(page);
         }
     }
 
-    fn header(&mut self, ui: &mut Ui, palette: &ThemePalette) {
+    fn header(&mut self, ui: &mut Ui, palette: &ThemePalette, locale: &Localizer) {
         egui::Panel::top("settings_header")
             .exact_size(52.0)
             .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(24, 10)))
             .show(ui, |ui| {
                 let width = ui.available_width().clamp(1.0, 900.0);
                 let heading = if self.search.trim().is_empty() {
-                    self.page.title()
+                    locale.text(self.page.message())
                 } else {
-                    "Search results"
+                    locale.text("settings-search-results")
                 };
                 ui.spacing_mut().item_spacing.x = 12.0;
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
@@ -327,7 +344,7 @@ impl SettingsView {
                         let title_width = (width * 0.28).clamp(155.0, 176.0);
                         ui.add_sized(
                             [title_width, 32.0],
-                            egui::Label::new(bold(heading, 18.0))
+                            egui::Label::new(bold(&heading, 18.0))
                                 .selectable(false)
                                 .halign(Align::Min)
                                 .truncate(),
@@ -339,7 +356,7 @@ impl SettingsView {
                         [search_width, 32.0],
                         egui::TextEdit::singleline(&mut self.search)
                             .id_salt("search")
-                            .hint_text("Search settings")
+                            .hint_text(locale.text("settings-search"))
                             .background_color(color(&palette.panel_alt))
                             .char_limit(128),
                     );
@@ -350,25 +367,29 @@ impl SettingsView {
             });
     }
 
-    fn footer(&mut self, ui: &mut Ui, can_save: bool) {
+    fn footer(&mut self, ui: &mut Ui, locale: &Localizer, can_save: bool) {
         egui::Panel::bottom("settings_actions")
             .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(16, 8)))
             .show(ui, |ui| {
                 if let Some(error) = &self.error {
-                    ui.colored_label(ui.visuals().error_fg_color, error);
+                    ui.colored_label(
+                        ui.visuals().error_fg_color,
+                        locale.text("settings-save-failed"),
+                    );
+                    ui.label(error);
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if self.pending.is_some() {
-                        ui.label("Saving settings…");
+                        ui.label(locale.text("settings-saving"));
                         ui.spinner();
                     } else {
                         self.save_requested = controls::primary_button(
                             ui,
                             can_save && self.draft != self.original,
-                            "Save",
+                            &locale.text("settings-save"),
                         )
                         .clicked();
-                        if ui.button("Revert").clicked() {
+                        if ui.button(locale.text("settings-revert")).clicked() {
                             self.draft.clone_from(&self.original);
                             self.error = None;
                         }
@@ -381,16 +402,22 @@ impl SettingsView {
         &mut self,
         ctx: &egui::Context,
         palette: &ThemePalette,
+        locale: &Localizer,
     ) -> Option<CloseTarget> {
         let target = self.discard?;
         let response = controls::dialog(
             ctx,
             egui::Id::new("discard_settings"),
-            "Discard unsaved settings?",
+            locale.text("settings-discard-title"),
             color(&palette.overlay),
             |ui| {
-                ui.label("Keep editing to save your changes.");
-                controls::dialog_actions(ui, "Discard", true)
+                ui.label(locale.text("settings-discard-help"));
+                controls::dialog_actions_with_cancel(
+                    ui,
+                    &locale.text("settings-discard"),
+                    true,
+                    &locale.text("settings-cancel"),
+                )
             },
         );
         if response.inner == Some(DialogAction::Confirm) {
@@ -459,6 +486,15 @@ impl Workspace {
             }
         }
         if let Some(saved) = self.settings_view_mut().and_then(|(_, view)| view.poll()) {
+            if saved.settings.ui_language != self.settings.ui_language {
+                let locale = saved
+                    .settings
+                    .ui_language
+                    .resolved_locale(sys_locale::get_locale().as_deref());
+                if let Err(error) = self.locale.set_locale(locale) {
+                    tracing::error!(%error, "Cannot apply the saved interface language");
+                }
+            }
             if saved.settings.appearance.theme != self.settings.appearance.theme {
                 apply_theme(ctx, &saved.settings);
             }

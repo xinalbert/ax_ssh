@@ -2979,6 +2979,13 @@ so concurrent preview work cannot overwrite it. Remote terminal content, user
 values, logs, and runtime technical error details are not translated or used as
 translation keys.
 
+The egui workspace embeds its Settings Fluent catalogs from
+`translations/<locale>/egui.ftl` and holds the active and English bundles in
+`egui_preview/i18n.rs`. It uses the same configuration locale and alias
+resolution. The workspace applies the selected language on its UI thread
+after the background save commits. Settings search matches active and
+English messages. Controls use fixed message IDs across locale changes.
+
 Release automation owns distribution metadata, not application runtime state.
 The release author creates an annotated date tag on the default branch. Its
 first public tag uses `YYYY-MM-DD`; a positive same-day revision suffix
