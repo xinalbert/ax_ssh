@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use eframe::egui::{self, AtomExt as _};
+use eframe::egui;
 use resvg::{tiny_skia, usvg};
 
 macro_rules! asset {
@@ -16,10 +16,10 @@ macro_rules! asset {
 mod catalog;
 
 const SIZE: u32 = 40;
-pub(super) const LOGICAL_SIZE: f32 = 20.0;
+const LOGICAL_SIZE: f32 = 20.0;
 
 pub(super) struct Icons {
-    pub(super) follow_theme: bool,
+    follow_theme: bool,
     images: Vec<(&'static str, egui::ColorImage)>,
     textures: HashMap<&'static str, egui::TextureHandle>,
 }
@@ -35,15 +35,19 @@ impl Icons {
 
     pub(super) fn load(&mut self, ids: impl Iterator<Item = &'static str>) {
         let ids: HashSet<_> = ids.collect();
-        for &(id, bytes) in catalog::ICONS {
-            if !ids.contains(id) {
+        let folder = (
+            "folder",
+            asset!("ui/folder/material-symbols-folder.svg").as_slice(),
+        );
+        for (id, bytes) in catalog::ICONS.iter().copied().chain([folder]) {
+            if id != "folder" && !ids.contains(id) {
                 continue;
             }
             let Some(mut image) = decode(bytes) else {
                 tracing::warn!(icon = id, "could not render embedded system icon");
                 continue;
             };
-            if self.follow_theme {
+            if self.follow_theme || id == "folder" {
                 for pixel in &mut image.pixels {
                     *pixel = egui::Color32::from_white_alpha(pixel.a());
                 }
@@ -64,16 +68,74 @@ impl Icons {
             }));
     }
 
-    pub(super) fn atom(&self, id: Option<&str>, fallback: &'static str) -> egui::Atom<'static> {
-        let size = egui::Vec2::splat(LOGICAL_SIZE);
-        match id.and_then(|id| self.textures.get(id)) {
-            Some(texture) => {
-                egui::Image::from_texture(egui::load::SizedTexture::new(texture.id(), size))
-                    .fit_to_exact_size(size)
-                    .into()
-            }
-            None => egui::RichText::new(fallback).size(17.0).atom_size(size),
+    pub(super) fn paint(
+        &self,
+        painter: &egui::Painter,
+        center: egui::Pos2,
+        id: Option<&str>,
+        local: bool,
+        color: egui::Color32,
+    ) {
+        let slot = egui::Rect::from_center_size(center, egui::Vec2::splat(LOGICAL_SIZE));
+        if self.paint_image(painter, slot, id, color) {
+            return;
         }
+        if local {
+            let rect = slot.shrink(1.0).translate(egui::vec2(0.0, 1.0));
+            painter.rect_stroke(
+                rect,
+                4,
+                egui::Stroke::new(1.0, color),
+                egui::StrokeKind::Inside,
+            );
+            painter.text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                ">_",
+                super::rows::font(10.0, true),
+                color,
+            );
+        } else {
+            let rect =
+                egui::Rect::from_center_size(center + egui::vec2(0.0, 1.0), egui::vec2(12.0, 18.0));
+            painter.rect_stroke(
+                rect,
+                4,
+                egui::Stroke::new(1.0, color),
+                egui::StrokeKind::Inside,
+            );
+            for offset in [-5.0, 0.0, 5.0] {
+                painter.hline(
+                    center.x - 2.0..=center.x + 2.0,
+                    rect.center().y + offset,
+                    egui::Stroke::new(1.0, color),
+                );
+            }
+        }
+    }
+
+    pub(super) fn paint_image(
+        &self,
+        painter: &egui::Painter,
+        slot: egui::Rect,
+        id: Option<&str>,
+        color: egui::Color32,
+    ) -> bool {
+        let Some((id, texture)) = id.and_then(|id| self.textures.get_key_value(id)) else {
+            return false;
+        };
+        let tint = if self.follow_theme || *id == "folder" {
+            color
+        } else {
+            egui::Color32::WHITE
+        };
+        painter.image(
+            texture.id(),
+            slot,
+            egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
+            tint,
+        );
+        true
     }
 }
 

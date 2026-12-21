@@ -56,7 +56,8 @@ pub(super) fn server(
     profile: &SessionProfile,
     can_connect: bool,
     action: &mut Option<Action>,
-) {
+) -> bool {
+    let mut copied_address = false;
     let id = profile.id;
     row_menu(response).show(|ui| {
         for (label, kind) in [("Connect", Kind::Ssh), ("Open SFTP", Kind::Sftp)] {
@@ -71,6 +72,7 @@ pub(super) fn server(
         ui.separator();
         if ui.button("Copy Address").clicked() {
             ui.ctx().copy_text(profile_endpoint(profile));
+            copied_address = true;
             ui.close();
         }
         item(ui, "Copy Server", action, || Management::CopyServer(id));
@@ -78,6 +80,7 @@ pub(super) fn server(
         item(ui, "Edit Server", action, || Management::EditServer(id));
         item(ui, "Delete Server", action, || Management::DeleteServer(id));
     });
+    copied_address
 }
 
 fn item(

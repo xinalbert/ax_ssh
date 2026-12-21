@@ -401,7 +401,7 @@ impl Workspace {
         }
     }
 
-    fn sidebar(&mut self, ui: &mut egui::Ui) {
+    fn sidebar(&mut self, ui: &mut egui::Ui, palette: &ThemePalette) {
         let can_open = self.can_open_tab();
         let links = self
             .views
@@ -409,7 +409,7 @@ impl Workspace {
             .enumerate()
             .filter_map(|(index, tab)| tab.sidebar_link(index + 1, self.active))
             .collect::<Vec<_>>();
-        let action = self.sidebar.show(ui, &links, can_open);
+        let action = self.sidebar.show(ui, &links, palette, can_open);
         if action.is_some() {
             ui.ctx().request_repaint();
         }
@@ -485,7 +485,7 @@ impl eframe::App for Workspace {
         let sidebar = self
             .sidebar
             .panel(ui, &palette, self.settings.workspace.sidebar_width);
-        sidebar.show(ui, |ui| self.sidebar(ui));
+        sidebar.show(ui, |ui| self.sidebar(ui, &palette));
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(color(&palette.background)))
             .show(ui, |ui| {

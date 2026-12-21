@@ -115,7 +115,7 @@ fn search_includes_group_and_addresses_and_limits_a_tab_only_match() {
 }
 
 #[test]
-fn clearing_search_restores_disclosure_in_either_mode() {
+fn clearing_search_restores_the_previous_disclosure() {
     let (mut sidebar, first, _) = sidebar_with_profiles();
     sidebar.disclosure.toggle_group("Production");
     sidebar.disclosure.toggle_server(first);
@@ -124,9 +124,44 @@ fn clearing_search_restores_disclosure_in_either_mode() {
     assert!(sidebar.search_disclosure.server_open(first));
     sidebar.search_disclosure.toggle_server(first);
 
-    sidebar.compact = true;
-    sidebar.clear_search();
-    assert!(sidebar.compact);
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let settings = axssh_config::config::AppSettings::default();
+    crate::egui_preview::configure_style(&context, &settings);
+    let palette = settings.appearance.theme.dark_palette();
+    let mut frame = |events| {
+        let mut output = context.run_ui(
+            egui::RawInput {
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                sidebar
+                    .panel(ui, &palette, settings.workspace.sidebar_width)
+                    .show(ui, |ui| {
+                        sidebar.show(ui, &[], &palette, true);
+                    });
+            },
+        );
+        output.textures_delta.clear();
+        output.platform_output.accesskit_update.unwrap()
+    };
+    let tree = frame(Vec::new());
+    let (clear, _) = tree
+        .nodes
+        .iter()
+        .find(|(_, node)| node.label() == Some("Clear search"))
+        .unwrap();
+    frame(vec![egui::Event::AccessKitActionRequest(
+        egui::accesskit::ActionRequest {
+            action: egui::accesskit::Action::Click,
+            target_tree: egui::accesskit::TreeId::ROOT,
+            target_node: *clear,
+            data: None,
+        },
+    )]);
+
+    assert!(sidebar.filter.is_empty());
     assert!(!sidebar.disclosure.group_open("Production"));
     assert!(!sidebar.disclosure.server_open(first));
     assert!(sidebar.search_disclosure.server_open(first));
@@ -154,7 +189,7 @@ fn pointer_motion_keeps_sidebar_width_until_the_divider_is_dragged() {
             |ui| {
                 width = sidebar
                     .panel(ui, &palette, initial)
-                    .show(ui, |ui| sidebar.show(ui, &[], true))
+                    .show(ui, |ui| sidebar.show(ui, &[], &palette, true))
                     .response
                     .rect
                     .width();
@@ -190,7 +225,9 @@ fn sidebar_tab_buttons_fit_and_route_actions_in_both_modes() {
     for compact in [false, true] {
         let context = egui::Context::default();
         context.enable_accesskit();
-        crate::egui_preview::configure_style(&context, &Default::default());
+        let settings = axssh_config::config::AppSettings::default();
+        crate::egui_preview::configure_style(&context, &settings);
+        let palette = settings.appearance.theme.dark_palette();
         context.style_mut_of(context.theme(), |style| {
             style.interaction.show_tooltips_only_when_still = false;
             style.interaction.tooltip_delay = 0.0;
@@ -208,7 +245,7 @@ fn sidebar_tab_buttons_fit_and_route_actions_in_both_modes() {
         } else {
             f32::from(axssh_config::config::MIN_SIDEBAR_WIDTH)
         };
-        let margin = if compact { 5 } else { 8 };
+        let margin = if compact { 0 } else { SIDE_PADDING };
         let title = format!("{name} · SFTP");
         let links = [Link {
             id: 82,
@@ -237,7 +274,7 @@ fn sidebar_tab_buttons_fit_and_route_actions_in_both_modes() {
                     action = egui::Panel::left("test-sidebar")
                         .exact_size(width)
                         .frame(egui::Frame::new().inner_margin(margin))
-                        .show(ui, |ui| sidebar.show(ui, &links, true))
+                        .show(ui, |ui| sidebar.show(ui, &links, &palette, true))
                         .inner;
                 },
             );
@@ -283,71 +320,78 @@ fn sidebar_tab_buttons_fit_and_route_actions_in_both_modes() {
             Some(Action::Activate(82))
         ));
 
-        if compact {
-            let close = bounds(&accessibility, &format!("Close tab 3 {title}"));
-            let sftp = bounds(&accessibility, &format!("Open SFTP for {name}"));
-            assert!(select.x1 <= close.x0 && close.x1 <= right_edge);
-            assert!(connect.x1 <= sftp.x0 && sftp.x1 <= right_edge);
-            assert!(matches!(
-                click(&mut frame, center(close), primary).0,
-                Some(Action::Close(82))
-            ));
-            assert!(matches!(
-                click(&mut frame, center(sftp), primary).0,
-                Some(Action::Connect(id, Kind::Sftp)) if id == profile_id
-            ));
-        } else {
-            assert!(
-                select.x1 <= right_edge && connect.x1 <= right_edge,
-                "expanded sidebar right edge {right_edge}, tab {select:?}, server {connect:?}",
-            );
-            assert!(select.x0 > connect.x0 && select.y0 >= connect.y1);
-            assert!(matches!(
-                click(&mut frame, center(connect), primary).0,
-                Some(Action::Connect(id, Kind::Ssh)) if id == profile_id
-            ));
-            frame(vec![egui::Event::PointerMoved(
-                center(connect) + egui::vec2(1.0, 0.0),
-            )]);
-            let (_, tooltip) = frame(Vec::new());
-            bounds(&tooltip, "SSH · alice@db.example.com:22");
-            let (action, _) = click(&mut frame, center(connect), secondary);
-            assert!(action.is_none());
-            let (_, menu) = frame(Vec::new());
-            let sftp = bounds(&menu, "Open SFTP");
-            assert!(matches!(
-                click(&mut frame, center(sftp), primary).0,
-                Some(Action::Connect(id, Kind::Sftp)) if id == profile_id
-            ));
-            frame(Vec::new());
-            let (tab_node, _) = accessibility
-                .nodes
-                .iter()
-                .find(|(_, node)| node.label() == Some(&format!("Switch to tab 3 {title}")))
-                .unwrap();
-            frame(vec![egui::Event::AccessKitActionRequest(
-                egui::accesskit::ActionRequest {
-                    action: egui::accesskit::Action::Focus,
-                    target_tree: egui::accesskit::TreeId::ROOT,
-                    target_node: *tab_node,
-                    data: None,
-                },
-            )]);
-            let (action, _) = frame(vec![egui::Event::Key {
-                key: egui::Key::F10,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: egui::Modifiers::SHIFT,
-            }]);
-            assert!(action.is_none());
-            let (_, menu) = frame(Vec::new());
-            let close = bounds(&menu, "Close tab");
-            assert!(matches!(
-                click(&mut frame, center(close), primary).0,
-                Some(Action::Close(82))
-            ));
+        let disclosure = bounds(&accessibility, &format!("Hide connections for {name}"));
+        assert!(
+            select.x1 <= right_edge && connect.x1 <= right_edge,
+            "sidebar right edge {right_edge}, tab {select:?}, server {connect:?}",
+        );
+        assert_eq!(select.x0, connect.x0);
+        assert_eq!(select.y0, connect.y1 + if compact { 2.0 } else { 0.0 });
+        assert_eq!(disclosure.x1, connect.x0);
+        if !compact {
+            let group = bounds(&accessibility, "Collapse Ungrouped group");
+            let shell = bounds(&accessibility, "Open local shell");
+            assert_eq!(shell.y0, 41.0);
+            assert_eq!(shell.y1 - shell.y0, 46.0);
+            assert_eq!(group.y0 - shell.y1, 33.0);
+            assert_eq!(group.y1 - group.y0, 28.0);
+            assert_eq!(connect.x0 - group.x0, 43.0);
+            assert_eq!(connect.y0 - group.y1, 1.0);
+            assert_eq!(connect.y1 - connect.y0, 26.0);
+            assert_eq!(select.y1 - select.y0, 28.0);
         }
+        assert!(matches!(
+            click(&mut frame, center(connect), primary).0,
+            Some(Action::Connect(id, Kind::Ssh)) if id == profile_id
+        ));
+
+        frame(vec![egui::Event::PointerMoved(
+            center(connect) + egui::vec2(1.0, 0.0),
+        )]);
+        let (_, tooltip) = frame(Vec::new());
+        bounds(&tooltip, "SSH · alice@db.example.com:22");
+
+        let (action, _) = click(&mut frame, center(connect), secondary);
+        assert!(action.is_none());
+        let (_, menu) = frame(Vec::new());
+        let sftp = bounds(&menu, "Open SFTP");
+        assert!(matches!(
+            click(&mut frame, center(sftp), primary).0,
+            Some(Action::Connect(id, Kind::Sftp)) if id == profile_id
+        ));
+
+        frame(Vec::new());
+        let (tab_node, _) = accessibility
+            .nodes
+            .iter()
+            .find(|(_, node)| node.label() == Some(&format!("Switch to tab 3 {title}")))
+            .unwrap();
+        frame(vec![egui::Event::AccessKitActionRequest(
+            egui::accesskit::ActionRequest {
+                action: egui::accesskit::Action::Focus,
+                target_tree: egui::accesskit::TreeId::ROOT,
+                target_node: *tab_node,
+                data: None,
+            },
+        )]);
+        let (action, _) = frame(vec![egui::Event::Key {
+            key: egui::Key::F10,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::SHIFT,
+        }]);
+        assert!(action.is_none());
+        let (_, menu) = frame(Vec::new());
+        let close = bounds(&menu, "Close tab");
+        assert!(matches!(
+            click(&mut frame, center(close), primary).0,
+            Some(Action::Close(82))
+        ));
+        frame(Vec::new());
+        assert!(click(&mut frame, center(disclosure), primary).0.is_none());
+        let (_, collapsed) = frame(Vec::new());
+        bounds(&collapsed, &format!("Show connections for {name}"));
     }
 }
 
@@ -443,7 +487,7 @@ fn right_click_targets_the_list_group_and_server_even_when_tabs_are_full() {
                 |ui| {
                     action = sidebar
                         .panel(ui, &palette, settings.workspace.sidebar_width)
-                        .show(ui, |ui| sidebar.show(ui, &[], false))
+                        .show(ui, |ui| sidebar.show(ui, &[], &palette, false))
                         .inner;
                 },
             );
