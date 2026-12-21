@@ -3,6 +3,7 @@
 use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, ensure};
 use axssh_transport::sftp::{
@@ -61,11 +62,7 @@ enum Sources {
 #[derive(Clone)]
 pub(super) struct View {
     pub(super) id: Uuid,
-    pub(super) from: Side,
     pub(super) rows: Arc<[Row]>,
-    pub(super) completed: usize,
-    pub(super) skipped: usize,
-    pub(super) failed: usize,
     pub(super) waiting: usize,
     pub(super) discovering: bool,
     pub(super) paused: bool,
@@ -82,6 +79,8 @@ pub(super) struct Row {
     pub(super) total: u64,
     pub(super) conflict: bool,
     pub(super) started: bool,
+    pub(super) rate: u64,
+    sample: Option<(Instant, u64)>,
     parent: Option<Uuid>,
 }
 
@@ -103,9 +102,69 @@ impl Row {
             total,
             conflict: false,
             started: false,
+            rate: 0,
+            sample: None,
             parent,
         }
     }
+
+    fn reset_progress(&mut self, progress: u64) {
+        self.progress = progress;
+        self.rate = 0;
+        self.sample = Some((Instant::now(), progress));
+    }
+
+    fn update_progress(&mut self, now: Instant, progress: u64) {
+        let (time, bytes) = *self.sample.get_or_insert((now, progress));
+        let elapsed = now.duration_since(time);
+        if elapsed >= Duration::from_millis(250) {
+            self.rate = (progress.saturating_sub(bytes) as f64 / elapsed.as_secs_f64()) as u64;
+            self.sample = Some((now, progress));
+        }
+        self.progress = progress;
+    }
+}
+
+const HISTORY_LIMIT: usize = 100;
+
+#[derive(Clone, Default)]
+pub(super) struct History(Arc<VecDeque<ResultRow>>);
+
+impl History {
+    pub(super) fn rows(&self) -> &VecDeque<ResultRow> {
+        &self.0
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.0 = Arc::default();
+    }
+
+    fn push(&mut self, row: Row, result: Outcome) {
+        let rows = Arc::make_mut(&mut self.0);
+        if rows.len() == HISTORY_LIMIT {
+            rows.pop_back();
+        }
+        rows.push_front(ResultRow {
+            name: row.name,
+            target: row.target,
+            total: row.total,
+            result,
+        });
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct ResultRow {
+    pub(super) name: String,
+    pub(super) target: String,
+    pub(super) total: u64,
+    pub(super) result: Outcome,
+}
+
+#[derive(Clone)]
+pub(super) enum Outcome {
+    Success,
+    Failed(String),
 }
 
 pub(super) struct Batch {
@@ -191,11 +250,7 @@ impl Batch {
     pub(super) fn view(&self) -> View {
         View {
             id: self.id,
-            from: self.from,
             rows: self.rows.clone().into(),
-            completed: self.completed,
-            skipped: self.skipped,
-            failed: self.failed,
             waiting: self.downloads.len(),
             discovering: self.scan.is_some(),
             paused: self.paused,
@@ -263,7 +318,13 @@ impl Batch {
         }
     }
 
-    pub(super) fn admit(&mut self, worker: &SshSessionHandle, input: Input, filters: &[String]) {
+    pub(super) fn admit(
+        &mut self,
+        worker: &SshSessionHandle,
+        input: Input,
+        filters: &[String],
+        history: &mut History,
+    ) {
         match input {
             Input::FeedClosed => self.files = None,
             Input::ScanFinished(result) => {
@@ -286,6 +347,15 @@ impl Batch {
             }
             Input::Download(entry) => {
                 let id = Uuid::new_v4();
+                let target = PathBuf::from(&self.destination).join(&entry.name);
+                let row = Row::new(
+                    id,
+                    entry.name,
+                    target.to_string_lossy().into_owned(),
+                    entry.directory,
+                    entry.size,
+                    None,
+                );
                 match worker.request_open_sftp_file_in_batch(
                     id,
                     self.id,
@@ -296,17 +366,13 @@ impl Batch {
                 ) {
                     Ok(()) => {
                         self.refresh |= entry.directory;
-                        let target = PathBuf::from(&self.destination).join(&entry.name);
-                        self.rows.push(Row::new(
-                            id,
-                            entry.name,
-                            target.to_string_lossy().into_owned(),
-                            entry.directory,
-                            entry.size,
-                            None,
-                        ));
+                        self.rows.push(row);
                     }
-                    Err(error) => self.failure(format!("Cannot queue {}: {error:#}", entry.name)),
+                    Err(error) => {
+                        let message = format!("Cannot queue {}: {error:#}", row.name);
+                        self.failure(message.clone());
+                        history.push(row, Outcome::Failed(message));
+                    }
                 }
             }
             Input::Upload(file) => {
@@ -347,10 +413,12 @@ impl Batch {
             Input::UploadAdmitted(id, result) => {
                 self.upload = None;
                 if let Err(error) = result
-                    && self.remove(id).is_some()
+                    && let Some(row) = self.remove(id)
                     && !self.cancelling
                 {
-                    self.failure(format!("Cannot queue upload: {error:#}"));
+                    let message = format!("Cannot queue upload: {error:#}");
+                    self.failure(message.clone());
+                    history.push(row, Outcome::Failed(message));
                 }
             }
         }
@@ -404,7 +472,7 @@ impl Batch {
         Ok(())
     }
 
-    pub(super) fn event(&mut self, event: SftpTransferEvent) -> bool {
+    pub(super) fn event(&mut self, event: SftpTransferEvent, history: &mut History) -> bool {
         match event {
             SftpTransferEvent::Queued {
                 transfer_id,
@@ -424,7 +492,7 @@ impl Batch {
                 if let Some(row) = self.row(transfer_id) {
                     row.target = target;
                     row.total = total_bytes;
-                    row.progress = 0;
+                    row.reset_progress(0);
                     row.conflict = false;
                     row.started = false;
                 } else if let Some(parent) = root_transfer_id
@@ -455,22 +523,40 @@ impl Batch {
                 };
                 row.started = true;
                 row.total = total_bytes;
+                row.reset_progress(0);
             }
             SftpTransferEvent::Progress {
                 transfer_id,
                 downloaded_bytes,
-                total_bytes,
-            }
-            | SftpTransferEvent::ContinuedFromPartial {
-                transfer_id,
-                offset: downloaded_bytes,
                 total_bytes,
             } => {
                 let Some(row) = self.row(transfer_id) else {
                     return false;
                 };
                 row.started = true;
-                row.progress = downloaded_bytes;
+                row.total = total_bytes;
+                row.update_progress(Instant::now(), downloaded_bytes);
+            }
+            SftpTransferEvent::ContinuedFromPartial {
+                transfer_id,
+                offset: downloaded_bytes,
+                total_bytes,
+            }
+            | SftpTransferEvent::Resumed {
+                transfer_id,
+                downloaded_bytes,
+                total_bytes,
+            }
+            | SftpTransferEvent::Paused {
+                transfer_id,
+                downloaded_bytes,
+                total_bytes,
+            } => {
+                let Some(row) = self.row(transfer_id) else {
+                    return false;
+                };
+                row.started = true;
+                row.reset_progress(downloaded_bytes);
                 row.total = total_bytes;
             }
             SftpTransferEvent::DownloadConflict { transfer_id, .. }
@@ -480,10 +566,16 @@ impl Batch {
                 };
                 row.conflict = true;
             }
-            SftpTransferEvent::Completed { transfer_id, .. } => {
-                if self.remove(transfer_id).is_none() {
+            SftpTransferEvent::Completed {
+                transfer_id,
+                total_bytes,
+                ..
+            } => {
+                let Some(mut row) = self.remove(transfer_id) else {
                     return false;
-                }
+                };
+                row.total = total_bytes;
+                history.push(row, Outcome::Success);
                 self.completed = self.completed.saturating_add(1);
                 self.refresh = true;
             }
@@ -511,7 +603,9 @@ impl Batch {
                 let Some(row) = self.remove(transfer_id) else {
                     return false;
                 };
-                if row.parent.is_none() {
+                let root = row.parent.is_none();
+                history.push(row, Outcome::Failed(message.clone()));
+                if root {
                     self.failure(message);
                 } else {
                     // Recursive failure totals arrive with the parent summary.

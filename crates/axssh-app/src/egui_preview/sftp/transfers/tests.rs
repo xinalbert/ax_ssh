@@ -107,28 +107,40 @@ async fn recursive_download_keeps_the_batch_until_the_final_root_summary() {
         name: "nested.txt".into(),
         total_bytes: 4,
     };
-    assert!(batch.event(queue));
+    let mut history = History::default();
+    assert!(batch.event(queue, &mut history));
     assert_eq!(batch.rows[1].target, "/local/folder/nested.txt");
-    assert!(!batch.event(SftpTransferEvent::Cancelled {
-        transfer_id: Uuid::new_v4()
-    }));
-    assert!(batch.event(SftpTransferEvent::Completed {
-        transfer_id: child,
-        local_path: "/local/folder/nested.txt".into(),
-        total_bytes: 4,
-    }));
+    assert!(!batch.event(
+        SftpTransferEvent::Cancelled {
+            transfer_id: Uuid::new_v4()
+        },
+        &mut history
+    ));
+    assert!(batch.event(
+        SftpTransferEvent::Completed {
+            transfer_id: child,
+            local_path: "/local/folder/nested.txt".into(),
+            total_bytes: 4,
+        },
+        &mut history
+    ));
     assert_eq!(batch.completed, 1);
+    assert_eq!(history.rows()[0].name, "nested.txt");
+    assert!(matches!(history.rows()[0].result, Outcome::Success));
     assert!(!batch.ready_to_finish());
-    assert!(batch.event(SftpTransferEvent::DiscoveryFinished {
-        transfer_id: root_id,
-        discovered_files: 1,
-        skipped_entries: 0,
-        filtered_entries: 1,
-        skipped_files: 0,
-        failed_files: 0,
-        cancelled: false,
-        message: None,
-    }));
+    assert!(batch.event(
+        SftpTransferEvent::DiscoveryFinished {
+            transfer_id: root_id,
+            discovered_files: 1,
+            skipped_entries: 0,
+            filtered_entries: 1,
+            skipped_files: 0,
+            failed_files: 0,
+            cancelled: false,
+            message: None,
+        },
+        &mut history
+    ));
     assert!(batch.ready_to_finish());
     let (message, destination) = batch.finish();
     assert!(message.contains("1 completed, 1 skipped"));
@@ -215,4 +227,32 @@ async fn dropped_files_outside_the_local_pane_use_the_existing_upload_batch() {
         )
         .is_err()
     );
+}
+
+#[test]
+fn transfer_history_is_bounded_and_publishes_owned_snapshots() {
+    let mut history = History::default();
+    let row = |index: usize| {
+        Row::new(
+            Uuid::nil(),
+            format!("file-{index}"),
+            "/target".into(),
+            false,
+            10,
+            None,
+        )
+    };
+    history.push(row(0), Outcome::Failed("fixture failure".into()));
+    let first = history.clone();
+    for index in 1..=HISTORY_LIMIT {
+        history.push(row(index), Outcome::Success);
+    }
+    assert_eq!(history.rows().len(), HISTORY_LIMIT);
+    assert_eq!(history.rows().back().unwrap().name, "file-1");
+    assert!(
+        matches!(&first.rows()[0].result, Outcome::Failed(error) if error == "fixture failure")
+    );
+    history.clear();
+    assert!(history.rows().is_empty());
+    assert_eq!(first.rows()[0].name, "file-0");
 }

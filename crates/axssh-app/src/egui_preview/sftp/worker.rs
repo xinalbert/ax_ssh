@@ -12,11 +12,12 @@ use uuid::Uuid;
 use super::directory::{
     Directory, Entry, Listing, Navigate, Side, modified, read_local, sort_entries, validate_path,
 };
-use super::transfers::{Batch, Request, View};
+use super::transfers::{Batch, History, Request, View};
 use crate::egui_preview::session::ssh::{self, Target};
 
 pub(super) enum Intent {
     Open(Side, String),
+    ClearHistory,
     Navigate(Side, Navigate),
     Transfer(Request),
     Control(Uuid, SftpTransferAction),
@@ -34,6 +35,7 @@ pub(super) struct Frame {
     pub(super) remote: Directory,
     pub(super) error: Option<String>,
     pub(super) batch: Option<View>,
+    pub(super) history: History,
     pub(super) transfer_message: Option<String>,
 }
 
@@ -123,7 +125,7 @@ async fn run(
                 }
             }, if batch.is_some() => {
                 if let Some(batch) = &mut batch {
-                    batch.admit(&worker, input, &options.filters);
+                    batch.admit(&worker, input, &options.filters, &mut frame.history);
                 }
             }
             event = events.recv() => match event {
@@ -135,7 +137,7 @@ async fn run(
                 Some(SshSessionEvent::Sftp(event)) => browser_event(&mut frame.remote, event),
                 Some(SshSessionEvent::SftpTransfer(event)) => {
                     if let Some(batch) = &mut batch {
-                        if !batch.event(event) {
+                        if !batch.event(event, &mut frame.history) {
                             continue;
                         }
                     } else {
@@ -147,6 +149,7 @@ async fn run(
                 _ => continue,
             },
             command = commands.recv() => match command {
+                Some(Intent::ClearHistory) => frame.history.clear(),
                 Some(Intent::Open(side, path)) => {
                     let directory = match side {
                         Side::Local => &frame.local,

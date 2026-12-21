@@ -2,7 +2,7 @@
 
 ## 项目概览
 
-- `egui` 分支的 `egui-preview` feature 提供本地 PTY、已保存 SSH 会话和独立 SFTP 标签。`crates/axssh-app/src/egui_preview.rs` 负责工作区布局和主题，`egui_preview/session.rs` 负责有界终端会话和快照发布，`egui_preview/session/ssh.rs` 与 `egui_preview/ssh_prompt.rs` 接线终端和 SFTP 的临时主机信任、认证和弹窗。`egui_preview/sftp.rs` 负责双栏和文件传输操作，`egui_preview/sftp/{directory,worker}.rs` 负责有界列表、目录请求和 SFTP worker 生命周期，`egui_preview/sftp/transfers.rs` 负责批次入队、进度和控制，`egui_preview/sftp/preview.rs` 负责本地打开与远端限长临时副本，`file_open.rs` 负责共享的系统打开检查，`egui_preview/sftp/drag.rs` 负责双栏命中与系统拖入确认。`crates/axssh-app/src/credential_reads.rs` 为两个前端提供同一后台凭据读取入口。默认入口与发布流程走 Slint。
+- `egui` 分支的 `egui-preview` feature 提供本地 PTY、已保存 SSH 会话和独立 SFTP 标签。`crates/axssh-app/src/egui_preview.rs` 负责工作区布局和主题，`egui_preview/session.rs` 负责有界终端会话和快照发布，`egui_preview/session/ssh.rs` 与 `egui_preview/ssh_prompt.rs` 接线终端和 SFTP 的临时主机信任、认证和弹窗。`egui_preview/sftp.rs` 接入 SFTP 标签并分派交互，`egui_preview/sftp/{browser,split,transfer_panel}.rs` 负责双栏、分隔线和传输面板，`egui_preview/sftp/{directory,worker}.rs` 负责有界列表、目录请求和 SFTP worker 生命周期，`egui_preview/sftp/transfers.rs` 负责批次入队、进度、控制和有界结果历史，`egui_preview/sftp/preview.rs` 负责本地打开与远端限长临时副本，`file_open.rs` 负责共享的系统打开检查，`egui_preview/sftp/drag.rs` 负责双栏命中与系统拖入确认。`crates/axssh-app/src/credential_reads.rs` 为两个前端提供同一后台凭据读取入口。默认入口与发布流程走 Slint。
 
 - `crates/axssh-app/src/egui_preview/menu.rs` 定义工作区菜单命令和启用条件。Mac 系统菜单由 `crates/axssh-app/src/egui_preview/menu/macos.rs` 接入，窗口内菜单共用命令。
 - `crates/axssh-app/src/egui_preview/shortcuts.rs` 负责快捷键解析、终端控制键还原和粘贴焦点校验，`egui_preview/shortcuts/editor.rs` 负责快捷键编辑、冲突检查及后台保存。
