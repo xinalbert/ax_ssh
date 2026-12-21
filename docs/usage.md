@@ -15,6 +15,8 @@ cargo run --locked
 
 Start the [egui preview](development.md#egui-workspace-preview) and click a saved SSH server in the sidebar. The preview supports password, private key and SSH agent authentication, including existing passwords in the platform keyring or encrypted vault. To connect to a previously unknown host, verify the displayed fingerprint and choose **Trust once and connect**. The prompt applies to the current connection. Resolve changed or revoked host keys from the Slint frontend. Close the tab to disconnect.
 
+Click **+** at the right of the tab bar to find a saved connection or open **Local Shell**. Press Enter to open the sole search result. Drag tabs to reorder them and scroll over the tab bar to see overflow. Hover over a tab to read its full title and connection status. Tab width follows the workspace setting, and terminal titles can update from the running shell.
+
 SSH prompts and SFTP drop confirmations place the primary action at the lower right, beside **Cancel**. Press Esc to cancel.
 
 Use the macOS system menu bar or the in-window menu bar on Windows and Linux. **File** creates saved SSH servers and groups. **Edit** follows the focused text field or terminal. In a terminal, **Select All** selects only visible text. **View** toggles the sidebar, focuses connection search with `Cmd/Ctrl+Shift+L`, and toggles full screen. **Pane** opens a local shell with `Cmd/Ctrl+Shift+T` or switches between an SSH tab and its SFTP companion. **Window** switches or closes tabs and can minimize the window. Other settings pages, workspace open and save, configuration import, and SSH tools such as port forwarding are available in the release frontend.

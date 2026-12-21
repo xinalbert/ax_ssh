@@ -46,6 +46,7 @@ pub(super) struct Frame {
     pub(super) terminal: TerminalSnapshot,
     pub(super) exited: bool,
     pub(super) notice: Option<String>,
+    pub(super) title: Option<Arc<str>>,
 }
 
 pub(super) struct Session {
@@ -136,6 +137,7 @@ async fn run_session(
                     terminal: terminal.snapshot(),
                     exited: true,
                     notice: Some(notice),
+                    title: None,
                 })));
                 wake_ui();
                 return;
@@ -147,6 +149,7 @@ async fn run_session(
     let mut next_frame = Instant::now();
     let mut notice = None;
     let mut exited = false;
+    let mut title = None;
 
     loop {
         let sync_remaining = terminal.synchronized_output_remaining();
@@ -164,15 +167,22 @@ async fn run_session(
                     terminal.expire_synchronized_output();
                 }
                 revision = revision.wrapping_add(1);
-                let first_frame = frames.send_replace(Some(Arc::new(Frame {
+                if let Some(update) = terminal.take_title_update() {
+                    title = update.and_then(|value| {
+                        let value = value.trim();
+                        (!value.is_empty()).then(|| Arc::<str>::from(value))
+                    });
+                }
+                let previous = frames.send_replace(Some(Arc::new(Frame {
                     revision,
                     terminal: terminal.snapshot(),
                     exited,
                     notice: notice.clone(),
-                }))).is_none();
+                    title: title.clone(),
+                })));
                 let visible = *visibility.borrow();
-                // The sidebar also displays connection changes for hidden tabs.
-                if visible || first_frame || exited { wake_ui(); }
+                // The tab bar displays title and connection changes for hidden sessions.
+                if visible || exited || previous.is_none_or(|frame| frame.title != title) { wake_ui(); }
                 changed_since_frame = false;
                 next_frame = Instant::now() + if visible { options.focused } else { options.hidden };
                 if exited { break; }

@@ -425,6 +425,7 @@ async fn closing_a_tab_by_id_preserves_the_other_active_tab() {
         credential_access: Arc::new(Semaphore::new(1)),
         views: Vec::new(),
         active: None,
+        tab_bar: Default::default(),
         reveal_active_tab: false,
         next_id: 1,
     };

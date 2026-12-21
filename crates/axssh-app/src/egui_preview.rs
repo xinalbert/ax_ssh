@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use anyhow::{Result, anyhow};
 use axssh_config::config::{AppSettings, ConfigStore, SessionProfile, ThemeMode, ThemePalette};
-use eframe::egui::{self, Color32, FontData, FontFamily, Stroke};
+use eframe::egui::{self, Color32, FontData, FontFamily};
 use tokio::runtime::Handle;
 use tokio::sync::Semaphore;
 use uuid::Uuid;
@@ -25,6 +25,7 @@ mod sftp;
 mod shortcuts;
 mod sidebar;
 mod ssh_prompt;
+mod tab_bar;
 mod terminal;
 
 const MAX_TABS: u32 = 8;
@@ -47,10 +48,7 @@ pub fn run() -> Result<()> {
     let gui = eframe::run_native(
         "AxSSH",
         eframe::NativeOptions {
-            viewport: egui::ViewportBuilder::default()
-                .with_inner_size([1180.0, 740.0])
-                .with_min_inner_size([520.0, 360.0])
-                .with_drag_and_drop(true),
+            viewport: tab_bar::window_options(),
             ..Default::default()
         },
         Box::new(move |creation| {
@@ -69,6 +67,7 @@ pub fn run() -> Result<()> {
                 credential_access: Arc::new(Semaphore::new(1)),
                 views: Vec::new(),
                 active: None,
+                tab_bar: tab_bar::TabBar::default(),
                 reveal_active_tab: false,
                 next_id: 1,
             };
@@ -98,6 +97,7 @@ struct Workspace {
     credential_access: Arc<Semaphore>,
     views: Vec<Tab>,
     active: Option<u64>,
+    tab_bar: tab_bar::TabBar,
     reveal_active_tab: bool,
     next_id: u64,
 }
@@ -125,6 +125,28 @@ impl Tab {
         match &self.view {
             TabView::Terminal(view) => view.close_label(),
             TabView::Sftp(_) => "Disconnect and close SFTP tab",
+        }
+    }
+
+    fn tab_entry<'a>(&'a self, sidebar: &'a Sidebar) -> tab_bar::Entry<'a> {
+        let (sftp, state, window_title) = match &self.view {
+            TabView::Terminal(view) => (false, Some(view.connection_state()), view.window_title()),
+            TabView::Sftp(view) => (true, Some(view.connection_state()), None),
+        };
+        tab_bar::Entry {
+            id: self.id,
+            title: self.title(),
+            window_title,
+            close_label: self.close_label(),
+            icon: sidebar.tab_icon(self.profile_id),
+            system_release: self.profile_id.and_then(|id| {
+                sidebar
+                    .profile(id)?
+                    .cached_system()
+                    .map(|system| system.release())
+            }),
+            state,
+            sftp,
         }
     }
 
@@ -327,77 +349,45 @@ impl Workspace {
     }
 
     fn tabs(&mut self, ui: &mut egui::Ui, palette: &ThemePalette) {
-        let reveal_active = std::mem::take(&mut self.reveal_active_tab);
-        let mut open = false;
-        let mut select = None;
-        let mut close = None;
-        ui.horizontal_centered(|ui| {
-            let new_shell = menu::Command::LocalShell;
-            let availability = self.menu_availability(ui.ctx(), self.menu.focus(ui.ctx()));
-            let label = match availability.shortcut(new_shell, &self.settings.shortcuts) {
-                Some(binding) => format!(
-                    "{} ({})",
-                    new_shell.label(),
-                    ui.ctx().format_shortcut(&binding)
-                ),
-                None => new_shell.label().to_owned(),
-            };
-            open = ui
-                .add_enabled(self.can_open_tab(), egui::Button::new("+"))
-                .on_hover_text(label)
-                .clicked();
-            egui::ScrollArea::horizontal().show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    for view in &self.views {
-                        let active = self.active == Some(view.id);
-                        let tab = egui::Frame::new()
-                            .corner_radius(8)
-                            .inner_margin(egui::Margin::symmetric(4, 1))
-                            .fill(if active {
-                                color(&palette.accent).gamma_multiply(0.18)
-                            } else {
-                                Color32::TRANSPARENT
-                            })
-                            .show(ui, |ui| {
-                                ui.push_id(view.id, |ui| {
-                                    ui.horizontal(|ui| {
-                                        if ui.selectable_label(active, view.title()).clicked() {
-                                            select = Some(view.id);
-                                        }
-                                        if ui
-                                            .small_button("×")
-                                            .on_hover_text(view.close_label())
-                                            .clicked()
-                                        {
-                                            close = Some(view.id);
-                                        }
-                                    });
-                                });
-                            });
-                        if active {
-                            if reveal_active {
-                                tab.response.scroll_to_me(Some(egui::Align::Center));
-                            }
-                            let bottom = tab.response.rect;
-                            ui.painter().hline(
-                                bottom.x_range(),
-                                bottom.bottom(),
-                                Stroke::new(2.0, color(&palette.accent)),
-                            );
-                        }
+        let can_open = self.can_open_tab();
+        let tabs = self
+            .views
+            .iter()
+            .map(|tab| tab.tab_entry(&self.sidebar))
+            .collect::<Vec<_>>();
+        let action = self.tab_bar.show(
+            ui,
+            &tabs,
+            &self.sidebar,
+            tab_bar::Options {
+                palette,
+                active: self.active,
+                width: self.settings.workspace.tab_width,
+                reveal_active: std::mem::take(&mut self.reveal_active_tab),
+                can_open,
+            },
+        );
+        if let Some(action) = action {
+            use tab_bar::Action;
+            let ctx = ui.ctx();
+            match action {
+                Action::Select(id) => self.select(id),
+                Action::Close(id) => self.close(id),
+                Action::Move(id, target) => {
+                    if let Some(source) = self.views.iter().position(|tab| tab.id == id) {
+                        let tab = self.views.remove(source);
+                        self.views.insert(target.min(self.views.len()), tab);
+                        self.select(id);
                     }
-                });
-            });
-        });
-        if let Some(id) = close {
-            self.close(id);
-        } else if let Some(id) = select {
-            self.select(id);
-        } else if open {
-            self.open_local(ui.ctx());
-        }
-        if close.is_some() || select.is_some() || open {
-            ui.ctx().request_repaint();
+                }
+                Action::LocalShell => self.open_local(ctx),
+                Action::Connect(id) => {
+                    if let Some(profile) = self.sidebar.profile(id).cloned() {
+                        self.open_ssh(ctx, profile);
+                    }
+                }
+            }
+            ctx.request_repaint();
         }
     }
 
@@ -477,11 +467,7 @@ impl eframe::App for Workspace {
         self.menu.poll_shortcuts(&mut self.settings.shortcuts);
         let palette = self.palette(ui.ctx());
         self.show_menu_bar(ui, &palette);
-        let panel = egui::Frame::new().fill(color(&palette.panel));
-        egui::Panel::top("workspace_tabs")
-            .exact_size(32.0)
-            .frame(panel.inner_margin(egui::Margin::symmetric(8, 2)))
-            .show(ui, |ui| self.tabs(ui, &palette));
+        self.tabs(ui, &palette);
         let sidebar = self
             .sidebar
             .panel(ui, &palette, self.settings.workspace.sidebar_width);

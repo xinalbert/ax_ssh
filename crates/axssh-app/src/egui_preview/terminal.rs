@@ -70,6 +70,10 @@ impl TerminalView {
         &self.title
     }
 
+    pub(super) fn window_title(&self) -> Option<Arc<str>> {
+        self.session.frames.borrow().as_ref()?.title.clone()
+    }
+
     pub(super) fn connection_state(&self) -> State {
         match self.session.frames.borrow().as_deref() {
             None => State::Connecting,

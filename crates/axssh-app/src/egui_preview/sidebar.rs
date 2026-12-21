@@ -46,7 +46,7 @@ pub(super) enum State {
 }
 
 impl State {
-    fn label(self) -> &'static str {
+    pub(super) fn label(self) -> &'static str {
         match self {
             Self::Connecting => "Connecting",
             Self::Connected => "Connected",
@@ -84,6 +84,13 @@ struct SavedServer {
 struct SavedGroup {
     name: String,
     servers: Vec<SavedServer>,
+}
+
+pub(super) struct ConnectionOption<'a> {
+    pub(super) id: Uuid,
+    pub(super) name: &'a str,
+    pub(super) endpoint: &'a str,
+    pub(super) icon: Option<&'static str>,
 }
 
 impl SavedGroup {
@@ -295,6 +302,48 @@ impl Sidebar {
             .flat_map(|group| &group.servers)
             .find(|server| server.profile.id == id)
             .map(|server| &server.profile)
+    }
+
+    pub(super) fn tab_icon(&self, profile: Option<Uuid>) -> Option<&'static str> {
+        match profile {
+            Some(id) => {
+                self.groups
+                    .iter()
+                    .flat_map(|group| &group.servers)
+                    .find(|server| server.profile.id == id)?
+                    .icon
+            }
+            None => self.local_icon,
+        }
+    }
+
+    pub(super) fn paint_system_icon(
+        &self,
+        painter: &egui::Painter,
+        slot: egui::Rect,
+        icon: Option<&str>,
+        color: egui::Color32,
+    ) -> bool {
+        self.icons.paint_image(painter, slot, icon, color)
+    }
+
+    pub(super) fn connection_options<'a>(
+        &'a self,
+        query: &'a str,
+    ) -> impl Iterator<Item = ConnectionOption<'a>> + 'a {
+        self.groups.iter().flat_map(move |group| {
+            let group_matches = group.label().to_lowercase().contains(query);
+            group.servers.iter().filter_map(move |server| {
+                (server.profile.ssh().is_some()
+                    && (group_matches || server.searchable.contains(query)))
+                .then_some(ConnectionOption {
+                    id: server.profile.id,
+                    name: &server.profile.name,
+                    endpoint: &server.endpoint,
+                    icon: server.icon,
+                })
+            })
+        })
     }
 
     pub(super) fn named_groups(&self) -> impl Iterator<Item = &str> {

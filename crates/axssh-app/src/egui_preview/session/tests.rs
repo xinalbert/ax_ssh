@@ -70,6 +70,49 @@ async fn preview_publishes_local_pty_output_and_releases_worker_on_close() {
     .expect("local PTY output reached the preview");
     assert_eq!(wakes.load(Ordering::Relaxed), 1);
 
+    for (command, expected) in [
+        ("printf '\\033]2;build\\007'", Some("build")),
+        ("printf '\\033]2;\\007'", None),
+    ] {
+        session
+            .intents
+            .send(Intent::Commit(command.into()))
+            .await
+            .unwrap();
+        session
+            .intents
+            .send(Intent::Key(
+                TerminalKey::Return,
+                TerminalModifiers::default(),
+            ))
+            .await
+            .unwrap();
+        timeout(Duration::from_secs(5), async {
+            loop {
+                session.frames.changed().await.unwrap();
+                if session
+                    .frames
+                    .borrow_and_update()
+                    .as_ref()
+                    .is_some_and(|frame| frame.title.as_deref() == expected)
+                {
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("OSC title change reached the preview");
+    }
+    // Hidden terminal output remains coalesced, while each title change wakes the bar.
+    timeout(Duration::from_secs(5), async {
+        while wakes.load(Ordering::Relaxed) < 3 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the tab bar was woken for both title changes");
+    assert_eq!(wakes.load(Ordering::Relaxed), 3);
+
     drop(session);
     let _permit = timeout(Duration::from_secs(9), workers.acquire())
         .await
