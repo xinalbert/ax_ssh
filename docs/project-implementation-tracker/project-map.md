@@ -2,7 +2,10 @@
 
 ## 项目概览
 
-- `egui` 分支的 `egui-preview` feature 提供本地 PTY、已保存 SSH 会话和独立 SFTP 标签。`crates/axssh-app/src/egui_preview.rs` 负责工作区布局和主题，`egui_preview/session.rs` 负责有界终端会话和快照发布，`egui_preview/session/ssh.rs` 与 `egui_preview/ssh_prompt.rs` 接线终端和 SFTP 的临时主机信任、认证和弹窗。`egui_preview/sftp.rs` 负责双栏和文件传输操作，`egui_preview/sftp/{directory,worker}.rs` 负责有界列表、目录请求和 SFTP worker 生命周期，`egui_preview/sftp/transfers.rs` 负责批次入队、进度和控制，`egui_preview/sftp/drag.rs` 负责双栏命中与系统拖入确认。`crates/axssh-app/src/credential_reads.rs` 为两个前端提供同一后台凭据读取入口。默认入口与发布流程走 Slint。
+- `egui` 分支的 `egui-preview` feature 提供本地 PTY、已保存 SSH 会话和独立 SFTP 标签。`crates/axssh-app/src/egui_preview.rs` 负责工作区布局和主题，`egui_preview/session.rs` 负责有界终端会话和快照发布，`egui_preview/session/ssh.rs` 与 `egui_preview/ssh_prompt.rs` 接线终端和 SFTP 的临时主机信任、认证和弹窗。`egui_preview/sftp.rs` 负责双栏和文件传输操作，`egui_preview/sftp/{directory,worker}.rs` 负责有界列表、目录请求和 SFTP worker 生命周期，`egui_preview/sftp/transfers.rs` 负责批次入队、进度和控制，`egui_preview/sftp/preview.rs` 负责本地打开与远端限长临时副本，`file_open.rs` 负责共享的系统打开检查，`egui_preview/sftp/drag.rs` 负责双栏命中与系统拖入确认。`crates/axssh-app/src/credential_reads.rs` 为两个前端提供同一后台凭据读取入口。默认入口与发布流程走 Slint。
+
+- `crates/axssh-app/src/egui_preview/menu.rs` 定义工作区菜单命令和启用条件。Mac 系统菜单由 `crates/axssh-app/src/egui_preview/menu/macos.rs` 接入，窗口内菜单共用命令。
+- `crates/axssh-app/src/egui_preview/shortcuts.rs` 负责快捷键解析、终端控制键还原和粘贴焦点校验，`egui_preview/shortcuts/editor.rs` 负责快捷键编辑、冲突检查及后台保存。
 
 - 2026-12-15：`axssh-app` 的 `state/sftp.rs` 在目录替换时核对选区，追加时合并有序条目。`view/sftp.rs` 与状态共享目录快照，单独勾选只修改选中状态。保留本地完整目录和远端原有加载方式。`window_router.rs` 从工作区快照复用标签 ID。第二轮共享选区快照，通过路径索引更新勾选，缓存 Unicode 排序键，自动保存空闲采样间隔为一秒。
 
@@ -10,6 +13,8 @@
 - 主要入口：`crates/axssh-desktop/src/main.rs`、`crates/axssh-app/src/lib.rs` 和 `crates/axssh-app/ui/app.slint`。
 
 ## Rust crate 所有权与依赖
+
+- `crates/axssh-app/src/egui_preview/controls.rs` 提供工作区控件主题、强调按钮和模态弹窗布局。SSH 提示和 SFTP 拖入确认共用弹窗底部操作区，各自处理用户决定。
 
 - 默认成员 `crates/axssh-desktop/` 下的 `ax_ssh` 包提供桌面可执行文件、进程入口和日志。应用组合、Slint 集成和应用状态由 `axssh-app` 负责。
 - 七个 workspace 成员的生产依赖如下。
@@ -82,7 +87,7 @@ axssh-transport  -> axssh-core, axssh-config, axssh-media, axssh-terminal
 | `crates/axssh-app/src/app/terminal_bridge/output.rs`、`crates/axssh-app/src/app/state/tabs/terminal.rs` | 输出和布局到当前 worker 的尺寸同步 | `process_terminal_output`、`resize_terminal_with_metrics` | 列模式先更新模型，再发送最终 worker/PTY 尺寸及查询回复；重复清屏撤销选区，保留布局用于 RIS；不控制桌面窗口 |
 | `crates/axssh-app/src/app/view/tests/terminal_cursor.rs` | 光标、闪烁、屏幕模式与 DEC 行变换的无窗口行为回归 | `text_blink_ticks_without_replacing_models_or_hiding_backgrounds_and_copy`、`line_size_keeps_cursor_pointer_and_transforms_aligned_in_both_windows_and_modes` | 主/独立窗口、两种文字模式、model 稳定性；核对 1x/2x 行 transform、逻辑光标、指针列及 IME；只断言数值布局，不截图 |
 | `crates/axssh-app/src/app/view/terminal.rs`、`crates/axssh-app/ui/components/terminal-grid.slint`、`crates/axssh-app/src/app/view/tests/terminal_cursor.rs` | 块光标所在成形段的选取与裁剪 | `terminal_cursor_state`、`block_cursor_clips_the_joined_text_at_the_visual_cell` | 从已渲染行按视觉列选段，光标在静态文字起点重绘并按光标格裁剪。覆盖主/独立窗口、两种文字模式及两种快照更新路径 |
-| `scripts/check_repository.py`、`scripts/test_repository.py` | 仓库所有文档的本地链接/中英配对与固定源入口检查 | `validate_markdown`、`validate_source_layout` | 现代 Rust 文件名、单一 Slint build/type 入口；跳过上游文档/代码示例/外部 URL，不替代 Cargo 语义、依赖图或平台验证 |
+| `scripts/check_repository.py`、`scripts/test_repository.py` | 仓库文档的本地链接与中英配对、Rust 源码入口和前端边界检查 | `validate_markdown`、`validate_source_layout` | 现代 Rust 文件名、egui 限定路径的源码归属、单一 Slint build/type 入口 |
 | `packaging/macos/build-app.sh`、`packaging/macos/sign-app.sh`、`scripts/test_macos_signing.py` | 本机/单架构/通用包共用最终临时签名与原生身份回归 | `com.axssh.AxSSH`、默认 code-hash requirement | 资源与切片准备完成后签名并严格验证；复制、重复签名、进程重新启动保持同一代码身份；代码变化不能继承旧 requirement，不修改钥匙串 ACL 或读取真实秘密 |
 | `crates/axssh-transport/src/local_shell/tests.rs`、`crates/axssh-transport/src/sftp/tests.rs`、`crates/axssh-terminal/src/terminal/input/tests.rs`、`crates/axssh-transport/src/ssh/x11/tests.rs` | transport/domain owner 私有回归 | 父模块的 `cfg(test) mod tests` | PTY 生命周期、SFTP 协议边界、终端键盘编码及 X11 认证隔离；辅助类型不进入运行时 API |
 | `crates/axssh-app/src/app/input/tests.rs`、`crates/axssh-app/src/app/input/menu_navigation_tests.rs`、`crates/axssh-app/src/app/font_bridge/tests.rs`、`crates/axssh-app/src/app/settings_bridge/tests.rs`、`crates/axssh-app/src/app/terminal_presentation/tests.rs`、`crates/axssh-app/src/terminal_render/tests.rs` | 应用 owner 私有回归 | 输入/菜单/字体/设置/呈现/渲染测试 | 大型内联测试移出实现文件；保留 cfg/辅助代码私有边界及行为，三项图标测试归入 settings tests 命名空间；Indic virama 的分片、ANSI、格宽与复制回归在 terminal render tests |
@@ -115,6 +120,8 @@ axssh-transport  -> axssh-core, axssh-config, axssh-media, axssh-terminal
 | `crates/axssh-app/src/app/view/sftp.rs` | SFTP 文件/传输稳定模型及图标 | `update_file_rows`、`update_sftp_rows`、`slint_icon` | 缓存源快照/图标代次，只更新变化行 |
 | `AGENTS.md` | 全仓库持久指令 | 项目边界、所有权、安全和验证 | 开始任何 Rust/Slint/SSH 变更 |
 | `.agents/skills/ax-ssh-rust-slint/SKILL.md` | AxSSH 实施与评审工作流 | reference 路由、架构决策、安全门禁 | 修改或评审工程代码与边界 |
+| `.agents/skills/ax-ssh-rust-slint/references/recording.md` | 经验维护与归档 | 归属、证据、去重、失效处理 | 有可复用经验时读取 |
+| `.agents/skills/ax-ssh-rust-slint/references/lessons/` | 按主题保存的错误与验证经验 | 按现象、符号或错误关键词搜索标题 | 仅打开匹配小节 |
 | `LICENSE` | AxSSH 主许可证正文 | GNU GPL version 3 | 发布源码或二进制、核对 GPL 条款时 |
 | `THIRD_PARTY_NOTICES.md` | 第三方许可入口 | Slint、OFL 字体、平台文件图标 API/依赖、Cargo 依赖 | 修改依赖、字体、vendor 或发行声明时 |
 | `Cargo.toml` | 虚拟 workspace、共享依赖和构建 profile | `default-members`、`workspace.package`、`workspace.dependencies`、`patch.crates-io`、`profile.dev`、`profile.release` | dev 禁用增量代码生成，release 保留 ThinLTO |
@@ -178,7 +185,10 @@ axssh-transport  -> axssh-core, axssh-config, axssh-media, axssh-terminal
 | `crates/axssh-app/src/app/file_icons.rs` 与 `crates/axssh-app/src/app/file_icons/platform/` | 跨平台文件图标 provider/cache | `FileIconKey`、`FileIconProvider`、`clear_global_cache`、`prewarm_async`、platform `Resolver` | 根模块保留 24x24 owned RGBA、128 项 LRU、64-key 预热与 fallback；清理返回释放的扩展图标数量；平台目录隔离 macOS NSWorkspace/UTType、Windows Shell/GDI（COM/句柄恢复保护）、Linux MIME/freedesktop 解析；不得把远端名称当本机路径 |
 | `crates/axssh-app/src/app/view/sftp.rs` | SFTP/Local 行映射与图标预热协调 | `prewarm_file_icons`、`run_icon_prewarm_worker`、`clear_file_icon_cache` | 预热队列有界、代次失效，目标只持有 `Weak<AppState>`；最后一个 SFTP Tab 关闭时清理扩展图标并记录释放数量 |
 | `crates/axssh-app/src/app/view/sidebar.rs` | 侧栏、`+` 连接选择器与转发服务器下拉的数据映射 | `session_group_rows`、`connection_option_rows`、`filter_connection_options`、`forwarding_manager_profiles`、`profile_system_platform`、`refresh_session_models` | 共享手动/有效缓存/运行时 release/通用图标优先级。`+` 的搜索仅按已发布的名称和显示端点过滤，搜索词保留在弹层 |
-| `crates/axssh-app/src/egui_preview/sidebar.rs`、`crates/axssh-app/src/egui_preview.rs` | egui 会话侧栏和标签路由 | `Sidebar::show`、`Tab::sidebar_link`、`Workspace::select`、`Workspace::close` | profile UUID 决定归组，标签 ID 决定切换和关闭。宽窄栏共享展开状态，搜索使用临时展开状态。连接状态从 SSH 终端和 SFTP 的最新快照读取 |
+| `crates/axssh-app/src/egui_preview/sidebar.rs`、`crates/axssh-app/src/egui_preview.rs` | egui 会话侧栏和标签路由 | `Sidebar::panel`、`Sidebar::show`、`Tab::sidebar_link`、`Workspace::select`、`Workspace::close` | profile UUID 决定归组，标签 ID 决定切换和关闭。宽窄栏共享展开状态，搜索使用临时展开状态。搜索行按栏宽给清除按钮留位，悬停保持宽度，拖动分隔线调整宽度。连接状态从 SSH 终端和 SFTP 的最新快照读取 |
+| `crates/axssh-app/src/egui_preview/sidebar/menu.rs`、`crates/axssh-app/src/egui_preview/saved_sessions.rs` | egui 侧栏右键命令和保存会话弹窗 | `Management`、`SavedSessions::activate`、`Operation::execute` | 界面派发明确操作，后台经 `ConfigStore` 校验和写入。改动提交后刷新侧栏。 |
+| `crates/axssh-app/src/session_transfer.rs`、`crates/axssh-app/src/credential_tasks.rs` | 共用会话配置导出、创建配置副本与凭据清理 | `export_session_profile`、`export_session_group`、`duplicate_profile`、`remove_password` | 导出移除凭据引用和主机指纹，创建配置副本不复用原条目的密码，配置写入失败可恢复删除的凭据。 |
+| `crates/axssh-app/src/egui_preview/sidebar/icons.rs`、`scripts/generate_system_icons.py` | egui 侧栏系统图标资源 | `Icons::load`、`Icons::upload` | 共用系统图标目录，按已保存的图标覆盖与检测缓存选择图标。进入事件循环前解码实际使用的资源，创建应用时上传纹理 |
 | `crates/axssh-app/src/app/input.rs`、`crates/axssh-app/ui/components/keyboard-input.slint` | Slint/native 输入边界映射与统一键盘事件规范化 | `ApplicationKeyboardKey`、`NormalizedKeyboardInput`、`normalized_keyboard_input_from_ui`、`normalized_keyboard_input_from_winit`、`terminal_key_from_normalized_input`、`format_shortcut_event`、`menu_shortcut_from_setting` | 按通用逻辑键/文本与物理 `KeyCode`/`KeyLocation` 分离建模；Slint callback 只传 `KeyboardEvent` 或带上下文 DTO；字符键优先使用原生事件的 layout-resolved text，只有文本为空才回退 logical key；特殊键（含 F1-F24）、物理键元数据、Tab/Terminal Edit accelerator、原生菜单 `slint::Keys`、事件级 modifier snapshot、composing/repeat/synthetic 状态和 Apple 物理修饰键还原；只在终端编码边界转换为 `TerminalKey`；无稳定 xterm/terminfo 定义的 modified Escape/Tab/Return fail-closed，Kitty keyboard protocol、CSI-u 与 `modifyOtherKeys` 保持关闭 |
 | `crates/axssh-app/src/app/diagnostics.rs` | 脱敏键盘、UI/menu action 和输入耗时日志边界 | `log_keyboard_event`、`log_terminal_input`、`log_terminal_input_latency`、`log_ui_action`、`log_menu_action` | 调试快捷键/功能调用/输入请求耗时；文字只记 `Text`，菜单只记白名单 action，不得增加内容长度、路径、主机、名称、Clipboard 或秘密字段 |
 | `crates/axssh-app/src/app/macos_window.rs` | macOS 原生窗口/菜单 bridge | `with_main_window_attributes`、`window_attributes`、`DetachedTitlebarStyle`、`configure_detached_titlebar_buttons`、`update_detached_titlebar_style`、`update_detached_system_icon`、`current_modifier_state`、`current_cursor_position`、`configure_application_menu` | 主窗口构造时的一次性隐藏标题/透明背景/FullSizeContentView 属性，失败清理且不污染独立窗口/popup；主窗口客户区始终禁止 AppKit 自动拖窗，空白区由 Slint 实际逻辑几何显式启动 Winit 拖窗；标准红绿灯和弱引用动作；共用 Slint SVG/Theme 尺寸/间距/颜色，无底座原生按钮及有界 raster；系统身份图像保留 source cache；菜单幂等绑定及主线程生命周期 |
