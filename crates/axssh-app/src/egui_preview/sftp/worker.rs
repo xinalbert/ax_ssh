@@ -16,6 +16,7 @@ use super::transfers::{Batch, Request, View};
 use crate::egui_preview::session::ssh::{self, Target};
 
 pub(super) enum Intent {
+    Open(Side, String),
     Navigate(Side, Navigate),
     Transfer(Request),
     Control(Uuid, SftpTransferAction),
@@ -28,6 +29,7 @@ pub(super) enum Intent {
 
 #[derive(Clone, Default)]
 pub(super) struct Frame {
+    pub(super) open_message: Option<String>,
     pub(super) local: Directory,
     pub(super) remote: Directory,
     pub(super) error: Option<String>,
@@ -90,6 +92,7 @@ async fn run(
         }
     };
 
+    let mut opener = super::preview::Opener::default();
     let mut reads = LocalReads::new();
     let mut batch: Option<Batch> = None;
     let mut next_id = 0u64;
@@ -102,6 +105,9 @@ async fn run(
     let reason = loop {
         tokio::select! {
             _ = updates.closed() => break None,
+            Some(result) = opener.tasks.join_next(), if !opener.tasks.is_empty() => {
+                frame.open_message = Some(opener.finish(result.map_err(anyhow::Error::from).and_then(|r| r)));
+            }
             result = reads.join_next(), if !reads.is_empty() => {
                 match result {
                     Some(Ok(Ok(listing))) => frame.local.complete(listing),
@@ -121,6 +127,11 @@ async fn run(
                 }
             }
             event = events.recv() => match event {
+                Some(SshSessionEvent::SftpWrite(event)) => {
+                    if let Err(error) = opener.event(event, &updates) {
+                        frame.open_message = Some(format!("Cannot open file: {error:#}"));
+                    }
+                }
                 Some(SshSessionEvent::Sftp(event)) => browser_event(&mut frame.remote, event),
                 Some(SshSessionEvent::SftpTransfer(event)) => {
                     if let Some(batch) = &mut batch {
@@ -136,6 +147,16 @@ async fn run(
                 _ => continue,
             },
             command = commands.recv() => match command {
+                Some(Intent::Open(side, path)) => {
+                    let directory = match side {
+                        Side::Local => &frame.local,
+                        Side::Remote => &frame.remote,
+                    };
+                    frame.open_message = Some(match opener.start(&worker, directory, side, path, &updates) {
+                        Ok(()) => "Opening file…".into(),
+                        Err(error) => format!("Cannot open file: {error:#}"),
+                    });
+                }
                 Some(Intent::Navigate(side, action)) => {
                     next_id = next_id.wrapping_add(1);
                     navigate(&mut frame, &worker, &mut reads, side, action, next_id);
@@ -186,8 +207,10 @@ async fn run(
         publish(&updates, wake_ui, &frame);
     };
 
+    opener.stop();
     if let Some(reason) = reason {
         frame.local.available = false;
+        frame.open_message = None;
         frame.remote.available = false;
         frame.local.pending = None;
         frame.remote.pending = None;
@@ -205,6 +228,7 @@ async fn run(
     if let Some(batch) = batch {
         batch.join().await;
     }
+    opener.shutdown().await;
     reads.shutdown().await;
 }
 

@@ -13,6 +13,7 @@ use worker::{Frame, Intent};
 
 mod directory;
 mod drag;
+mod preview;
 mod transfers;
 mod worker;
 
@@ -140,6 +141,10 @@ impl SftpView {
                     .show(ui, |ui| {
                         if let Some(error) = &frame.error {
                             ui.label(error);
+                        }
+                        if let Some(message) = &frame.open_message {
+                            ui.add(egui::Label::new(message).truncate())
+                                .on_hover_text(message);
                         }
                         if self.queue_busy && !confirming_drop {
                             ui.label("SFTP is busy. Try the action again.");
@@ -464,15 +469,18 @@ impl Pane {
                                 );
                             }
                             if ready
-                                && entry.directory
                                 && (response.double_clicked()
                                     || (response.has_focus()
                                         && ui.input(|input| input.key_pressed(egui::Key::Enter))))
                             {
-                                intent = Some(Intent::Navigate(
-                                    side,
-                                    Navigate::Open(entry.path.clone()),
-                                ));
+                                if entry.directory {
+                                    intent = Some(Intent::Navigate(
+                                        side,
+                                        Navigate::Open(entry.path.clone()),
+                                    ));
+                                } else if entry.regular_file {
+                                    intent = Some(Intent::Open(side, entry.path.clone()));
+                                }
                             }
                             if show_size && !entry.directory {
                                 ui.add_sized(
