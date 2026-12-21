@@ -64,6 +64,7 @@ enum LocalShellCommand {
 }
 
 struct LocalShellTask {
+    program: crate::TerminalProgram,
     shell: String,
     initial_size: TerminalSize,
     command_tx: SyncSender<LocalShellCommand>,
@@ -92,6 +93,14 @@ impl LocalShellHandle {
         columns: u32,
         rows: u32,
     ) -> (Self, mpsc::Receiver<LocalShellEvent>) {
+        Self::spawn_with_program(shell, columns, rows, crate::TerminalProgram::KittyGraphics)
+    }
+    pub fn spawn_with_program(
+        shell: String,
+        columns: u32,
+        rows: u32,
+        program: crate::TerminalProgram,
+    ) -> (Self, mpsc::Receiver<LocalShellEvent>) {
         let initial_size = TerminalSize::backend(columns, rows);
         let (command_tx, command_rx) = sync_channel(COMMAND_CAPACITY);
         let (event_tx, event_rx) = mpsc::channel(EVENT_CAPACITY);
@@ -101,6 +110,7 @@ impl LocalShellHandle {
         let child_killer = Arc::new(Mutex::new(None));
         let process_group = Arc::new(AtomicI32::new(0));
         let task = LocalShellTask {
+            program,
             shell,
             initial_size,
             command_tx: command_tx.clone(),
@@ -377,6 +387,7 @@ pub fn resolve_shell(selection: &str) -> Result<PathBuf> {
 
 fn run_local_shell(task: LocalShellTask) -> Result<()> {
     let LocalShellTask {
+        program,
         shell,
         initial_size,
         command_tx,
@@ -395,7 +406,7 @@ fn run_local_shell(task: LocalShellTask) -> Result<()> {
     #[cfg(unix)]
     configure_local_pty_output_modes(pair.master.as_ref())?;
     let mut command = CommandBuilder::new(&shell_path);
-    configure_local_shell_terminal_environment(&mut command);
+    configure_local_shell_terminal_environment(&mut command, program);
     #[cfg(unix)]
     configure_local_shell_locale(&mut command);
     configure_local_shell_command(&mut command, &shell_path);
@@ -825,10 +836,13 @@ fn configure_local_shell_command(command: &mut CommandBuilder, shell_path: &Path
     let _ = (command, shell_path);
 }
 
-fn configure_local_shell_terminal_environment(command: &mut CommandBuilder) {
+fn configure_local_shell_terminal_environment(
+    command: &mut CommandBuilder,
+    program: crate::TerminalProgram,
+) {
     command.env("TERM", "xterm-256color");
     command.env("COLORTERM", "truecolor");
-    command.env("TERM_PROGRAM", crate::TERMINAL_PROGRAM);
+    command.env("TERM_PROGRAM", program.name());
 }
 
 #[cfg(unix)]

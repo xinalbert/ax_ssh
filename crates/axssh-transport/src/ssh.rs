@@ -950,6 +950,7 @@ impl SshConnection {
 
     async fn open_shell(
         &self,
+        program: crate::TerminalProgram,
         size: axssh_core::terminal_dimensions::TerminalSize,
         x11: Option<&x11::X11Forwarding>,
         audio_source: Option<&str>,
@@ -975,10 +976,7 @@ impl SshConnection {
         if let Err(error) = channel.set_env(false, "COLORTERM", "truecolor").await {
             debug!(%error, "cannot publish terminal truecolor capability");
         }
-        if let Err(error) = channel
-            .set_env(false, "TERM_PROGRAM", crate::TERMINAL_PROGRAM)
-            .await
-        {
+        if let Err(error) = channel.set_env(false, "TERM_PROGRAM", program.name()).await {
             debug!(%error, "cannot publish terminal program identity");
         }
         let x11_status = match x11 {

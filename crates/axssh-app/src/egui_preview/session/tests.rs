@@ -37,7 +37,7 @@ async fn preview_publishes_local_pty_output_and_releases_worker_on_close() {
     session
         .intents
         .send(Intent::Commit(
-            "printf '%s%s\\n' axssh- preview-marker".into(),
+            "printf '%s%s\\n' axssh- \"$TERM_PROGRAM\"".into(),
         ))
         .await
         .unwrap();
@@ -58,7 +58,7 @@ async fn preview_publishes_local_pty_output_and_releases_worker_on_close() {
             };
             if frame.terminal.lines.iter().any(|line| {
                 let text: String = line.runs.iter().map(|run| run.text.as_str()).collect();
-                text.contains("axssh-preview-marker")
+                text.trim_end().ends_with("axssh-AxSSH")
             }) {
                 return;
             }

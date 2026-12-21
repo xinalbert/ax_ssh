@@ -29,6 +29,7 @@ type Terminal = Term<TerminalEventListener>;
 
 #[derive(Default)]
 pub(super) struct TerminalGraphics {
+    pub(super) kitty_disabled: bool,
     incoming: Option<(GraphicsString, Vec<u8>)>,
     screens: [GraphicsScreen; 2],
     kitty_transfer: Option<kitty::Transfer>,
@@ -75,6 +76,10 @@ impl Placement {
 
 impl TerminalGraphics {
     pub(super) fn start(&mut self, kind: GraphicsString) {
+        if self.kitty_disabled && matches!(kind, GraphicsString::Kitty | GraphicsString::Tmux) {
+            self.incoming = None;
+            return;
+        }
         self.incoming = Some((kind, Vec::new()));
     }
 

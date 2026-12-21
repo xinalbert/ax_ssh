@@ -57,7 +57,9 @@ async fn sftp_readiness_keeps_the_initial_page_until_connected() {
     }
 }
 
-struct EchoShell;
+struct EchoShell {
+    plain: bool,
+}
 
 impl server::Handler for EchoShell {
     type Error = russh::Error;
@@ -98,11 +100,24 @@ impl server::Handler for EchoShell {
         session.channel_success(channel)
     }
 
+    async fn env_request(
+        &mut self,
+        _: russh::ChannelId,
+        name: &str,
+        value: &str,
+        _: &mut server::Session,
+    ) -> Result<(), Self::Error> {
+        if name == "TERM_PROGRAM" {
+            self.plain = value == "AxSSH";
+        }
+        Ok(())
+    }
     async fn shell_request(
         &mut self,
         channel: russh::ChannelId,
         session: &mut server::Session,
     ) -> Result<(), Self::Error> {
+        assert!(self.plain);
         session.channel_success(channel)
     }
 
@@ -134,7 +149,9 @@ async fn saved_ssh_profile_uses_a_real_shell_and_joins_on_close() {
         // The preflight probe and the authenticated shell use independent handshakes.
         for _ in 0..2 {
             let (stream, _) = listener.accept().await.unwrap();
-            if let Ok(session) = server::run_stream(config.clone(), stream, EchoShell).await {
+            if let Ok(session) =
+                server::run_stream(config.clone(), stream, EchoShell { plain: false }).await
+            {
                 let _connection_closed = session.await;
             }
         }

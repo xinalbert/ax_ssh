@@ -54,6 +54,11 @@ impl Timeout for TestSyncTimeout {
 }
 
 impl TerminalModel {
+    /// Call before processing input to ignore direct and tmux Kitty graphics packets.
+    pub fn disable_kitty_graphics(&mut self) {
+        self.graphics.kitty_disabled = true;
+    }
+
     pub fn new(columns: usize, rows: usize, scrollback_lines: usize) -> Self {
         Self::new_with_osc52_clipboard(columns, rows, scrollback_lines, false)
     }

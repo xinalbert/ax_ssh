@@ -121,6 +121,7 @@ async fn run_session(
         size.rows() as usize,
         options.settings.scrollback_lines as usize,
     );
+    terminal.disable_kitty_graphics();
     terminal.set_query_palette(options.palette);
     let mut shell = match launch {
         Launch::Local => Backend::local(options.settings.local_shell, size),

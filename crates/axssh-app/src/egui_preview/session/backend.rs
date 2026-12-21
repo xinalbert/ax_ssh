@@ -17,7 +17,12 @@ pub(super) enum Event {
 
 impl Backend {
     pub(super) fn local(shell: String, size: TerminalSize) -> Self {
-        let (worker, events) = LocalShellHandle::spawn(shell, size.columns(), size.rows());
+        let (worker, events) = LocalShellHandle::spawn_with_program(
+            shell,
+            size.columns(),
+            size.rows(),
+            axssh_transport::TerminalProgram::AxSsh,
+        );
         Self::Local(worker, events)
     }
 

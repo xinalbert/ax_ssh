@@ -185,13 +185,17 @@ impl Job {
             let id = Uuid::new_v4();
             let profile = self.profile.clone();
             let (worker, mut events) = match target {
-                Target::Terminal(size) => SshSessionHandle::spawn(
+                Target::Terminal(size) => SshSessionHandle::spawn_with_terminal_settings(
                     &runtime,
                     id,
                     profile,
                     secret,
                     size.columns(),
                     size.rows(),
+                    axssh_transport::ssh::SshTerminalSettings {
+                        program: axssh_transport::TerminalProgram::AxSsh,
+                        ..Default::default()
+                    },
                 ),
                 Target::Sftp(policy) => {
                     SshSessionHandle::spawn_sftp(&runtime, id, profile, secret, policy)

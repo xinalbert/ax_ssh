@@ -114,7 +114,7 @@ fn invalid_shell_is_rejected_without_fallback() {
 fn local_shell_advertises_truecolor_and_256_color_terminal_capabilities() {
     let mut command = CommandBuilder::new("sh");
 
-    configure_local_shell_terminal_environment(&mut command);
+    configure_local_shell_terminal_environment(&mut command, crate::TerminalProgram::KittyGraphics);
 
     assert_eq!(
         command.get_env("TERM").and_then(OsStr::to_str),

@@ -16,6 +16,7 @@ const INTERACTIVE_FLUSH_INTERVAL: Duration = Duration::from_millis(4);
 const INTERACTIVE_OUTPUT_WINDOW: Duration = Duration::from_millis(80);
 
 pub(super) struct TerminalSessionTask {
+    pub(super) program: crate::TerminalProgram,
     pub(super) connection: SshConnection,
     pub(super) session_id: Uuid,
     pub(super) x11_mode: Option<axssh_config::config::X11ForwardingMode>,
@@ -34,6 +35,7 @@ pub(super) struct TerminalSessionTask {
 
 pub(super) async fn run_terminal_session(task: TerminalSessionTask) {
     let TerminalSessionTask {
+        program,
         connection,
         session_id,
         x11_mode,
@@ -116,6 +118,7 @@ pub(super) async fn run_terminal_session(task: TerminalSessionTask) {
     let initial_size = *resize_rx.borrow_and_update();
     let (mut shell, x11_request_status) = match connection
         .open_shell(
+            program,
             initial_size,
             x11_forwarding.as_ref(),
             audio_source.as_deref(),
@@ -641,7 +644,7 @@ pub(super) fn x11_mode_for(
     mode: SshSessionMode,
     profile: &SessionProfile,
 ) -> Option<axssh_config::config::X11ForwardingMode> {
-    (mode == SshSessionMode::Terminal)
+    (mode != SshSessionMode::Sftp)
         .then(|| profile.ssh().map(|config| config.x11_forwarding))
         .flatten()
         .filter(|mode| mode.enabled())
@@ -764,18 +767,33 @@ mod x11_tests {
     fn x11_mode_is_requested_only_for_opted_in_terminal_profiles() {
         let mut ssh = SessionProfile::new("ssh", "host.example", "alice");
         assert_eq!(
-            x11_mode_for(SshSessionMode::Terminal, &ssh),
+            x11_mode_for(
+                SshSessionMode::Terminal(crate::TerminalProgram::KittyGraphics),
+                &ssh
+            ),
             Some(axssh_config::config::X11ForwardingMode::Trusted)
         );
         ssh.ssh_mut().expect("profile should be SSH").x11_forwarding =
             axssh_config::config::X11ForwardingMode::Off;
-        assert_eq!(x11_mode_for(SshSessionMode::Terminal, &ssh), None);
+        assert_eq!(
+            x11_mode_for(
+                SshSessionMode::Terminal(crate::TerminalProgram::KittyGraphics),
+                &ssh
+            ),
+            None
+        );
         ssh.ssh_mut().expect("profile should be SSH").x11_forwarding =
             axssh_config::config::X11ForwardingMode::Untrusted;
         assert_eq!(x11_mode_for(SshSessionMode::Sftp, &ssh), None);
 
         let telnet = SessionProfile::new_telnet("telnet", "host.example");
-        assert_eq!(x11_mode_for(SshSessionMode::Terminal, &telnet), None);
+        assert_eq!(
+            x11_mode_for(
+                SshSessionMode::Terminal(crate::TerminalProgram::KittyGraphics),
+                &telnet
+            ),
+            None
+        );
     }
 
     #[tokio::test]

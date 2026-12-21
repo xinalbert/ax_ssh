@@ -21,6 +21,21 @@ fn tmux(bytes: &[u8]) -> Vec<u8> {
 }
 
 #[test]
+fn disabled_kitty_ignores_direct_and_tmux_packets_after_reset() {
+    let mut terminal = TerminalModel::new(20, 4, 10);
+    terminal.disable_kitty_graphics();
+    terminal.process(b"\x1bc");
+    let query = kitty("i=31,s=1,v=1,a=q,t=d,f=24", "AAAA");
+    for packet in [query.clone(), tmux(&query)] {
+        assert!(terminal.process_with_responses(&packet).is_empty());
+    }
+    terminal.process(&kitty("a=T,f=100,i=10", RED_PNG));
+    terminal.process(b"ok");
+    assert!(terminal.snapshot().lines[0].images.is_empty());
+    assert_eq!(terminal.contents(), "ok");
+}
+
+#[test]
 fn query_is_fragment_safe_and_does_not_allocate_a_placement_or_move_the_cursor() {
     let command = b"\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\";
     for split in 0..=command.len() {

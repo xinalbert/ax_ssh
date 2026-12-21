@@ -1,11 +1,12 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use axssh_config::config::{AppearanceSettings, TerminalColorScheme, ThemePalette};
 use axssh_core::terminal_dimensions::TerminalGridMetrics;
 use axssh_core::terminal_input::{TERMINAL_INPUT_CHUNK_BYTES, TERMINAL_PASTE_MAX_BYTES};
 use axssh_terminal::terminal::{
-    TerminalBlink, TerminalCursorShape, TerminalKey, TerminalModifiers, TerminalSnapshot,
-    TerminalStyledLine,
+    TerminalBlink, TerminalCursorShape, TerminalImageSpan, TerminalKey, TerminalModifiers,
+    TerminalSnapshot, TerminalStyledLine,
 };
 use eframe::egui::{self, Color32, FontFamily, FontId, Pos2, Rect, Stroke, Vec2};
 use tokio::sync::oneshot;
@@ -24,6 +25,7 @@ pub(super) struct TerminalView {
     session: Session,
     connection: Option<ConnectionPrompt>,
     rows: Vec<(Arc<TerminalStyledLine>, RenderedTerminalLine)>,
+    textures: Textures,
     last_frame: u64,
     metrics: Option<TerminalGridMetrics>,
     selection: Option<Selection>,
@@ -48,6 +50,7 @@ impl TerminalView {
             session,
             connection,
             rows: Vec::new(),
+            textures: Textures::default(),
             last_frame: 0,
             metrics: None,
             selection: None,
@@ -428,6 +431,7 @@ impl TerminalView {
         grid: Grid,
         font: &FontId,
     ) {
+        self.textures.update(ctx, snapshot);
         self.rows.truncate(snapshot.lines.len());
         for (row, source) in snapshot.lines.iter().enumerate() {
             let cached = self.rows.get(row);
@@ -448,6 +452,9 @@ impl TerminalView {
                     0,
                     to_color(run.background),
                 );
+            }
+            for span in source.images.iter().filter(|span| !span.above_text) {
+                self.textures.paint(painter, grid, row, span);
             }
             if let Some((column, cells)) = self
                 .selection
@@ -491,8 +498,70 @@ impl TerminalView {
                     );
                 }
             }
+            for span in source.images.iter().filter(|span| span.above_text) {
+                self.textures.paint(painter, grid, row, span);
+            }
         }
     }
+}
+
+#[derive(Default)]
+struct Textures(HashMap<usize, (TerminalImageSpan, egui::TextureHandle)>);
+
+impl Textures {
+    fn update(&mut self, ctx: &egui::Context, snapshot: &TerminalSnapshot) {
+        if self.0.is_empty() && snapshot.lines.iter().all(|line| line.images.is_empty()) {
+            return;
+        }
+        let limit = ctx.input(|input| input.max_texture_side);
+        let mut remaining = 32 * 1024 * 1024;
+        let mut next = HashMap::new();
+        for span in snapshot.lines.iter().flat_map(|line| &line.images) {
+            let image = &span.tile.image;
+            // Retain the Arc alongside the texture so its address cannot be recycled.
+            let key = Arc::as_ptr(image) as usize;
+            let size = [image.width as usize, image.height as usize];
+            if next.contains_key(&key)
+                || image.rgba.len() > remaining
+                || size.iter().any(|&n| n == 0 || n > limit)
+            {
+                continue;
+            }
+            remaining -= image.rgba.len();
+            let entry = self.0.remove(&key).unwrap_or_else(|| {
+                let pixels = egui::ColorImage::from_rgba_unmultiplied(size, &image.rgba);
+                (
+                    span.clone(),
+                    ctx.load_texture("terminal image", pixels, egui::TextureOptions::LINEAR),
+                )
+            });
+            next.insert(key, entry);
+        }
+        self.0 = next;
+    }
+
+    fn paint(&self, painter: &egui::Painter, grid: Grid, row: usize, span: &TerminalImageSpan) {
+        if let Some((_, texture)) = self.0.get(&(Arc::as_ptr(&span.tile.image) as usize)) {
+            painter.image(
+                texture.id(),
+                grid.cell(row, span.column, span.cells),
+                image_uv(span),
+                Color32::WHITE,
+            );
+        }
+    }
+}
+
+fn image_uv(span: &TerminalImageSpan) -> Rect {
+    let tile = &span.tile;
+    let x = f32::from(tile.column);
+    let y = f32::from(tile.row);
+    let width = f32::from(tile.columns);
+    let height = f32::from(tile.rows);
+    Rect::from_min_max(
+        egui::pos2(x / width, y / height),
+        egui::pos2((x + span.cells as f32) / width, (y + 1.0) / height),
+    )
 }
 
 #[derive(Clone, Copy)]
@@ -640,4 +709,31 @@ fn terminal_key(key: egui::Key, control: bool) -> Option<TerminalKey> {
             }
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn image_rows_share_a_texture_until_cleared() {
+        let mut terminal = axssh_terminal::terminal::TerminalModel::new(20, 5, 10);
+        terminal.disable_kitty_graphics();
+        terminal.process(b"\x1b]1337;File=inline=1;width=2;height=2:iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==\x07");
+        let snapshot = terminal.snapshot();
+        let ctx = egui::Context::default();
+        let mut textures = Textures::default();
+        textures.update(&ctx, &snapshot);
+        assert_eq!(textures.0.len(), 1);
+        let id = textures.0.values().next().unwrap().1.id();
+        assert_eq!(
+            image_uv(&snapshot.lines[1].images[0]),
+            Rect::from_min_max(egui::pos2(0., 0.5), egui::pos2(1., 1.))
+        );
+        textures.update(&ctx, &snapshot);
+        assert_eq!(textures.0.values().next().unwrap().1.id(), id);
+        terminal.process(b"\x1b[2J");
+        textures.update(&ctx, &terminal.snapshot());
+        assert!(textures.0.is_empty());
+    }
 }

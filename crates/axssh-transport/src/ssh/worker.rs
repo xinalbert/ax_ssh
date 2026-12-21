@@ -56,7 +56,7 @@ pub(super) const MAX_ERROR_CHARS: usize = 512;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SshSessionMode {
-    Terminal,
+    Terminal(crate::TerminalProgram),
     Sftp,
 }
 
@@ -104,6 +104,7 @@ pub enum SshSessionEvent {
 /// Owned connection options, independent of UI components and live devices.
 #[derive(Clone)]
 pub struct SshTerminalSettings {
+    pub program: crate::TerminalProgram,
     pub x11: X11Settings,
     pub audio_format: axssh_media::audio::AudioFormat,
 }
@@ -111,6 +112,7 @@ pub struct SshTerminalSettings {
 impl Default for SshTerminalSettings {
     fn default() -> Self {
         Self {
+            program: crate::TerminalProgram::KittyGraphics,
             x11: X11Settings {
                 launch_on_connect: false,
                 ..X11Settings::default()
@@ -494,7 +496,7 @@ impl SshSessionHandle {
                 profile,
                 secret,
                 initial_size: TerminalSize::backend(columns, rows),
-                mode: SshSessionMode::Terminal,
+                mode: SshSessionMode::Terminal(settings.program),
                 x11_settings: settings.x11,
                 audio_format: settings.audio_format,
                 sftp_policy: axssh_config::config::SftpTransferSettings::default().policy(None),
@@ -973,7 +975,7 @@ async fn run_session(task: SshSessionTask) {
         (None, None)
     };
     let (agent_dispatcher, agent_requests) =
-        if mode == SshSessionMode::Terminal && profile.ssh().is_some_and(|ssh| ssh.forward_agent) {
+        if mode != SshSessionMode::Sftp && profile.ssh().is_some_and(|ssh| ssh.forward_agent) {
             let (dispatcher, receiver) = super::agent_forwarding::Dispatcher::channel();
             (dispatcher, Some(receiver))
         } else {
@@ -1089,7 +1091,7 @@ async fn run_session(task: SshSessionTask) {
         }
     };
 
-    if mode == SshSessionMode::Sftp {
+    let SshSessionMode::Terminal(program) = mode else {
         if let Some(directory) = sftp_recovery_directory {
             let origin = connection.sftp_resume_origin.clone();
             match tokio::task::spawn_blocking(move || {
@@ -1114,10 +1116,11 @@ async fn run_session(task: SshSessionTask) {
         )
         .await;
         return;
-    }
+    };
 
     let agent_forwarding = agent_dispatcher.prepare(&connection);
     run_terminal_session(TerminalSessionTask {
+        program,
         connection,
         session_id,
         x11_mode,

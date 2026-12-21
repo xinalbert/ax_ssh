@@ -11,4 +11,16 @@ mod terminal_input;
 
 // Keep xterm terminfo compatibility while identifying the implemented graphics
 // capability to clients that use TERM_PROGRAM, including Codex 0.179.
-const TERMINAL_PROGRAM: &str = "AxSSH-KittyGraphics";
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TerminalProgram {
+    AxSsh,
+    KittyGraphics,
+}
+impl TerminalProgram {
+    fn name(self) -> &'static str {
+        match self {
+            Self::AxSsh => "AxSSH",
+            Self::KittyGraphics => "AxSSH-KittyGraphics",
+        }
+    }
+}
