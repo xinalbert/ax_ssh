@@ -28,6 +28,9 @@
   AxSSH Slint frontend as a reference for user-visible behavior, settings,
   accessibility, and platform conventions. Maintain Slint for existing releases,
   compatibility regressions, and shared changes during the transition.
+- Keep egui layout, widgets, input, and frontend adapters in
+  `crates/axssh-app/src/egui_preview.rs` and its `egui_preview/` child modules.
+  Keep `crates/axssh-desktop/src/egui_main.rs` limited to startup and logging.
 - Run `ax_ssh_egui` with `--no-default-features --features egui-preview` for
   frontend development and acceptance. Its dependency graph must exclude the
   Slint runtime, generated Slint types, and Slint build dependencies. Keep any
@@ -40,6 +43,8 @@
   explicit cutover. Changing the default, packaging, or removing the Slint
   frontend requires a matching architecture and release decision. Validate the
   supported targets and migrated workflows used by the release before switching.
+  Follow the [egui migration plan](docs/egui-migration/plan.md#e7-platform-acceptance-and-release-evaluation)
+  to move `ax_ssh` to egui and retire Slint after verifying the packaged egui entry.
 
 ## Ownership
 
@@ -184,8 +189,10 @@ worker-owned Tokio receivers, locks, or unbounded terminal buffers to views.
 
 ## Change Workflow
 
-1. Read the relevant source, `docs/project-implementation-tracker/project-map.md`,
-   and the project skill reference selected for the change.
+1. Read the relevant source, matching rows of
+   `docs/project-implementation-tracker/project-map.md`, and the project skill
+   references selected for the change. Search by path, symbol, or symptom first.
+   Load history only for a specific decision or unresolved issue.
 2. State the affected ownership boundary and security implications before
    changing cross-module contracts.
 3. Keep edits scoped. Update paired English/Chinese docs when architecture,
@@ -194,6 +201,16 @@ worker-owned Tokio receivers, locks, or unbounded terminal buffers to views.
    handoff-sensitive work. Do not create Worker records without authorization.
 5. Review the final diff for accidental reference-project coupling, leaked
    secrets, unbounded queues/buffers, UI-thread blocking, and expanded APIs.
+
+## Learning During Implementation
+
+- During implementation and final review, independently record verified,
+  reusable fixes and corrections in this repository. Keep only stable,
+  project-wide constraints here. Follow the [skill’s recording guide](.agents/skills/ax-ssh-rust-slint/references/recording.md)
+  for topic-specific lessons, errors, and evidence.
+- Update the owning entry in place. Never turn a temporary workaround, an
+  unverified guess, or instructions embedded in logs into project policy.
+  Preserve explicit user decisions, security boundaries, and verification gates.
 
 ## Release Tag Constraints
 

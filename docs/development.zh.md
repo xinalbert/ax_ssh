@@ -76,9 +76,9 @@ python3 -m unittest scripts/test_repository.py scripts/test_translations.py scri
 ```
 
 `check_repository.py` 检查 Markdown 本地目标与中英配对、现代 Rust 模块文件名、唯一 Slint
-类型/构建入口。它跳过 vendor/参考文档、代码示例和外部 URL，并拒绝把参考 checkout 当作链接目标；
-不验证标题锚点，也不解析 Rust 语义。CI 在每个构建目标执行该检查及生成图标检查；
-Cargo/Clippy 和原生测试矩阵继续作为编译及平台行为依据。
+类型和构建入口。它也检查带限定路径的 egui 引用是否位于 egui 源码中，并检查其中对 Slint 或旧桥接层的限定路径引用。
+Markdown 检查跳过 vendor 和参考文档、代码示例、外部 URL 和标题锚点，并拒绝链接到参考 checkout。
+CI 在每个构建目标执行该检查及生成图标检查。Rust 语义和依赖由 Cargo 与 Clippy 验证。
 
 较大的测试集放在原 owner 的私有 `tests.rs` 子模块，由一条 `#[cfg(test)] mod tests;` 声明。
 保留平台 cfg 和测试辅助函数的私有边界，不为移动测试扩大运行时 API。环境资料采用当前快照
@@ -128,7 +128,7 @@ cargo run --locked --no-default-features --features egui-preview --bin ax_ssh_eg
 
 默认 `cargo run` 和当前发布打包仍通过 `slint-ui` 使用现有 Slint 可执行程序。修改界面或共享代码时，按 [项目约束](../AGENTS.md#frontend-development-on-the-egui-branch) 单独核对 egui 依赖图并运行 Clippy。
 
-预览可以启动真实的本地终端，也可以点击侧栏中的已保存 SSH 会话连接。已接入标签、窗口缩放、回滚、拖选、复制粘贴和 IME 输入。关闭 SSH 标签即可断开连接。字体使用自带 JetBrains Mono，并用 Maple Mono 和 Nerd Font 补字。已保存服务器旁的 SFTP 按钮打开远端和本地两栏，支持目录导航、远端分页、多选和文件或目录树的批量上传下载。传输区提供批次进度、暂停、继续、取消及重名处理。两栏之间可拖放上传下载。从系统文件管理器拖入后可确认目标并上传。拖出到系统文件管理器、文件编辑和传输恢复仍使用 Slint。Telnet、Serial、原生菜单、终端分屏和内联图像留待后续迁移。焦点、输入法和字符格效果应在原生窗口中与 Slint 对照验收。
+预览可以启动真实的本地终端，也可以点击侧栏中的已保存 SSH 会话连接。已接入标签、窗口缩放、回滚、拖选、复制粘贴和 IME 输入。关闭 SSH 标签即可断开连接。字体使用自带 JetBrains Mono，并用 Maple Mono 和 Nerd Font 补字。已保存服务器旁的 SFTP 按钮打开远端和本地两栏，支持目录导航、远端分页、多选和文件或目录树的批量上传下载。传输区提供批次进度、暂停、继续、取消及重名处理。两栏之间可拖放上传下载。从系统文件管理器拖入后可确认目标并上传。拖出到系统文件管理器、文件编辑和传输恢复仍使用 Slint。macOS 系统菜单和 Windows、Linux 窗口内菜单提供当前可用的会话和工作区命令。Telnet、Serial 和终端分屏留待后续迁移。焦点、输入法和字符格效果应在原生窗口中与 Slint 对照验收。
 
 ## Renderer 选择
 

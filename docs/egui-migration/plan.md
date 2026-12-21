@@ -2,20 +2,24 @@
 
 # egui Migration Plan
 
-As of 2026-12-21, egui supports local PTYs, saved SSH sessions, and independent SFTP tabs. The sidebar can find, switch to, and close connections. The terminal has basic selection, text copy and paste, and IME input. SFTP supports two-pane navigation, remote pagination, bidirectional batches, name-conflict decisions, batch pause and resume, drag-and-drop between panes, and uploads from the system file manager. The tracker records an egui-only build and 31 passing application tests on macOS ARM64. Native window and real-server acceptance is pending. [Preview usage](../usage.md#connect-from-the-egui-preview) · [Implementation record](../project-implementation-tracker/changes/2026/12.md#2026-12-20-egui-侧栏连接导航)
+As of 2026-12-21, egui supports local PTYs, saved SSH sessions, and independent SFTP tabs. The sidebar can find, switch to, and close connections. The terminal has basic selection, text copy and paste, and IME input. SFTP supports two-pane navigation, remote pagination, bidirectional batches, name-conflict decisions, batch pause and resume, drag-and-drop between panes, and uploads from the system file manager. The tracker records an egui-only build and 37 passing application tests on macOS ARM64. Native window and real-server acceptance is pending. [Preview usage](../usage.md#connect-from-the-egui-preview) · [Implementation record](../project-implementation-tracker/changes/2026/12.md#2026-12-20-egui-侧栏连接导航)
 
 ## Implementation Order
 
-Start with E0 and E1 so that the preview reports accurate terminal capabilities and can create and connect to a server entirely in egui. Follow with E2 and E3. E4 file operations can proceed once the E1 connection and authorization workflows are stable. Terminal file links also need the E2 link interaction. All stages are pending. Record implementation and acceptance in the [project tracker](../project-implementation-tracker/current.md).
+Start with E0 and E1 so that the preview reports accurate terminal capabilities and can create and connect to a server entirely in egui. Follow with E2 and E3. E4 file operations can proceed once the E1 connection and authorization workflows are stable. Terminal file links also need the E2 link interaction. E2 has started with Copy, Paste and Select visible text in the terminal context menu. Terminal images now use egui Painter. Native acceptance is pending. Record implementation and acceptance in the [project tracker](../project-implementation-tracker/current.md).
 
 ### E0 Preview Regression Checks and Capability Reporting
 
 - Establish a regression baseline for local PTYs, SSH authentication and disconnect, SFTP panes and drag-and-drop, and sidebar navigation. Complete native window acceptance for those workflows.
-- Tie terminal capability reporting to rendering. The shared transport sets `TERM_PROGRAM=AxSSH-KittyGraphics` for local shells and requests the same variable for SSH. Check the egui identifier and graphics query responses first. Advertise the corresponding capability for egui after E2 rendering passes verification. [Transport program identifier](../../crates/axssh-transport/src/lib.rs) · [egui rendering](../../crates/axssh-app/src/egui_preview/terminal.rs)
+- egui uses `TERM_PROGRAM=AxSSH` for local PTYs and SSH and ignores direct and tmux-wrapped Kitty Graphics. Slint retains its original identity. Both SFTP panes now use the system default application, with temporary copies for remote files.
 
 **Acceptance** covers capability reporting and queries through a local PTY and loopback SSH, plus a regression check of Slint graphics. Check tab focus, IME, basic transfers, and file manager drops in a native window.
 
 ### E1 Sessions, Trust, and Settings
+
+The egui sidebar supports copying, duplicating, and deleting saved servers and groups, creating and renaming groups, and saving basic SSH profile fields. Save & Connect, configuration import, and saving new passwords remain to be migrated.
+
+The Keyboard Shortcuts dialog edits and saves bindings for the available workspace and terminal commands using the existing settings format.
 
 - Migrate the SSH editor and Save & Connect first. Follow with server and group management, AxSSH configuration import and export, OpenSSH configuration import preview, and saved password management.
 - Reuse configuration transactions, credential reads and writes, and the existing host trust flow. First-time persistent trust binds the observed fingerprint. Changed keys require a dedicated confirmation flow. The normal connection path rejects a changed key, and revocation always rejects the connection.
@@ -27,13 +31,15 @@ Start with E0 and E1 so that the preview reports accurate terminal capabilities 
 
 - Migrate TUI mouse and wheel routing, the terminal context menu, and shortcut actions. Connect Kitty/CSI-u press, repeat, release, and modifier events. Check selection, the text clipboard, focus, and IME.
 - Add Ctrl/Cmd-click activation, shell integration, dynamic titles, and bell feedback. Terminal file and directory links use the SFTP routing in E4.
-- Draw Kitty, Sixel, and OSC 1337 images from shared terminal snapshots. Cover the primary screen, alternate screen, and scrollback. Migrate DEC line transforms, fixed-column horizontal scrolling, bidirectional cursor and selection mapping, and existing font and glyph fallback in focused batches.
+- Draw Sixel and OSC 1337 images from shared terminal snapshots. Cover the primary screen, alternate screen, and scrollback. Migrate DEC line transforms, fixed-column horizontal scrolling, bidirectional cursor and selection mapping, and existing font and glyph fallback in focused batches.
 
 **Acceptance** covers tmux, vim, IME, CJK and combining characters, window resizing, and selection in local and SSH terminals. Check key and mouse routing, image placement, and clearing with byte fixtures or real clients. Use the existing scope in the [terminal graphics guide](../usage.md#terminal-graphics) and [P1 plan](../project-implementation-tracker/notes/p1/plan.md).
 
 ### E3 Workspace, Session Lifecycle, and Protocols
 
-- Migrate tab reorder, horizontal and vertical splits, detach and return, and SSH/SFTP companion switching. Stable tab and pane IDs preserve identity, active focus, and worker ownership.
+The Pane menu switches between SSH and SFTP tabs for the same saved profile. It opens the companion if there is room for a new tab.
+
+- Migrate tab reorder, horizontal and vertical splits, and detach and return. Stable tab and pane IDs preserve identity, active focus, and worker ownership.
 - Use the existing workspace format for autosave, open, Save As, and recent workspaces. Restore windows, layouts, bounded terminal history, and SFTP paths. Restored connections use normal authentication and shutdown.
 - Add bounded automatic reconnect and manual recovery. Then connect Telnet and Serial to the editor and terminal adapter, preserving protocol-specific parameters, serial device selection, and cancellation.
 
@@ -56,7 +62,11 @@ Start with E0 and E1 so that the preview reports accurate terminal capabilities 
 
 ### E6 Desktop Integration and Terminal Extensions
 
-- Migrate platform menus, application shortcuts, language selection and translations, About, and diagnostics. Complete system icons, connection latency, keyboard navigation, and accessible labels in the sidebar and tabs.
+The egui sidebar uses the shared icon catalog and saved icon preferences. It shows server details and tab status on hover and supports Shift+F10 on focused menu targets.
+
+The macOS system menu and the in-window menu share actions and shortcut bindings for sessions, editing, the sidebar, and tabs. Terminal copy and paste follow their own bindings, and text fields use platform editing shortcuts.
+
+- Finish migrating application shortcuts and About. Migrate language selection, translations, and diagnostics. Complete system icons, connection latency, keyboard navigation, and accessible labels in the sidebar and tabs.
 - Migrate desktop notification effects, clipboard authorization and confirmation, and file receipt for existing OSC extensions. Complete clipboard image attachments and the SSH microphone bridge. Reuse platform permissions, rate limits, attachment size bounds, and resource cleanup.
 
 **Acceptance** covers native menus and shortcuts, language switching, permission approval and denial, cancellation, and cleanup on close. Verify late effects after a tab switch or connection change. [Extended OSC](../usage.md#extended-osc)
@@ -65,7 +75,8 @@ Start with E0 and E1 so that the preview reports accurate terminal capabilities 
 
 - Run egui-only builds, checks, strict Clippy, and applicable native tests on the existing CI target matrix. Continue checking shared changes and Slint compatibility in the default workspace.
 - Use the actual release paths to verify platform packages, configuration and workspace compatibility, startup and shutdown, real SSH/SFTP, and migrated everyday workflows. Record remaining differences and the release decisions.
-- The default and release entry point is `ax_ssh` (`slint-ui`). A cutover requires a separate architecture and release decision with coordinated packaging and acceptance changes. [Branch and release rules](../../AGENTS.md#frontend-development-on-the-egui-branch)
+- Once the release workflows and targets pass acceptance and the architecture and release decision is recorded, switch `ax_ssh` from `slint-ui` to egui. Keep the executable name and update CI and packaging together. [Branch and release rules](../../AGENTS.md#frontend-development-on-the-egui-branch)
+- After verifying the packaged egui entry, remove `slint-ui`, the legacy `src/app.rs` and `src/app/` bridge, `.slint` files, Slint code generation, and Slint-only rendering code, dependencies, and patches. Preserve shared settings, translations, and assets used by egui. Verify that the normal, build, and dev dependency graphs exclude `slint`, `slint-build`, and `i-slint-*`.
 
 **Acceptance** requires build and package verification for supported release targets. Record native interactions individually and obtain user confirmation for GUI visuals.
 

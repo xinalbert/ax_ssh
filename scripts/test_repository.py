@@ -96,6 +96,37 @@ class RepositoryTests(unittest.TestCase):
             crates.mkdir(parents=True)
             (crates / "lib.rs").write_text("pub fn core_api() {}\n", encoding="utf-8")
             self.assertEqual(repository.validate_source_layout(root), [])
+
+            egui = root / "crates/axssh-app/src/egui_preview/controls.rs"
+            egui.parent.mkdir()
+            egui.write_text(
+                "use eframe::egui;\n// Slint used slint::ComponentHandle.\n",
+                encoding="utf-8",
+            )
+            startup = root / "crates/axssh-desktop/src/egui_main.rs"
+            startup.parent.mkdir()
+            startup.write_text("use eframe::egui;\n", encoding="utf-8")
+            self.assertEqual(repository.validate_source_layout(root), [])
+
+            shared = root / "crates/axssh-app/src/shared.rs"
+            shared.write_text("use eframe::egui::Color32;\n", encoding="utf-8")
+            egui.write_text("use crate::app::AppWindow;\n", encoding="utf-8")
+            startup.write_text("use slint::ComponentHandle;\n", encoding="utf-8")
+            self.assertCountEqual(
+                repository.validate_source_layout(root),
+                [
+                    "crates/axssh-app/src/egui_preview/controls.rs: "
+                    "egui must not reference Slint or its app bridge",
+                    "crates/axssh-app/src/shared.rs: egui code belongs in "
+                    "crates/axssh-app/src/egui_preview",
+                    "crates/axssh-desktop/src/egui_main.rs: "
+                    "egui must not reference Slint or its app bridge",
+                ],
+            )
+            shared.unlink()
+            egui.unlink()
+            startup.unlink()
+
             (crates / "mod.rs").write_text(
                 "slint::include_modules!();\n", encoding="utf-8"
             )

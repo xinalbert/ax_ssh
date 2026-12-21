@@ -11,7 +11,8 @@ project to its reference checkout.
 ## Workflow
 
 1. Read the root `AGENTS.md`, `Cargo.toml`, the relevant source files, and
-   `docs/project-implementation-tracker/project-map.md`.
+   matching rows of `docs/project-implementation-tracker/project-map.md`.
+   Search by affected path or symbol before opening large files.
 2. Read [rust-layout.md](references/rust-layout.md) completely for Cargo, Rust,
    module, API, error, concurrency, or test changes.
 3. Read [egui-guidelines.md](references/egui-guidelines.md) for frontend
@@ -32,6 +33,15 @@ project to its reference checkout.
    cancellation, secret lifetime, and error propagation.
 8. Update paired documentation and full tracker records only when the change
    affects their declared scope.
+
+## Reusable Lessons
+
+When a failure, correction, or surprising behavior may recur, search headings
+and matching lines under `references/lessons/` by symptom, symbol, or feature.
+Read only matching sections and verify them against current source. Keep the
+required workflow references above. Do not load the entire collection or
+follow every link. If a lesson is missing or stale, apply the
+[recording guide](references/recording.md) while the evidence is available.
 
 ## Architecture Decisions
 

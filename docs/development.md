@@ -87,12 +87,12 @@ python3 -m unittest scripts/test_repository.py scripts/test_translations.py scri
 ```
 
 `check_repository.py` checks local Markdown targets and paired Chinese pages,
-modern Rust module filenames, and the unique Slint type/build entries.
-It skips vendor/reference documentation,
-code examples and external URLs, and rejects links into the reference checkout;
-it does not validate heading fragments or parse
-Rust semantics. CI runs it and the generated-icon check on every build target.
-Cargo/Clippy and the existing native test matrix remain authoritative.
+modern Rust module filenames, and the unique Slint type and build entries.
+It checks that qualified egui paths stay in the egui sources and flags qualified
+Slint and legacy bridge paths there. The Markdown check skips vendor and reference
+documentation, code examples, external URLs, and heading fragments. It rejects
+links into the reference checkout. CI runs it and the generated-icon check on
+every build target. Cargo and Clippy validate Rust semantics and dependencies.
 
 Keep larger test suites in their owner's private `tests.rs` child module with
 one `#[cfg(test)] mod tests;` declaration. Preserve platform cfgs and test helper
@@ -153,7 +153,7 @@ cargo run --locked --no-default-features --features egui-preview --bin ax_ssh_eg
 
 The default `cargo run` command and current release packaging use the existing Slint executable through `slint-ui`. Follow the [repository instructions](../AGENTS.md#frontend-development-on-the-egui-branch) for egui-only dependency and lint checks when changing the frontend or shared code.
 
-The preview opens a real local shell and can connect to a saved SSH profile from the sidebar. It provides tabs, window resize, scrollback, drag selection, copy/paste, and an IME input path. Close an SSH tab to disconnect. The preview uses bundled JetBrains Mono with Maple Mono and Nerd Font fallback. The SFTP button beside a saved server opens remote and local directory panes, with navigation, remote pagination, multi-selection, and batch upload and download of files or directory trees. The transfer panel provides batch progress, pause, resume, cancel, and conflict decisions. Drag between file lists for upload or download, or drop local files from the system file manager and confirm the destination to upload. External drag-out, file editing, and transfer recovery remain in Slint. Telnet, Serial, split terminals, native menus, and terminal image rendering are also pending. Compare focus, IME, and grid rendering against Slint in a native window.
+The preview opens a real local shell and can connect to a saved SSH profile from the sidebar. It provides tabs, window resize, scrollback, drag selection, copy/paste, and an IME input path. Close an SSH tab to disconnect. The preview uses bundled JetBrains Mono with Maple Mono and Nerd Font fallback. The SFTP button beside a saved server opens remote and local directory panes, with navigation, remote pagination, multi-selection, and batch upload and download of files or directory trees. The transfer panel provides batch progress, pause, resume, cancel, and conflict decisions. Drag between file lists for upload or download, or drop local files from the system file manager and confirm the destination to upload. External drag-out, file editing, and transfer recovery remain in Slint. The macOS system menu and the in-window menu on Windows and Linux expose the available session and workspace commands. Telnet, Serial, and split terminals are pending. Compare focus, IME, and grid rendering against Slint in a native window.
 
 ## Renderer selection
 

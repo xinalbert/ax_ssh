@@ -39,13 +39,19 @@ axssh-transport  -> axssh-core, axssh-config, axssh-media, axssh-terminal
 
 ## egui 工作区预览
 
-`egui` 分支的新界面功能和迁移工作以 egui 为目标。现有 Slint 前端提供行为参照，当前发行版仍从该入口打包。新增 egui 功能须在关闭 `slint-ui` 时能够构建和验证。共享的应用、领域和传输代码使用自有快照、操作指令和设置类型，与两套 UI 框架解耦。发行入口切换时，同步更新默认可执行程序、打包输入和验证流程。
+egui 在启动终端时禁用 Kitty Graphics，并通过传输层的 `TerminalProgram` 选择 AxSSH 标识。SFTP 文件打开操作由标签持有，远端读取复用会话的限长只读操作。后台任务通过共享的 `file_open` 模块检查文件并调用系统默认应用。
 
-`egui-preview` feature 提供独立的 `ax_ssh_egui` 可执行程序，用当前 AxSSH 工作区评估 egui。`axssh-desktop` 负责进程启动和日志，`axssh-app` 负责 egui 布局、键盘焦点、剪贴板手势和会话协调。默认 `ax_ssh` 入口依赖 `slint-ui`。只启用 `egui-preview` 时，构建图中没有 Slint 的运行时依赖或构建依赖。两个前端共用 `axssh-app` 的会话分组、终端配色和行渲染逻辑。Slint 的富文本转换、字体度量生成和 UI 编译由 `slint-ui` 控制。
+`egui` 分支的新界面功能和迁移工作以 egui 为目标。现有 Slint 前端提供行为参照，当前发行版仍从该入口打包。新增 egui 功能须在关闭 `slint-ui` 时能够构建和验证。共享的应用、领域和传输代码使用自有快照、操作指令和设置类型，与两套 UI 框架解耦。发行切换时，让 `ax_ssh` 使用 egui，同步更新打包输入和验证流程。验证 egui 发行包的入口后，再移除 Slint。 [迁移计划](egui-migration/plan.zh.md#e7-平台验收与发布评估)
 
-预览沿用 Slint 的窗口尺寸、侧栏和标签布局、AxSSH 色板，以及终端字号和行高。它经 `axssh-config` 读取会话配置，可为已保存的 SSH 会话打开终端或独立 SFTP 标签。会话编辑、工作区保存、其他远程协议和自动重连留待后续迁移。
+`egui-preview` feature 提供独立的 `ax_ssh_egui` 可执行程序，用当前 AxSSH 工作区评估 egui。`crates/axssh-desktop/src/egui_main.rs` 负责进程启动和日志。`crates/axssh-app/src/egui_preview.rs` 及其 `egui_preview/` 子模块负责 egui 布局、键盘焦点、剪贴板手势和会话协调。默认 `ax_ssh` 入口依赖 `slint-ui`。只启用 `egui-preview` 时，构建图中没有 Slint 的运行时依赖或构建依赖。两个前端共用 `axssh-app` 的会话分组、终端配色和行渲染逻辑。Slint 的富文本转换、字体度量生成和 UI 编译由 `slint-ui` 控制。
+
+预览沿用 Slint 的窗口尺寸、侧栏和标签布局、AxSSH 色板，以及终端字号和行高。它经 `axssh-config` 读取会话配置，可为已保存的 SSH 会话打开终端或独立 SFTP 标签。工作区保存、其他远程连接协议和自动重连留待后续迁移。
 
 侧栏按已保存的 profile UUID 归组 SSH 和 SFTP 标签，工作区按标签 ID 处理切换和关闭。切换侧栏宽窄模式时保留分组和服务器的展开状态，搜索时临时展开匹配结果。
+
+侧栏菜单和编辑、确认弹窗由 egui 子模块负责。保存会话时，后台任务重新读取配置，通过 `ConfigStore` 校验和写入，成功后再交回侧栏数据。剪贴板导出与 Slint 共用数据格式和脱敏逻辑。删除保存的凭据和配置写入共用一次后台操作，写入失败时恢复凭据。
+
+egui 工作区菜单的命令类型定义在 `egui_preview/menu.rs`。macOS 在主线程安装 AppKit 菜单，并通过有界队列提交命令。窗口内菜单共用命令和启用条件。工作区命令复用现有标签和会话操作，Edit 作用于获得焦点的终端或文本框。
 
 每个终端标签使用有界的命令队列，并接收最新的自有终端快照。后台任务持有 `TerminalModel` 和现有的本地 PTY 或 SSH worker 句柄。输出解析和协议应答独立于帧发布。隐藏标签使用设置中的非焦点发布频率。首帧和退出帧会唤醒窗口，更新侧栏里的连接状态。隐藏标签仅有输出时合并快照，无需唤醒窗口。关闭标签时，UI 释放快照接收端，取消连接流程，并关闭和回收 worker。应用在事件循环退出后等待 worker 清理。
 

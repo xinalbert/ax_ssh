@@ -21,6 +21,8 @@ INLINE_LINK = re.compile(
 )
 REFERENCE_LINK = re.compile(r"^ {0,3}\[[^\]\n]+\]:\s*(<[^>\n]+>|\S+)", re.M)
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+EGUI_PATH = re.compile(r"\b(?:eframe|egui)::")
+SLINT_PATH = re.compile(r"\b(?:slint|i_slint_core|slint_build)::|\b(?:crate|super)::app\b")
 
 
 def markdown_targets(source: str) -> list[str]:
@@ -85,9 +87,11 @@ def validate_markdown(root: Path, paths: list[Path]) -> list[str]:
 
 
 def validate_source_layout(root: Path) -> list[str]:
-    """Check modern module filenames and the unique Slint build/type entry."""
+    """Check module layout, egui source ownership, and the Slint build/type entry."""
     errors: list[str] = []
     include_sites: list[str] = []
+    egui_module = "crates/axssh-app/src/egui_preview"
+    egui_entry = "crates/axssh-desktop/src/egui_main.rs"
     if (root / "src").exists() or (root / "build.rs").exists():
         errors.append("desktop sources and build script belong in crates/axssh-desktop")
     for path in sorted((root / "crates").rglob("*.rs")):
@@ -95,6 +99,14 @@ def validate_source_layout(root: Path) -> list[str]:
         if path.name == "mod.rs":
             errors.append(f"{label}: use foo.rs and foo/ child modules")
         source = path.read_text(encoding="utf-8")
+        is_egui_source = label in {f"{egui_module}.rs", egui_entry} or label.startswith(
+            f"{egui_module}/"
+        )
+        code = "\n".join(line for line in source.splitlines() if not line.lstrip().startswith("//"))
+        if not is_egui_source and EGUI_PATH.search(code):
+            errors.append(f"{label}: egui code belongs in {egui_module}")
+        if is_egui_source and SLINT_PATH.search(code):
+            errors.append(f"{label}: egui must not reference Slint or its app bridge")
         include_sites.extend(
             label
             for _ in re.finditer(r"(?m)^\s*slint::include_modules!\s*\(", source)
@@ -134,7 +146,7 @@ def main() -> int:
         print(error, file=sys.stderr)
     if errors:
         return 1
-    print(f"Checked {len(paths)} Markdown files and Rust/Slint entry boundaries")
+    print(f"Checked {len(paths)} Markdown files and Rust frontend boundaries")
     return 0
 
 
