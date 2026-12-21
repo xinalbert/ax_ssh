@@ -19,11 +19,11 @@ Start with E0 and E1 so that the preview reports accurate terminal capabilities 
 
 The egui sidebar supports copying, duplicating, and deleting saved servers and groups, creating and renaming groups, and saving basic SSH profile fields. Save & Connect, configuration import, and saving new passwords remain to be migrated.
 
-The Keyboard Shortcuts dialog edits and saves bindings for the available workspace and terminal commands using the existing settings format.
+The Settings tab supports category navigation, cross-category search and background saves. General, Appearance, Terminal, SFTP, Workspace, and Shortcuts expose commonly used options.
 
 - Migrate the SSH editor and Save & Connect first. Follow with server and group management, AxSSH configuration import and export, OpenSSH configuration import preview, and saved password management.
 - Reuse configuration transactions, credential reads and writes, and the existing host trust flow. First-time persistent trust binds the observed fingerprint. Changed keys require a dedicated confirmation flow. The normal connection path rejects a changed key, and revocation always rejects the connection.
-- Add Settings, search, live preview, and save. Start with commonly used General, Appearance, Terminal, Workspace, and Shortcuts controls. Add feature-specific controls and labels with E4, E5, and E6.
+- Add live settings preview. Migrate remaining feature settings, including X11 and egui interface localization, with E4, E5, and E6.
 
 **Acceptance** covers creating, saving, and connecting to an SSH server from empty configuration, then using the accepted trust and credentials after restart. Test existing configuration with both frontends, revoked keys, cancellation and late replies, recovery from failed credential writes, and exports without credentials or trust records.
 

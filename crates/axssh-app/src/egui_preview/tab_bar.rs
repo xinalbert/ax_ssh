@@ -419,7 +419,11 @@ impl TabRect {
     ) {
         let ink = if active { colors.text } else { colors.muted };
         let icon = self.body.min + vec2(16.0, 16.0);
-        paint_icon(painter, sidebar, icon, tab.icon, ink);
+        if tab.state.is_some() {
+            paint_icon(painter, sidebar, icon, tab.icon, ink);
+        } else {
+            super::settings::paint_gear(painter, icon, ink);
+        }
         let order_x = self.body.left() + 48.0;
         painter.text(
             pos2(order_x, icon.y),

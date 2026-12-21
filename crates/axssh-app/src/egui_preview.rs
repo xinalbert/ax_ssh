@@ -21,6 +21,7 @@ mod controls;
 mod menu;
 mod saved_sessions;
 mod session;
+mod settings;
 mod sftp;
 mod shortcuts;
 mod sidebar;
@@ -111,6 +112,7 @@ struct Tab {
 enum TabView {
     Terminal(Box<TerminalView>),
     Sftp(Box<sftp::SftpView>),
+    Settings(Box<settings::SettingsView>),
 }
 
 impl Tab {
@@ -118,6 +120,7 @@ impl Tab {
         match &self.view {
             TabView::Terminal(view) => view.title(),
             TabView::Sftp(view) => view.title(),
+            TabView::Settings(_) => "Settings",
         }
     }
 
@@ -125,6 +128,7 @@ impl Tab {
         match &self.view {
             TabView::Terminal(view) => view.close_label(),
             TabView::Sftp(_) => "Disconnect and close SFTP tab",
+            TabView::Settings(_) => "Close Settings tab",
         }
     }
 
@@ -132,6 +136,7 @@ impl Tab {
         let (sftp, state, window_title) = match &self.view {
             TabView::Terminal(view) => (false, Some(view.connection_state()), view.window_title()),
             TabView::Sftp(view) => (true, Some(view.connection_state()), None),
+            TabView::Settings(_) => (false, None, None),
         };
         tab_bar::Entry {
             id: self.id,
@@ -154,6 +159,7 @@ impl Tab {
         match &mut self.view {
             TabView::Terminal(view) => view.disconnect(),
             TabView::Sftp(view) => view.disconnect(),
+            TabView::Settings(_) => {}
         }
     }
 
@@ -161,12 +167,15 @@ impl Tab {
         match &mut self.view {
             TabView::Terminal(view) => view.blur(),
             TabView::Sftp(view) => view.blur(),
+            TabView::Settings(_) => {}
         }
     }
 
     fn request_focus(&mut self) {
-        if let TabView::Terminal(view) = &mut self.view {
-            view.request_focus();
+        match &mut self.view {
+            TabView::Terminal(view) => view.request_focus(),
+            TabView::Settings(view) => view.request_focus(),
+            TabView::Sftp(_) => {}
         }
     }
 
@@ -175,6 +184,7 @@ impl Tab {
         let (kind, state) = match &self.view {
             TabView::Terminal(view) => (Kind::Ssh, view.connection_state()),
             TabView::Sftp(view) => (Kind::Sftp, view.connection_state()),
+            TabView::Settings(_) => return None,
         };
         Some(sidebar::Link {
             id: self.id,
@@ -311,7 +321,7 @@ impl Workspace {
     }
 
     fn can_open_tab(&self) -> bool {
-        self.views.len() < MAX_TABS as usize && self.permits.available_permits() > 0
+        self.permits.available_permits() > 0
     }
 
     fn select(&mut self, id: u64) {
@@ -334,6 +344,12 @@ impl Workspace {
         let Some(index) = self.views.iter().position(|tab| tab.id == id) else {
             return;
         };
+        if let TabView::Settings(view) = &mut self.views[index].view
+            && view.request_close(settings::CloseTarget::Tab)
+        {
+            self.select(id);
+            return;
+        }
         self.views[index].disconnect();
         self.views.remove(index);
         if self.active == Some(id) {
@@ -415,7 +431,9 @@ impl Workspace {
             }
             Some(Action::Activate(id)) => self.select(id),
             Some(Action::Close(id)) => self.close(id),
-            Some(Action::Manage(action)) if !self.menu.dialog_open() => {
+            Some(Action::Manage(action))
+                if !self.settings_save_in_progress() && !self.settings_dialog_open() =>
+            {
                 self.saved_sessions.activate(
                     action,
                     &self.sidebar,
@@ -464,7 +482,7 @@ impl eframe::App for Workspace {
 
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
         self.saved_sessions.poll(&mut self.sidebar, ui.ctx());
-        self.menu.poll_shortcuts(&mut self.settings.shortcuts);
+        self.poll_settings(ui.ctx());
         let palette = self.palette(ui.ctx());
         self.show_menu_bar(ui, &palette);
         self.tabs(ui, &palette);
@@ -472,6 +490,8 @@ impl eframe::App for Workspace {
             .sidebar
             .panel(ui, &palette, self.settings.workspace.sidebar_width);
         sidebar.show(ui, |ui| self.sidebar(ui, &palette));
+        let can_save_settings = !self.saved_sessions.dialog_open();
+        let mut settings_closed = None;
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(color(&palette.background)))
             .show(ui, |ui| {
@@ -485,6 +505,14 @@ impl eframe::App for Workspace {
                             view.show(ui, &self.settings.appearance, &palette)
                         }
                         TabView::Sftp(view) => view.show(ui, &palette),
+                        TabView::Settings(view) => {
+                            settings_closed = view
+                                .show(ui, &palette, &self.sidebar, can_save_settings)
+                                .map(|target| (tab.id, target));
+                            if view.take_save_request() {
+                                view.save(ui.ctx(), &self.config, &self.runtime);
+                            }
+                        }
                     }
                 } else {
                     ui.centered_and_justified(|ui| {
@@ -494,18 +522,17 @@ impl eframe::App for Workspace {
                     });
                 }
             });
+        if let Some((id, target)) = settings_closed {
+            self.close(id);
+            if target == settings::CloseTarget::Window {
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        }
         self.saved_sessions.show(
             ui.ctx(),
             &self.runtime,
             &self.credential_access,
             &self.sidebar,
-        );
-        self.menu.show_dialog(
-            ui.ctx(),
-            &self.settings.shortcuts,
-            color(&palette.overlay),
-            &self.config,
-            &self.runtime,
         );
         self.menu.update_native(
             self.menu_availability(ui.ctx(), self.menu.focus(ui.ctx())),
@@ -519,6 +546,11 @@ pub(super) fn color(value: &str) -> Color32 {
 }
 
 fn configure_style(ctx: &egui::Context, settings: &AppSettings) {
+    apply_theme(ctx, settings);
+    configure_fonts(ctx);
+}
+
+fn apply_theme(ctx: &egui::Context, settings: &AppSettings) {
     let settings = &settings.appearance.theme;
     ctx.set_theme(match settings.mode {
         ThemeMode::System => egui::ThemePreference::System,
@@ -531,6 +563,9 @@ fn configure_style(ctx: &egui::Context, settings: &AppSettings) {
     ] {
         ctx.style_mut_of(theme, |style| controls::apply_theme(style, &palette));
     }
+}
+
+fn configure_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
     let faces = [
         (

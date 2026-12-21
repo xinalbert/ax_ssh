@@ -1,11 +1,9 @@
 //! Workspace commands shared by the system menu and the in-window menu bar.
 
-use axssh_config::config::{ConfigStore, ShortcutSettings};
+use axssh_config::config::ShortcutSettings;
 use eframe::egui::{self, Id, Key, KeyboardShortcut, Modifiers};
-use tokio::runtime::Handle;
 
-use super::{controls, shortcuts};
-use shortcuts::editor::ShortcutEditor;
+use super::{settings::Page, shortcuts};
 
 #[cfg(target_os = "macos")]
 mod macos;
@@ -26,6 +24,7 @@ pub(super) enum Command {
     NextTab,
     CloseTab,
     Minimize,
+    Settings,
     Shortcuts,
     About,
 }
@@ -33,7 +32,7 @@ pub(super) enum Command {
 use Command::*;
 
 const SECTIONS: &[(&str, &[Command])] = &[
-    ("File", &[NewServer, NewGroup]),
+    ("File", &[NewServer, NewGroup, Settings]),
     ("Edit", &[Copy, Paste, SelectAll]),
     ("View", &[ToggleSidebar, FindConnections, Fullscreen]),
     ("Pane", &[LocalShell, SwitchSftp]),
@@ -58,6 +57,7 @@ impl Command {
             NextTab => "Next Tab",
             CloseTab => "Close Current Tab",
             Minimize => "Minimize",
+            Settings => "Settings",
             Shortcuts => "Keyboard Shortcuts",
             About => "About AxSSH",
         }
@@ -114,7 +114,7 @@ impl Command {
             SwitchSftp => &settings.open_sftp,
             Copy => &settings.copy_selection,
             Paste => &settings.paste,
-            Shortcuts => &settings.open_settings,
+            Settings => &settings.open_settings,
             _ => return None,
         })
     }
@@ -127,7 +127,7 @@ pub(super) fn commands() -> impl Iterator<Item = Command> {
 }
 
 pub(super) const EDITABLE_COMMANDS: &[Command] =
-    &[Shortcuts, NewServer, ToggleSidebar, SwitchSftp, Copy, Paste];
+    &[Settings, NewServer, ToggleSidebar, SwitchSftp, Copy, Paste];
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct Availability {
@@ -135,6 +135,7 @@ pub(super) struct Availability {
     has_tab: bool,
     multiple_tabs: bool,
     can_open: bool,
+    saving_settings: bool,
     can_switch_sftp: bool,
     editable: bool,
     text_edit: bool,
@@ -154,6 +155,7 @@ impl Availability {
         !self.modal
             && match command {
                 LocalShell => self.can_open,
+                NewServer | NewGroup => !self.saving_settings,
                 SwitchSftp => self.can_switch_sftp,
                 CloseTab => self.has_tab,
                 PreviousTab | NextTab => self.multiple_tabs,
@@ -207,8 +209,6 @@ fn platform_command() -> Modifiers {
 pub(super) struct Menu {
     #[cfg(target_os = "macos")]
     native: Option<macos::NativeMenu>,
-    dialog: Option<Command>,
-    shortcut_editor: Option<Box<ShortcutEditor>>,
     workspace_focus: Option<Id>,
     bar_rect: Option<egui::Rect>,
     open_popup: Option<Id>,
@@ -253,29 +253,6 @@ impl Menu {
         }
         #[cfg(not(target_os = "macos"))]
         let _ = (availability, settings);
-    }
-
-    pub(super) fn dialog_open(&self) -> bool {
-        self.dialog.is_some()
-    }
-
-    fn open_dialog(&mut self, command: Command, settings: &ShortcutSettings) {
-        self.dialog = Some(command);
-        if command == Shortcuts {
-            self.shortcut_editor = Some(Box::new(ShortcutEditor::new(settings)));
-        }
-    }
-
-    pub(super) fn poll_shortcuts(&mut self, settings: &mut ShortcutSettings) {
-        if let Some(updated) = self
-            .shortcut_editor
-            .as_mut()
-            .and_then(|editor| editor.poll())
-        {
-            *settings = updated;
-            self.shortcut_editor = None;
-            self.dialog = None;
-        }
     }
 
     pub(super) fn focus(&self, ctx: &egui::Context) -> Option<Id> {
@@ -332,42 +309,6 @@ impl Menu {
         });
         self.bar_rect = Some(bar.response.rect);
         picked
-    }
-
-    pub(super) fn show_dialog(
-        &mut self,
-        ctx: &egui::Context,
-        settings: &ShortcutSettings,
-        backdrop: egui::Color32,
-        config: &ConfigStore,
-        runtime: &Handle,
-    ) {
-        let Some(command) = self.dialog else { return };
-        if let Some(editor) = &mut self.shortcut_editor {
-            if editor.show(ctx, settings, backdrop, config, runtime) {
-                self.shortcut_editor = None;
-                self.dialog = None;
-                ctx.request_repaint();
-            }
-            return;
-        }
-        let response = controls::dialog(
-            ctx,
-            Id::new("workspace-menu-dialog"),
-            command.label(),
-            backdrop,
-            |ui| {
-                ui.label("Local shells, SSH connections and SFTP transfers.");
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.button("Close").clicked()
-                })
-                .inner
-            },
-        );
-        if response.inner || response.should_close() {
-            self.dialog = None;
-            ctx.request_repaint();
-        }
     }
 }
 
@@ -472,16 +413,18 @@ impl super::Workspace {
         });
         let text_edit = focus.is_some_and(|id| egui::TextEdit::load_state(ctx, id).is_some());
         Availability {
-            modal: self.menu.dialog_open()
+            modal: self.settings_dialog_open()
                 || self.saved_sessions.dialog_open()
                 || view.is_some_and(|view| match view {
                     super::TabView::Terminal(view) => view.dialog_open(),
                     super::TabView::Sftp(view) => view.dialog_open(),
+                    super::TabView::Settings(_) => false,
                 })
                 || ctx.memory(|memory| memory.top_modal_layer().is_some()),
             has_tab: active.is_some(),
             multiple_tabs: self.views.len() > 1,
             can_open: self.can_open_tab(),
+            saving_settings: self.settings_save_in_progress(),
             can_switch_sftp: self.other_connection().is_some_and(|(profile, kind)| {
                 self.connection_tab(profile, kind).is_some()
                     || (self.can_open_tab() && self.sidebar.profile(profile).is_some())
@@ -547,7 +490,9 @@ impl super::Workspace {
                     }
                 }
             }
-            Shortcuts | About => self.menu.open_dialog(command, &self.settings.shortcuts),
+            Settings => self.open_settings(ctx, Page::General),
+            Shortcuts => self.open_settings(ctx, Page::Shortcuts),
+            About => self.open_settings(ctx, Page::About),
             Copy | Paste | SelectAll => {
                 if let Some(id) = focus {
                     self.edit_from_menu(ctx, id, command);
@@ -594,6 +539,7 @@ impl super::Workspace {
         let kind = match tab.view {
             super::TabView::Terminal(_) => super::Kind::Sftp,
             super::TabView::Sftp(_) => super::Kind::Ssh,
+            super::TabView::Settings(_) => return None,
         };
         Some((tab.profile_id?, kind))
     }

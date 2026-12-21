@@ -19,9 +19,11 @@ cargo run --locked
 
 SSH 提示和 SFTP 拖入确认的主操作都在弹窗右下角，旁边是 **Cancel**。按 Esc 可取消。
 
-macOS 使用系统菜单栏，Windows 和 Linux 使用窗口顶部菜单。**File** 可新建 SSH 服务器和分组。**Edit** 跟随当前输入框或终端焦点，终端里的 **Select All** 选中当前可见文本。**View** 可切换侧栏和全屏，按 `Cmd/Ctrl+Shift+L` 可聚焦连接搜索。**Pane** 可用 `Cmd/Ctrl+Shift+T` 新开本地 Shell，也可在同一已保存连接的 SSH 和 SFTP 标签间切换。**Window** 可切换、关闭标签或最小化窗口。其他设置页、工作区打开和保存、配置导入及端口转发等 SSH 工具在发行版中提供。
+macOS 使用系统菜单栏，Windows 和 Linux 使用窗口顶部菜单。**File** 可新建 SSH 服务器和分组。**Edit** 跟随当前输入框或终端焦点，终端里的 **Select All** 选中当前可见文本。**View** 可切换侧栏和全屏，按 `Cmd/Ctrl+Shift+L` 可聚焦连接搜索。**Pane** 可用 `Cmd/Ctrl+Shift+T` 新开本地 Shell，也可在同一已保存连接的 SSH 和 SFTP 标签间切换。**Window** 可切换、关闭标签或最小化窗口。工作区打开和保存、配置导入及端口转发等 SSH 工具在发行版中提供。
 
-打开 **Help > Keyboard Shortcuts**，或按 `Cmd/Ctrl+,`，可查看固定快捷键，并修改打开此窗口、新建 SSH 服务器、切换侧栏、切换 SSH/SFTP、终端复制和粘贴的绑定。点击 **Save** 后立即生效。macOS 终端默认用 `Cmd+C` 复制、`Cmd+V` 粘贴，Windows 和 Linux 默认用 `Ctrl+Shift+C`、`Ctrl+Shift+V`。文本框使用系统编辑快捷键。终端里即使有选区，默认的 `Ctrl+C` 仍会发送中断。在 Windows 和 Linux 上，默认的 `Ctrl+V` 也交给 Shell 处理。剪贴板为空时，按住 `Ctrl` 再松开 `V`。
+用 **File > Settings** 或 `Cmd/Ctrl+,` 打开设置标签，可在顶部搜索所有分类。修改后点 **Save** 写入共享配置，点 **Revert** 放弃草稿。主题、图标和栏宽保存后立即更新，新开的终端和 SFTP 标签读取保存后的默认值。语言和记住密码的默认存储方式供发布版使用，X11 转发也在发布版配置。
+
+打开 **Help > Keyboard Shortcuts** 直接进入 **Settings > Shortcuts**，可查看固定快捷键，并修改打开设置、新建 SSH 服务器、切换侧栏、切换 SSH/SFTP、终端复制和粘贴的绑定。macOS 终端默认用 `Cmd+C` 复制、`Cmd+V` 粘贴，Windows 和 Linux 默认用 `Ctrl+Shift+C`、`Ctrl+Shift+V`。文本框使用系统编辑快捷键。终端里即使有选区，默认的 `Ctrl+C` 仍会发送中断。在 Windows 和 Linux 上，默认的 `Ctrl+V` 也交给 Shell 处理。剪贴板为空时，按住 `Ctrl` 再松开 `V`。
 
 在运行中的本地或 SSH 终端里右键单击，可复制选区或粘贴文本。**Select visible text** 只选中当前可见的文本，不包含屏幕外的滚动历史。
 

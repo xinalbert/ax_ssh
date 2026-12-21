@@ -296,6 +296,14 @@ impl Sidebar {
             )
     }
 
+    pub(super) fn set_width(&self, ctx: &egui::Context, width: u16) {
+        let id = egui::Id::new("session_navigation");
+        if let Some(mut state) = egui::containers::panel::PanelState::load(ctx, id) {
+            state.outer_rect.set_width(f32::from(width));
+            ctx.data_mut(|data| data.insert_persisted(id, state));
+        }
+    }
+
     pub(super) fn profile(&self, id: Uuid) -> Option<&SessionProfile> {
         self.groups
             .iter()
