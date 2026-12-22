@@ -1646,10 +1646,10 @@ Slint 只提交当前注册表内的临时选择索引；应用 bridge 在 block
 进程级内嵌 locale，并同步所有存活主窗口与独立窗口。普通 Settings 预览/保存保留最后提交的
 语言，避免并发预览覆盖。远端 Terminal 内容、用户值、日志和运行时技术错误详情不进入翻译键。
 
-egui 工作区从 `translations/<locale>/egui.ftl` 内嵌设置页的 Fluent 目录。
-`egui_preview/i18n.rs` 持有当前语言和英文资源，沿用同一配置值及语言匹配规则。
-后台保存提交成功后，工作区在 UI 线程应用选中的语言。搜索匹配当前语言及英文消息，
-控件在语言切换前后使用固定的消息 ID。
+egui 工作区从 `translations/<locale>/egui.ftl` 内嵌 Fluent 目录，由配置层解析语言和别名。
+`egui_preview/i18n.rs` 通过 egui 上下文共享当前语言资源，缺少的消息逐条回退到英文。
+后台保存提交成功后，工作区在 UI 线程替换语言资源并更新 macOS 原生菜单文案。
+设置搜索匹配当前语言及英文消息，消息 ID、菜单命令标识和快捷键在切换语言时保持稳定。
 
 发行自动化只拥有发行元数据，不拥有应用运行时状态。发布者在默认分支创建 annotated 日期 tag：当天首发
 公开 tag 为 `YYYY-MM-DD`，正整数修订后缀形成 `YYYY-MM-DD-N`。基础日期映射为 Cargo/Debian 的

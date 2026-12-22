@@ -5,7 +5,7 @@ use uuid::Uuid;
 use super::{color, sidebar::State, ssh_prompt::ConnectionPrompt};
 use browser::Pane;
 use directory::Side;
-use drag::{DropChoice, DroppedUpload};
+use drag::{DropChoice, DropNotice, DroppedUpload};
 use widgets::region;
 use worker::Intent;
 
@@ -34,7 +34,7 @@ pub(super) struct SftpView {
     transfer_filter: transfer_panel::Filter,
     split: split::Split,
     dropped_upload: Option<DroppedUpload>,
-    drop_notice: Option<String>,
+    drop_notice: Option<DropNotice>,
 }
 
 impl SftpView {
@@ -89,8 +89,7 @@ impl SftpView {
 
     pub(super) fn receive_native_drop(&mut self, files: &[egui::DroppedFileHandle]) {
         if self.dropped_upload.is_some() {
-            self.drop_notice =
-                Some("Confirm or cancel the pending upload before dropping more items.".into());
+            self.drop_notice = Some(DropNotice::PendingUpload);
             return;
         }
         let Some(session) = self.session.as_ref() else {
@@ -106,14 +105,14 @@ impl SftpView {
                 self.drop_notice = None;
                 self.queue_busy = false;
             }
-            Some(Err(error)) => self.drop_notice = Some(error.to_string()),
-            None => {
-                self.drop_notice = Some("Open a remote directory before dropping files.".into())
-            }
+            Some(Err(notice)) => self.drop_notice = Some(notice),
+            None => self.drop_notice = Some(DropNotice::NoDirectory),
         }
     }
 
     pub(super) fn show(&mut self, ui: &mut egui::Ui, palette: &ThemePalette) {
+        let locale = super::i18n::Localizer::current(ui.ctx());
+        let busy = locale.text("sftp-busy");
         let Some(session) = self.session.as_mut() else {
             return;
         };
@@ -143,9 +142,10 @@ impl SftpView {
             .is_some_and(|upload| !upload.matches(&frame))
         {
             self.dropped_upload = None;
-            self.drop_notice = Some("The upload destination changed. Drop the files again.".into());
+            self.drop_notice = Some(DropNotice::DestinationChanged);
         }
         let confirming_drop = self.dropped_upload.is_some();
+        let drop_notice = self.drop_notice.map(|notice| notice.text(&locale));
         let transfer_idle = frame.batch.is_none() && !confirming_drop;
 
         let intent = ui
@@ -154,9 +154,8 @@ impl SftpView {
                 for message in [
                     frame.error.as_deref(),
                     frame.open_message.as_deref(),
-                    (self.queue_busy && !confirming_drop)
-                        .then_some("SFTP is busy. Try the action again."),
-                    self.drop_notice.as_deref().filter(|_| !confirming_drop),
+                    (self.queue_busy && !confirming_drop).then_some(busy.as_ref()),
+                    drop_notice.as_deref().filter(|_| !confirming_drop),
                 ]
                 .into_iter()
                 .flatten()
@@ -215,7 +214,7 @@ impl SftpView {
                 self.id,
                 self.prompt.endpoint(),
                 self.queue_busy,
-                self.drop_notice.as_deref(),
+                drop_notice.as_deref(),
                 color(&palette.overlay),
             ) {
                 Some(DropChoice::Upload) => {

@@ -491,8 +491,15 @@ impl Workspace {
                     .settings
                     .ui_language
                     .resolved_locale(sys_locale::get_locale().as_deref());
-                if let Err(error) = self.locale.set_locale(locale) {
-                    tracing::error!(%error, "Cannot apply the saved interface language");
+                match Localizer::new(locale) {
+                    Ok(locale) => {
+                        self.locale = std::sync::Arc::new(locale);
+                        self.locale.install(ctx);
+                        self.menu.relabel(&self.locale);
+                    }
+                    Err(error) => {
+                        tracing::error!(%error, "Cannot apply the saved interface language")
+                    }
                 }
             }
             if saved.settings.appearance.theme != self.settings.appearance.theme {

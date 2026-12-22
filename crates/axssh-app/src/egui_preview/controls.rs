@@ -118,7 +118,13 @@ pub(super) fn dialog_actions(
     confirm_label: &str,
     confirm_enabled: bool,
 ) -> Option<DialogAction> {
-    dialog_actions_with_cancel(ui, confirm_label, confirm_enabled, "Cancel")
+    let locale = super::i18n::Localizer::current(ui.ctx());
+    dialog_actions_with_cancel(
+        ui,
+        confirm_label,
+        confirm_enabled,
+        &locale.text("settings-cancel"),
+    )
 }
 
 pub(super) fn dialog_actions_with_cancel(

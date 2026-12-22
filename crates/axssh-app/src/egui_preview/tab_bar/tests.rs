@@ -9,9 +9,9 @@ fn tabs(count: u64) -> Vec<Entry<'static>> {
     (1..=count)
         .map(|id| Entry {
             id,
-            title: "Long tab title with an ellipsis",
+            title: "Long tab title with an ellipsis".into(),
             window_title: None,
-            close_label: "Close tab",
+            close_label: "Close tab".into(),
             icon: None,
             system_release: None,
             state: Some(State::Connected),

@@ -1,3 +1,4 @@
+use crate::egui_preview::i18n::Localizer;
 use eframe::egui::{
     self, Popup, PopupCloseBehavior, Rect, RectAlign, ScrollArea, Stroke, TextEdit, Ui, pos2, vec2,
 };
@@ -15,11 +16,13 @@ pub(super) fn show(
     filter: &mut String,
     can_open: bool,
 ) -> Option<Action> {
+    let locale = Localizer::current(ui.ctx());
+    let open_connection = locale.text("tab-open-connection");
     let add = button(
         ui,
         rect,
         ui.id().with("open_connection"),
-        "Open saved connection",
+        &open_connection,
         can_open,
     );
     let popup_id = Popup::default_response_id(&add);
@@ -43,9 +46,9 @@ pub(super) fn show(
         .vline(center.x, center.y - 3.8..=center.y + 3.8, stroke);
     if !open {
         add.clone().on_hover_text(if can_open {
-            "Open saved connection"
+            open_connection.clone()
         } else {
-            "All session slots are in use"
+            locale.text("tab-limit")
         });
     }
 
@@ -63,15 +66,23 @@ pub(super) fn show(
             let search = ui.add(
                 TextEdit::singleline(filter)
                     .desired_width(f32::INFINITY)
-                    .hint_text("Search connections...")
+                    .hint_text(locale.text("sidebar-search"))
                     .char_limit(128),
             );
             if clicked && !open {
                 search.request_focus();
             }
             let query = filter.trim().to_lowercase();
-            let local = "local shell open a new local shell".contains(&query);
-            let rows = sidebar.connection_options(&query).collect::<Vec<_>>();
+            let local_title = locale.text("sidebar-local-shell");
+            let local_detail = locale.text("sidebar-local-description");
+            let local = format!("{local_title} {local_detail}")
+                .to_lowercase()
+                .contains(&query)
+                || "local shell open a new local shell".contains(&query);
+            let ungrouped = locale.text("sidebar-ungrouped").to_lowercase();
+            let rows = sidebar
+                .connection_options(&query, &ungrouped)
+                .collect::<Vec<_>>();
             let row_count = rows.len() + usize::from(local);
             let mut action = None;
             if search.lost_focus()
@@ -85,7 +96,7 @@ pub(super) fn show(
                 };
             }
             if row_count == 0 {
-                ui.label("No matching connections");
+                ui.label(locale.text("sidebar-no-results"));
             } else {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 ScrollArea::vertical()
@@ -105,8 +116,8 @@ pub(super) fn show(
                                     Action::Connect(row.id),
                                 ),
                                 None => (
-                                    "Local Shell",
-                                    "Open a new local shell",
+                                    local_title.as_ref(),
+                                    local_detail.as_ref(),
                                     sidebar.tab_icon(None),
                                     ui.id().with("local_shell"),
                                     Action::LocalShell,

@@ -208,26 +208,28 @@ impl SavedSessions {
         credential_access: &Arc<Semaphore>,
         sidebar: &Sidebar,
     ) {
+        let locale = super::i18n::Localizer::current(ctx);
         let backdrop = egui::Color32::from_black_alpha(100);
         let id = egui::Id::new("saved-session-dialog");
         if self.pending.is_some() {
             if ctx.input(|input| input.viewport().close_requested()) {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             }
-            controls::dialog(ctx, id, "Saved Sessions", backdrop, |ui| {
+            controls::dialog(ctx, id, locale.text("saved-sessions"), backdrop, |ui| {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label("Applying action…");
+                    ui.label(locale.text("saved-applying"));
                 });
             });
             return;
         }
         if self.dialog.is_none() {
             if let Some(error) = &self.error {
-                let response = controls::dialog(ctx, id, "Saved Sessions", backdrop, |ui| {
-                    ui.label(error);
-                    ui.button("Close").clicked()
-                });
+                let response =
+                    controls::dialog(ctx, id, locale.text("saved-sessions"), backdrop, |ui| {
+                        ui.label(error);
+                        ui.button(locale.text("action-close")).clicked()
+                    });
                 if response.inner || response.should_close() {
                     self.error = None;
                 }
@@ -238,17 +240,23 @@ impl SavedSessions {
             return;
         };
         let focus_name = std::mem::take(&mut self.focus_name);
-        let response = controls::dialog(ctx, id, dialog.title(), backdrop, |ui| {
-            egui::ScrollArea::vertical()
-                .max_height((ctx.content_rect().height() - 136.0).max(72.0))
-                .show(ui, |ui| {
-                    dialog.fields(ui, sidebar, focus_name);
-                    if let Some(error) = &self.error {
-                        ui.colored_label(ui.visuals().error_fg_color, error);
-                    }
-                });
-            controls::dialog_actions(ui, dialog.confirm_label(), true)
-        });
+        let response = controls::dialog(
+            ctx,
+            id,
+            locale.text(dialog.title_message()),
+            backdrop,
+            |ui| {
+                egui::ScrollArea::vertical()
+                    .max_height((ctx.content_rect().height() - 136.0).max(72.0))
+                    .show(ui, |ui| {
+                        dialog.fields(ui, sidebar, focus_name);
+                        if let Some(error) = &self.error {
+                            ui.colored_label(ui.visuals().error_fg_color, error);
+                        }
+                    });
+                controls::dialog_actions(ui, &locale.text(dialog.confirm_message()), true)
+            },
+        );
         match response.inner {
             Some(DialogAction::Confirm) => match dialog.operation() {
                 Ok(operation) => self.submit(operation, ctx, runtime, credential_access),
@@ -267,45 +275,50 @@ impl SavedSessions {
 }
 
 impl Dialog {
-    fn title(&self) -> &'static str {
+    fn title_message(&self) -> &'static str {
         match self {
-            Self::Group { previous: None, .. } => "New Group",
-            Self::Group { .. } => "Rename Group",
-            Self::DeleteGroup(_) => "Delete Group",
-            Self::Server(editor) if editor.expected.is_none() => "New SSH Server",
-            Self::Server(_) => "Edit Server",
-            Self::DeleteServer(_) => "Delete Server",
+            Self::Group { previous: None, .. } => "shortcut-new-group",
+            Self::Group { .. } => "sidebar-rename-group",
+            Self::DeleteGroup(_) => "sidebar-delete-group",
+            Self::Server(editor) if editor.expected.is_none() => "shortcut-new-server",
+            Self::Server(_) => "sidebar-edit-server",
+            Self::DeleteServer(_) => "sidebar-delete-server",
         }
     }
 
-    fn confirm_label(&self) -> &'static str {
+    fn confirm_message(&self) -> &'static str {
         match self {
-            Self::DeleteGroup(_) | Self::DeleteServer(_) => "Delete",
-            _ => "Save",
+            Self::DeleteGroup(_) | Self::DeleteServer(_) => "saved-delete",
+            _ => "settings-save",
         }
     }
 
     fn fields(&mut self, ui: &mut egui::Ui, sidebar: &Sidebar, focus_name: bool) {
+        let locale = super::i18n::Localizer::current(ui.ctx());
         match self {
             Self::Group { name, .. } => {
-                let name = editor::field(ui, "Group name", name, 64);
+                let name = editor::field(ui, &locale.text("saved-group-name"), name, 64);
                 if focus_name {
                     name.request_focus();
                 }
             }
             Self::Server(editor) => editor.fields(ui, sidebar, focus_name),
             Self::DeleteGroup(name) => {
-                ui.label(format!(
-                    "Delete {name}? Its servers will move to Ungrouped."
+                ui.label(locale.with(
+                    "saved-delete-group-confirm",
+                    [("name", name.as_str().into())],
                 ));
             }
             Self::DeleteServer(profile) => {
-                ui.label(format!("Delete the saved server {}?", profile.name));
+                ui.label(locale.with(
+                    "saved-delete-server-confirm",
+                    [("name", profile.name.as_str().into())],
+                ));
                 if profile
                     .ssh()
                     .is_some_and(|ssh| ssh.credential_storage.is_some())
                 {
-                    ui.label("The saved password for this server will also be removed.");
+                    ui.label(locale.text("saved-delete-password-notice"));
                 }
             }
         }

@@ -1,3 +1,4 @@
+use crate::egui_preview::i18n::Localizer;
 use std::collections::HashSet;
 
 use axssh_config::config::ThemePalette;
@@ -47,6 +48,7 @@ impl Pane {
         transfer_idle: bool,
         palette: &ThemePalette,
     ) -> PaneOutput {
+        let locale = Localizer::current(ui.ctx());
         let (directory, target) = match side {
             Side::Local => (&frame.local, &frame.remote),
             Side::Remote => (&frame.remote, &frame.local),
@@ -99,7 +101,7 @@ impl Pane {
             all_selected && selectable,
             selectable,
             !all_selected && !self.selected.is_empty(),
-            "Select all files",
+            &locale.text("sftp-select-all"),
             palette,
         ) {
             self.selected.clear();
@@ -116,7 +118,10 @@ impl Pane {
         columns.paint(
             &header_ui,
             header,
-            ["Name", "Size", "Modified"],
+            ["file-name", "file-size", "file-modified"]
+                .map(|key| locale.text(key))
+                .each_ref()
+                .map(|label| label.as_ref()),
             palette,
             true,
         );
@@ -198,7 +203,8 @@ impl Pane {
                             selected,
                             ready && entry.transferable(),
                             false,
-                            &format!("Select {}", entry.name),
+                            &locale
+                                .with("sftp-select-file", [("name", entry.name.as_str().into())]),
                             palette,
                         ) {
                             self.pick(
@@ -246,9 +252,9 @@ impl Pane {
                         });
                         response.context_menu(|ui| {
                             let label = if entry.directory {
-                                "Open folder"
+                                locale.text("sftp-open-folder")
                             } else {
-                                "Open file"
+                                locale.text("sftp-open-file")
                             };
                             if ui
                                 .add_enabled(
@@ -260,7 +266,7 @@ impl Pane {
                                 intent = open_entry(side, entry);
                                 ui.close();
                             }
-                            if ui.button("Copy path").clicked() {
+                            if ui.button(locale.text("sftp-copy-path")).clicked() {
                                 ui.ctx().copy_text(entry.path.clone());
                                 ui.close();
                             }
@@ -270,7 +276,12 @@ impl Pane {
             });
 
         if entries.is_empty() && ready && !directory.listing.path.is_empty() {
-            empty(ui, list, "No items", color(&palette.muted));
+            empty(
+                ui,
+                list,
+                &locale.text("sftp-no-items"),
+                color(&palette.muted),
+            );
         }
         let mut footer_ui = region(ui, footer, "sftp-file-footnote");
         self.footer(
@@ -319,6 +330,7 @@ impl Pane {
         palette: &ThemePalette,
         intent: &mut Option<Intent>,
     ) {
+        let locale = Localizer::current(ui.ctx());
         let rect = ui.max_rect();
         ui.painter()
             .rect_filled(rect, 0, color(&palette.background));
@@ -327,21 +339,35 @@ impl Pane {
         if directory.listing.has_more {
             let more = right_part(controls, 82.0);
             details.max.x = more.left() - 4.0;
-            if button(ui, more, "Load more", directory.pending.is_none(), false).clicked() {
+            if button(
+                ui,
+                more,
+                &locale.text("sftp-load-more"),
+                directory.pending.is_none(),
+                false,
+            )
+            .clicked()
+            {
                 *intent = Some(Intent::Navigate(side, Navigate::More));
             }
         }
         let caption = if let Some(error) = &directory.error {
-            error.clone()
+            error.as_str().into()
         } else if directory.pending.is_some() {
-            "Loading directory…".into()
+            locale.text("sftp-loading")
         } else if self.selected.is_empty() {
-            format!("{} items", entries.len())
+            locale.with("sftp-items", [("count", entries.len().into())])
         } else {
-            format!("{} items · {} selected", entries.len(), self.selected.len())
+            locale.with(
+                "sftp-items-selected",
+                [
+                    ("count", entries.len().into()),
+                    ("selected", self.selected.len().into()),
+                ],
+            )
         };
         let caption = if directory.listing.truncated {
-            format!("{caption} · Listing limit reached")
+            format!("{caption} · {}", locale.text("sftp-list-limit")).into()
         } else {
             caption
         };

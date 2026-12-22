@@ -1,3 +1,4 @@
+use crate::egui_preview::i18n::Localizer;
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Rect};
 use zeroize::Zeroizing;
 
@@ -42,7 +43,7 @@ impl ConnectionPrompt {
                 painter.text(
                     rect.center(),
                     Align2::CENTER_CENTER,
-                    status,
+                    Localizer::current(painter.ctx()).text(status),
                     FontId::monospace(13.0),
                     text,
                 );
@@ -72,22 +73,23 @@ impl ConnectionPrompt {
             self.reset();
             self.previous_id = Some(challenge.id);
         }
+        let locale = Localizer::current(ctx);
         let id = egui::Id::new(("ssh-connection", tab, challenge.id));
-        let response = dialog(ctx, id, "SSH connection", backdrop, |ui| {
+        let response = dialog(ctx, id, locale.text("ssh-connection"), backdrop, |ui| {
             ui.weak(&self.ui.endpoint);
             match &challenge.kind {
                 ChallengeKind::HostKey(fingerprint) => {
-                    ui.label(
-                        "Verify this fingerprint with the server administrator before connecting.",
-                    );
+                    ui.label(locale.text("ssh-verify-fingerprint"));
                     ui.monospace(fingerprint);
-                    dialog_actions(ui, "Trust once and connect", true).map(|action| match action {
-                        DialogAction::Confirm => Decision::ConfirmHost,
-                        DialogAction::Cancel => Decision::Cancel,
+                    dialog_actions(ui, &locale.text("ssh-trust-once"), true).map(|action| {
+                        match action {
+                            DialogAction::Confirm => Decision::ConfirmHost,
+                            DialogAction::Cancel => Decision::Cancel,
+                        }
                     })
                 }
-                ChallengeKind::Secret { kind, message } => {
-                    self.show_secret(ui, *kind, message, first_frame)
+                ChallengeKind::Secret { kind, message_id } => {
+                    self.show_secret(ui, *kind, message_id, first_frame)
                 }
             }
         });
@@ -103,18 +105,19 @@ impl ConnectionPrompt {
         &mut self,
         ui: &mut egui::Ui,
         kind: SecretKind,
-        message: &str,
+        message_id: &str,
         first_frame: bool,
     ) -> Option<Decision> {
-        ui.label(message);
+        let locale = Localizer::current(ui.ctx());
+        ui.label(locale.text(message_id));
         let label = match kind {
-            SecretKind::Password => "SSH password",
-            SecretKind::VaultPassword => "Vault password",
-            SecretKind::Passphrase => "Private key passphrase",
+            SecretKind::Password => "ssh-password",
+            SecretKind::VaultPassword => "ssh-vault-password",
+            SecretKind::Passphrase => "ssh-key-passphrase",
         };
         let mut output = egui::TextEdit::singleline(&mut *self.secret)
             .password(true)
-            .hint_text(label)
+            .hint_text(locale.text(label))
             .desired_width(f32::INFINITY)
             .char_limit(4096)
             .show(ui);
@@ -127,10 +130,14 @@ impl ConnectionPrompt {
         let enter =
             output.response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
         let vault = kind == SecretKind::VaultPassword;
-        let use_server_password = vault && ui.button("Use SSH password instead").clicked();
+        let use_server_password = vault && ui.button(locale.text("ssh-use-password")).clicked();
         let supplied = !self.secret.is_empty();
-        let submit = if vault { "Unlock" } else { "Connect" };
-        let action = dialog_actions(ui, submit, supplied);
+        let submit = if vault {
+            "ssh-unlock"
+        } else {
+            "action-connect"
+        };
+        let action = dialog_actions(ui, &locale.text(submit), supplied);
         if (supplied && enter) || action == Some(DialogAction::Confirm) {
             Some(Decision::Secret(std::mem::take(&mut self.secret)))
         } else if use_server_password {

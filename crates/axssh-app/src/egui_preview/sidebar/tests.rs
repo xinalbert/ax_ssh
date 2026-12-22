@@ -31,8 +31,8 @@ fn duplicate_names_route_links_by_profile_and_keep_tab_ids() {
         link(82, 3, first, Kind::Sftp),
         link(83, 4, second, Kind::Ssh),
     ];
-    let production = sidebar.groups[0].matching_servers("", &links);
-    let staging = sidebar.groups[1].matching_servers("", &links);
+    let production = sidebar.groups[0].matching_servers("", true, &links);
+    let staging = sidebar.groups[1].matching_servers("", true, &links);
     assert_eq!(
         production[0]
             .children
@@ -52,7 +52,7 @@ fn duplicate_names_route_links_by_profile_and_keep_tab_ids() {
         link(82, 2, first, Kind::Sftp),
         link(83, 3, second, Kind::Ssh),
     ];
-    let production = sidebar.groups[0].matching_servers("", &links_after_close);
+    let production = sidebar.groups[0].matching_servers("", true, &links_after_close);
     assert_eq!(production[0].children[0].number, 2);
     assert_eq!(production[0].children[0].id, 82);
 }
@@ -61,23 +61,32 @@ fn duplicate_names_route_links_by_profile_and_keep_tab_ids() {
 fn search_includes_group_and_addresses_and_limits_a_tab_only_match() {
     let (sidebar, first, _) = sidebar_with_profiles();
     let production = &sidebar.groups[0];
-    assert_eq!(production.matching_servers("production", &[]).len(), 1);
     assert_eq!(
-        production.matching_servers("192.168.1.202", &[])[0]
+        production
+            .matching_servers(
+                "production",
+                production.matches_query("production", "ungrouped"),
+                &[]
+            )
+            .len(),
+        1
+    );
+    assert_eq!(
+        production.matching_servers("192.168.1.202", false, &[])[0]
             .server
             .profile
             .id,
         first
     );
     assert_eq!(
-        production.matching_servers("192.*.1.202", &[])[0]
+        production.matching_servers("192.*.1.202", false, &[])[0]
             .server
             .endpoint,
         "al*ce@192.*.1.202:22"
     );
     assert!(
         sidebar.groups[1]
-            .matching_servers("192.*.1.202", &[])
+            .matching_servers("192.*.1.202", false, &[])
             .is_empty()
     );
 
@@ -102,16 +111,40 @@ fn search_includes_group_and_addresses_and_limits_a_tab_only_match() {
         },
     ];
     for query in ["sftp", "#2"] {
-        let rows = production.matching_servers(query, &links);
+        let rows = production.matching_servers(query, false, &links);
         assert_eq!(rows[0].children.len(), 1);
         assert_eq!(rows[0].children[0].id, 3);
     }
     assert_eq!(
-        production.matching_servers("database", &links)[0]
+        production.matching_servers("database", false, &links)[0]
             .children
             .len(),
         2
     );
+}
+
+#[test]
+fn ungrouped_search_accepts_the_active_language_and_english() {
+    let profile = SessionProfile::new("Database", "db.example.com", "alice");
+    let id = profile.id;
+    let sidebar = Sidebar::new(&SessionStore {
+        sessions: vec![profile],
+        ..SessionStore::default()
+    });
+    let locale = super::super::i18n::Localizer::new("zh-CN").unwrap();
+    let ungrouped = locale.text("sidebar-ungrouped").to_lowercase();
+    let group = &sidebar.groups[0];
+    for query in [ungrouped.as_str(), "ungrouped"] {
+        assert!(group.matches_query(query, &ungrouped));
+        assert_eq!(
+            sidebar
+                .connection_options(query, &ungrouped)
+                .next()
+                .unwrap()
+                .id,
+            id
+        );
+    }
 }
 
 #[test]
@@ -414,7 +447,7 @@ async fn closing_a_tab_by_id_preserves_the_other_active_tab() {
     let mut workspace = Workspace {
         menu: Default::default(),
         terminal_keys: Default::default(),
-        locale: super::super::i18n::Localizer::new("en").unwrap(),
+        locale: super::super::i18n::Localizer::new("en").unwrap().into(),
         settings,
         config: axssh_config::config::ConfigStore::new(""),
         sidebar,

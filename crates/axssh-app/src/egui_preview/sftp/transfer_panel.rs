@@ -1,3 +1,4 @@
+use crate::egui_preview::i18n::Localizer;
 use axssh_config::config::ThemePalette;
 use axssh_transport::sftp::{SftpConflictChoice, SftpTransferAction};
 use eframe::egui::{self, Rect, pos2, vec2};
@@ -36,6 +37,7 @@ pub(super) fn show(
     apply_to_batch: &mut bool,
     palette: &ThemePalette,
 ) -> Option<Intent> {
+    let locale = Localizer::current(ui.ctx());
     let bounds = ui.max_rect();
     ui.painter().rect_filled(bounds, 0, color(&palette.panel));
     let toolbar = band(bounds, bounds.top(), TOOLBAR);
@@ -94,9 +96,18 @@ pub(super) fn show(
     columns.paint(
         ui,
         header,
-        ["Name", "Status", "Size", "Speed", "ETA"],
+        [
+            "file-name",
+            "transfer-status",
+            "file-size",
+            "transfer-speed",
+            "transfer-eta",
+        ]
+        .map(|key| locale.text(key))
+        .each_ref()
+        .map(|label| label.as_ref()),
         palette,
-        true,
+        RowStyle::Header,
     );
     bottom_rule(ui, header, color(&palette.border));
 
@@ -123,14 +134,14 @@ pub(super) fn show(
     if count == 0 {
         let text = match *filter {
             Filter::Active if frame.batch.as_ref().is_some_and(|batch| batch.discovering) => {
-                "Scanning local files…"
+                "transfer-scanning"
             }
-            Filter::Active if active_count > 0 => "Waiting for transfer tasks…",
-            Filter::Active => "No transfers in progress",
-            Filter::Failed => "No failed transfers",
-            Filter::Success => "No successful transfers",
+            Filter::Active if active_count > 0 => "transfer-waiting",
+            Filter::Active => "transfer-no-active",
+            Filter::Failed => "transfer-no-failed",
+            Filter::Success => "transfer-no-success",
         };
-        empty(ui, list, text, color(&palette.muted));
+        empty(ui, list, &locale.text(text), color(&palette.muted));
     } else {
         egui::ScrollArea::vertical()
             .auto_shrink([false; 2])
@@ -143,7 +154,7 @@ pub(super) fn show(
                         let batch = frame.batch.as_ref();
                         let paused = batch.is_some_and(|batch| batch.paused);
                         let cancelling = batch.is_some_and(|batch| batch.cancelling);
-                        let status = active_status(row, paused, cancelling);
+                        let status = active_status(&locale, row, paused, cancelling);
                         let (speed, eta) = rate(row, paused || cancelling);
                         let size = if row.directory {
                             "–".into()
@@ -155,14 +166,14 @@ pub(super) fn show(
                             rect,
                             [&row.name, &status, &size, &speed, &eta],
                             palette,
-                            false,
+                            RowStyle::Active,
                         );
                         response.on_hover_text(format!("{}\n{status}", row.target));
                     } else {
                         let row = entries[index];
-                        let status = match &row.result {
-                            Outcome::Success => "Completed",
-                            Outcome::Failed(_) => "Failed",
+                        let (status, style) = match &row.result {
+                            Outcome::Success => ("transfer-completed", RowStyle::Success),
+                            Outcome::Failed(_) => ("transfer-failed", RowStyle::Failed),
                         };
                         let detail = match &row.result {
                             Outcome::Success => row.target.clone(),
@@ -171,9 +182,9 @@ pub(super) fn show(
                         columns.paint(
                             ui,
                             rect,
-                            [&row.name, status, &bytes(row.total), "–", "–"],
+                            [&row.name, &locale.text(status), &bytes(row.total), "–", "–"],
                             palette,
-                            false,
+                            style,
                         );
                         response.on_hover_text(detail);
                     }
@@ -195,6 +206,7 @@ fn show_toolbar(
     frame: &Frame,
     palette: &ThemePalette,
 ) -> Option<Intent> {
+    let locale = Localizer::current(ui.ctx());
     let rect = ui.max_rect();
     ui.painter().rect_filled(rect, 0, color(&palette.panel_alt));
     bottom_rule(ui, rect, color(&palette.border));
@@ -210,14 +222,14 @@ fn show_toolbar(
     let mut left = filters.left();
 
     for (index, (choice, name)) in [
-        (Filter::Active, "Transferring"),
-        (Filter::Failed, "Failed"),
-        (Filter::Success, "Success"),
+        (Filter::Active, "transfer-count-active"),
+        (Filter::Failed, "transfer-count-failed"),
+        (Filter::Success, "transfer-count-success"),
     ]
     .into_iter()
     .enumerate()
     {
-        let label = format!("{name} ({})", counts[index]);
+        let label = locale.with(name, [("count", counts[index].into())]);
         let desired: f32 = if choice == Filter::Active {
             130.0
         } else {
@@ -239,12 +251,12 @@ fn show_toolbar(
     }
 
     let (batch_menu, action_width) = (left_part(actions, 82.0), 76.0);
-    let menu = button(ui, batch_menu, "All tasks", true, false);
+    let menu = button(ui, batch_menu, &locale.text("transfer-all"), true, false);
     egui::Popup::menu(&menu).show(|ui| {
         for (label, action) in ACTIONS {
             let command = control(frame.batch.as_ref(), action);
             if ui
-                .add_enabled(command.is_some(), egui::Button::new(label))
+                .add_enabled(command.is_some(), egui::Button::new(locale.text(label)))
                 .clicked()
             {
                 intent = command;
@@ -262,17 +274,18 @@ fn show_toolbar(
                 vec2(action_width - 3.0, controls.height()),
             );
             let command = control(frame.batch.as_ref(), action);
-            if button(ui, slot, label, command.is_some(), false).clicked() {
+            if button(ui, slot, &locale.text(label), command.is_some(), false).clicked() {
                 intent = command;
             }
         }
     }
-    let menu = button(ui, more, "…", true, false).on_hover_text("Transfer history actions");
+    let menu =
+        button(ui, more, "…", true, false).on_hover_text(locale.text("transfer-history-actions"));
     egui::Popup::menu(&menu).show(|ui| {
         if ui
             .add_enabled(
                 !frame.history.rows().is_empty(),
-                egui::Button::new("Clear transfer history"),
+                egui::Button::new(locale.text("transfer-clear-history")),
             )
             .clicked()
         {
@@ -284,9 +297,9 @@ fn show_toolbar(
 }
 
 const ACTIONS: [(&str, SftpTransferAction); 3] = [
-    ("Pause", SftpTransferAction::Pause),
-    ("Resume", SftpTransferAction::Resume),
-    ("Cancel", SftpTransferAction::Cancel),
+    ("transfer-pause", SftpTransferAction::Pause),
+    ("transfer-resume", SftpTransferAction::Resume),
+    ("settings-cancel", SftpTransferAction::Cancel),
 ];
 
 fn control(batch: Option<&View>, action: SftpTransferAction) -> Option<Intent> {
@@ -305,30 +318,34 @@ fn conflict(
     apply_to_batch: &mut bool,
     palette: &ThemePalette,
 ) -> Option<Intent> {
+    let locale = Localizer::current(ui.ctx());
     let rect = ui.max_rect();
     ui.painter().rect_filled(rect, 0, color(&palette.panel_alt));
-    let title = format!("Existing destination: {}", row.target);
+    let title = locale.with(
+        "transfer-conflict-title",
+        [("path", row.target.as_str().into())],
+    );
     let label = band(rect, rect.top(), 24.0).shrink2(vec2(8.0, 0.0));
     cell(ui, label, &title, 12.0, color(&palette.text), false, false);
     ui.interact(label, ui.id().with(row.id), egui::Sense::hover())
         .on_hover_text(title);
     ui.place(
         band(rect, label.bottom(), 22.0).shrink2(vec2(8.0, 0.0)),
-        egui::Checkbox::new(apply_to_batch, "Apply to this batch"),
+        egui::Checkbox::new(apply_to_batch, locale.text("transfer-apply-batch")),
     );
     let actions = band(rect, label.bottom() + 25.0, 24.0).shrink2(vec2(8.0, 0.0));
     let width = (actions.width() / 3.0).min(110.0);
     for (index, (name, choice)) in [
-        ("Skip", SftpConflictChoice::Skip),
-        ("Keep both", SftpConflictChoice::KeepBoth),
-        ("Overwrite", SftpConflictChoice::Overwrite),
+        ("transfer-skip", SftpConflictChoice::Skip),
+        ("transfer-keep-both", SftpConflictChoice::KeepBoth),
+        ("transfer-overwrite", SftpConflictChoice::Overwrite),
     ]
     .into_iter()
     .enumerate()
     {
         let slot = left_part(actions, width - 4.0).translate(vec2(index as f32 * width, 0.0));
-        if button(ui, slot, name, true, false)
-            .on_hover_text(name)
+        if button(ui, slot, &locale.text(name), true, false)
+            .on_hover_text(locale.text(name))
             .clicked()
         {
             return Some(Intent::Resolve {
@@ -341,20 +358,26 @@ fn conflict(
     None
 }
 
-fn active_status(row: &Row, paused: bool, cancelling: bool) -> String {
-    if cancelling {
-        "Cancelling…".into()
+fn active_status<'a>(
+    locale: &'a Localizer,
+    row: &Row,
+    paused: bool,
+    cancelling: bool,
+) -> std::borrow::Cow<'a, str> {
+    let key = if cancelling {
+        "transfer-cancelling"
     } else if row.conflict {
-        "Name conflict".into()
+        "transfer-name-conflict"
     } else if paused {
-        "Paused".into()
+        "transfer-paused"
     } else if row.directory {
-        "Downloading folder".into()
+        "transfer-download-folder"
     } else if !row.started {
-        "Queued".into()
+        "transfer-queued"
     } else {
-        format!("{} / {}", bytes(row.progress), bytes(row.total))
-    }
+        return format!("{} / {}", bytes(row.progress), bytes(row.total)).into();
+    };
+    locale.text(key)
 }
 
 fn rate(row: &Row, stopped: bool) -> (String, String) {
@@ -370,6 +393,14 @@ fn rate(row: &Row, stopped: bool) -> (String, String) {
         format!("{}m {:02}s", remaining / 60, remaining % 60)
     };
     (format!("{}/s", bytes(row.rate)), eta)
+}
+
+#[derive(Clone, Copy)]
+enum RowStyle {
+    Header,
+    Active,
+    Failed,
+    Success,
 }
 
 struct Columns([f32; 6]);
@@ -406,23 +437,20 @@ impl Columns {
         rect: Rect,
         values: [&str; 5],
         palette: &ThemePalette,
-        header: bool,
+        style: RowStyle,
     ) {
+        let header = matches!(style, RowStyle::Header);
         for (index, (edges, text)) in self.0.windows(2).zip(values).enumerate() {
             let slot = Rect::from_min_max(
                 pos2(rect.left() + edges[0], rect.top()),
                 pos2(rect.left() + edges[1] - 4.0, rect.bottom()),
             );
-            let ink = if header {
-                &palette.muted
-            } else if index == 1 && text == "Failed" {
-                &palette.danger
-            } else if index == 1 && text == "Completed" {
-                &palette.success
-            } else if index < 2 {
-                &palette.text
-            } else {
-                &palette.muted
+            let ink = match (style, index) {
+                (RowStyle::Header, _) => &palette.muted,
+                (RowStyle::Failed, 1) => &palette.danger,
+                (RowStyle::Success, 1) => &palette.success,
+                (_, 0 | 1) => &palette.text,
+                _ => &palette.muted,
             };
             cell(
                 ui,

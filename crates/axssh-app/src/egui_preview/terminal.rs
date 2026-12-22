@@ -82,11 +82,11 @@ impl TerminalView {
         }
     }
 
-    pub(super) fn close_label(&self) -> &'static str {
+    pub(super) fn close_message(&self) -> &'static str {
         if self.connection.is_some() {
-            "Disconnect and close tab"
+            "tab-disconnect"
         } else {
-            "Close tab"
+            "tab-close"
         }
     }
 
@@ -299,13 +299,16 @@ impl TerminalView {
                 );
             }
         }
-        if let Some(notice) = frame
-            .notice
-            .as_deref()
-            .or(self.input_busy.then_some("Terminal input is busy."))
-        {
+        let notice = frame.notice.as_deref().map(str::to_owned).or_else(|| {
+            self.input_busy.then(|| {
+                super::i18n::Localizer::current(ui.ctx())
+                    .text("terminal-input-busy")
+                    .into_owned()
+            })
+        });
+        if let Some(notice) = notice {
             let notice = painter.layout(
-                notice.to_owned(),
+                notice,
                 FontId::monospace(12.0),
                 to_color(renderer.foreground()),
                 (rect.width() - 20.0).max(1.0),
@@ -340,21 +343,28 @@ impl TerminalView {
         let was_open = response.context_menu_opened();
         let visible = visible_selection(frame.terminal.lines.len(), frame.terminal.max_columns);
         let menu = response.context_menu(|ui| {
+            let locale = super::i18n::Localizer::current(ui.ctx());
             if ui
-                .add_enabled(self.selection.is_some(), egui::Button::new("Copy"))
+                .add_enabled(
+                    self.selection.is_some(),
+                    egui::Button::new(locale.text("menu-copy")),
+                )
                 .clicked()
             {
                 response.request_focus();
                 self.input(egui::Event::Copy, frame.revision);
                 ui.close();
             }
-            if ui.button("Paste").clicked() {
+            if ui.button(locale.text("menu-paste")).clicked() {
                 response.request_focus();
                 super::shortcuts::request_paste(ui.ctx(), response.id);
                 ui.close();
             }
             if ui
-                .add_enabled(visible.is_some(), egui::Button::new("Select visible text"))
+                .add_enabled(
+                    visible.is_some(),
+                    egui::Button::new(locale.text("terminal-select-visible")),
+                )
                 .clicked()
             {
                 response.request_focus();

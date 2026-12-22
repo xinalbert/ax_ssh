@@ -19,14 +19,19 @@ AxSSH includes English source text and eleven bundled catalogs:
 | `zh-CN` | 简体中文 |
 | `zh-TW` | 繁體中文 |
 
-## egui Settings
+## egui workspace
 
 Each locale has an `egui.ftl` catalog embedded by `egui_preview/i18n.rs`.
 Edit the message value and, where present, its `.description` attribute.
 Keep the same IDs and attributes in each catalog. Register new egui catalogs in
-`egui_preview/i18n.rs`. Settings uses the same language registry as the release
-build and falls back to English per message.
-Search matches the localized text and its English equivalent.
+`egui_preview/i18n.rs`. The workspace uses the same language registry as the
+release build and falls back to English per message. Settings search matches
+the localized text and its English equivalent.
+
+The catalogs cover Settings, application menus, tabs, the sidebar, session
+forms, SSH prompts, terminal context menus, and SFTP browser and transfer
+controls. Preserve Fluent variables and selectors when translating. File names,
+paths, user values, and technical error details retain their original text.
 
 ```bash
 cargo test -p axssh-app --lib --locked --offline --no-default-features --features egui-preview egui_preview::i18n

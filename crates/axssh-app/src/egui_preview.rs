@@ -42,7 +42,7 @@ pub fn run() -> Result<()> {
     let locale = settings
         .ui_language
         .resolved_locale(sys_locale::get_locale().as_deref());
-    let locale = i18n::Localizer::new(locale)?;
+    let locale = Arc::new(i18n::Localizer::new(locale)?);
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .worker_threads(2)
@@ -61,8 +61,9 @@ pub fn run() -> Result<()> {
             let context = &creation.egui_ctx;
             configure_style(context, &settings);
             sidebar.upload_icons(context);
+            locale.install(context);
             let mut workspace = Workspace {
-                menu: menu::Menu::new(context, &settings.shortcuts),
+                menu: menu::Menu::new(context, &settings.shortcuts, &locale),
                 terminal_keys: shortcuts::TerminalKeys::default(),
                 locale,
                 settings,
@@ -94,7 +95,7 @@ pub fn run() -> Result<()> {
 
 struct Workspace {
     settings: AppSettings,
-    locale: i18n::Localizer,
+    locale: Arc<i18n::Localizer>,
     config: ConfigStore,
     sidebar: Sidebar,
     saved_sessions: SavedSessions,
@@ -126,31 +127,40 @@ impl Tab {
     fn tab_entry<'a>(
         &'a self,
         sidebar: &'a Sidebar,
-        settings_title: &'a str,
-        settings_close: &'a str,
+        locale: &'a i18n::Localizer,
     ) -> tab_bar::Entry<'a> {
         let (title, close_label, sftp, state, window_title) = match &self.view {
             TabView::Terminal(view) => (
-                view.title(),
-                view.close_label(),
+                if self.profile_id.is_none() {
+                    locale.with("tab-local-shell", [("number", self.id.to_string().into())])
+                } else {
+                    view.title().into()
+                },
+                view.close_message(),
                 false,
                 Some(view.connection_state()),
                 view.window_title(),
             ),
             TabView::Sftp(view) => (
-                view.title(),
-                "Disconnect and close SFTP tab",
+                view.title().into(),
+                "tab-disconnect-sftp",
                 true,
                 Some(view.connection_state()),
                 None,
             ),
-            TabView::Settings(_) => (settings_title, settings_close, false, None, None),
+            TabView::Settings(_) => (
+                locale.text("settings"),
+                "settings-close-tab",
+                false,
+                None,
+                None,
+            ),
         };
         tab_bar::Entry {
             id: self.id,
             title,
             window_title,
-            close_label,
+            close_label: locale.text(close_label),
             icon: sidebar.tab_icon(self.profile_id),
             system_release: self.profile_id.and_then(|id| {
                 sidebar
@@ -374,12 +384,10 @@ impl Workspace {
 
     fn tabs(&mut self, ui: &mut egui::Ui, palette: &ThemePalette) {
         let can_open = self.can_open_tab();
-        let settings_title = self.locale.text("settings");
-        let settings_close = self.locale.text("settings-close-tab");
         let tabs = self
             .views
             .iter()
-            .map(|tab| tab.tab_entry(&self.sidebar, &settings_title, &settings_close))
+            .map(|tab| tab.tab_entry(&self.sidebar, &self.locale))
             .collect::<Vec<_>>();
         let action = self.tab_bar.show(
             ui,
@@ -526,7 +534,13 @@ impl eframe::App for Workspace {
                     }
                 } else {
                     ui.centered_and_justified(|ui| {
-                        if controls::primary_button(ui, true, "New Local Shell").clicked() {
+                        if controls::primary_button(
+                            ui,
+                            true,
+                            &self.locale.text("shortcut-local-shell"),
+                        )
+                        .clicked()
+                        {
                             self.open_local(ui.ctx());
                         }
                     });

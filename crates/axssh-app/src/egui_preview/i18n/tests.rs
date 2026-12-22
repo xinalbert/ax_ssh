@@ -2,7 +2,7 @@ use super::*;
 use axssh_config::config::UiLanguage;
 
 #[test]
-fn every_registered_locale_formats_the_settings_catalog() {
+fn every_registered_locale_formats_the_full_catalog() {
     let english = load("en", ENGLISH).unwrap();
     let mut locales: Vec<_> = CATALOGS.iter().map(|(locale, _)| *locale).collect();
     locales.push("en");
@@ -13,16 +13,29 @@ fn every_registered_locale_formats_the_settings_catalog() {
 
     let message_ids: Vec<_> = ENGLISH
         .lines()
-        .filter_map(|line| line.split_once(" = ").map(|(id, _)| id))
+        .filter_map(|line| line.split_once(" =").map(|(id, _)| id))
         .filter(|id| !id.starts_with(char::is_whitespace))
         .collect();
+    let args: FluentArgs<'_> = [
+        ("name", FluentValue::from("AxSSH")),
+        ("number", "3".into()),
+        ("title", "Shell".into()),
+        ("count", 2.into()),
+        ("selected", 1.into()),
+        ("path", "/tmp/test".into()),
+    ]
+    .into_iter()
+    .collect();
     for (locale, source) in CATALOGS.iter().copied().chain([("en", ENGLISH)]) {
         let bundle = load(locale, source).unwrap();
         for &id in &message_ids {
-            assert!(format(&bundle, id, None).is_some(), "{locale}: {id}");
+            assert!(
+                format(&bundle, id, None, Some(&args)).is_some(),
+                "{locale}: {id}"
+            );
             for attr in english.get_message(id).unwrap().attributes() {
                 assert!(
-                    format(&bundle, id, Some(attr.id())).is_some(),
+                    format(&bundle, id, Some(attr.id()), Some(&args)).is_some(),
                     "{locale}: {id}.{}",
                     attr.id()
                 );
@@ -47,7 +60,7 @@ fn missing_or_unformattable_messages_use_the_english_value() {
         locale.description("settings-language"),
         "Language used by the AxSSH interface"
     );
-    locale.set_locale("en").unwrap();
+    let locale = Localizer::new("en").unwrap();
     assert_eq!(locale.text("settings"), "Settings");
 }
 
@@ -78,4 +91,34 @@ fn bundled_fonts_cover_catalogs_and_language_names() {
         });
     });
     output.textures_delta.clear();
+}
+
+#[test]
+fn language_switch_replaces_workspace_messages_and_preserves_user_values() {
+    let ctx = egui::Context::default();
+    Arc::new(Localizer::new("en").unwrap()).install(&ctx);
+    let en = Localizer::current(&ctx);
+    assert_eq!(en.text("menu-file"), "File");
+    assert_eq!(
+        en.with("sftp-dropped-upload-title", [("count", 1.into())]),
+        "Upload 1 dropped item",
+    );
+    assert_eq!(
+        en.with(
+            "sftp-items-selected",
+            [("count", 2.into()), ("selected", 1.into())]
+        ),
+        "2 items · 1 selected",
+    );
+
+    Arc::new(Localizer::new("zh-CN").unwrap()).install(&ctx);
+    let zh = Localizer::current(&ctx);
+    assert_eq!(zh.text("menu-file"), "文件");
+    assert_eq!(zh.text("sftp-local-files"), "本地文件");
+    let path = "/srv/{raw}/résumé.txt";
+    assert_eq!(
+        zh.with("transfer-conflict-title", [("path", path.into())]),
+        format!("目标已存在：{path}"),
+    );
+    assert_eq!(en.text("menu-file"), "File");
 }

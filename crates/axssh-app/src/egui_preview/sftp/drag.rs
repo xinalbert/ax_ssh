@@ -1,15 +1,16 @@
 //! File drag sources, pane hit testing, and confirmation of native drops.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use anyhow::{Context, Result, ensure};
 use eframe::egui::{self, Color32, PointerButton, Rect};
 
 use super::directory::{MAX_ENTRIES, Side};
 use super::transfers::{Destination, Request};
 use super::worker::Frame;
 use crate::egui_preview::controls::{DialogAction, dialog, dialog_actions};
+use crate::egui_preview::i18n::Localizer;
 
 pub(super) struct PaneDrag {
     pub(super) tab: u64,
@@ -103,34 +104,59 @@ pub(super) struct DroppedUpload {
     destination: Destination,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(super) enum DropNotice {
+    PendingUpload,
+    Busy,
+    NoDirectory,
+    DestinationChanged,
+    TooManyItems,
+    RelativePath,
+    NoItems,
+}
+
+impl DropNotice {
+    pub(super) fn text(self, locale: &Localizer) -> Cow<'_, str> {
+        locale.text(match self {
+            Self::PendingUpload => "sftp-drop-pending",
+            Self::Busy => "sftp-drop-busy",
+            Self::NoDirectory => "sftp-drop-no-directory",
+            Self::DestinationChanged => "sftp-drop-destination-changed",
+            Self::RelativePath => "sftp-drop-relative-path",
+            Self::NoItems => "sftp-drop-no-items",
+            Self::TooManyItems => {
+                return locale.with("sftp-drop-limit", [("count", MAX_ENTRIES.into())]);
+            }
+        })
+    }
+}
+
 impl DroppedUpload {
-    pub(super) fn capture(files: &[egui::DroppedFileHandle], frame: &Frame) -> Result<Self> {
-        ensure!(
-            frame.batch.is_none() && frame.error.is_none(),
-            "Wait for an idle SFTP connection before dropping files."
-        );
-        let destination = Destination::capture(&frame.remote)
-            .context("Open a remote directory before dropping files.")?;
-        ensure!(
-            files.len() <= MAX_ENTRIES,
-            "Drop up to {MAX_ENTRIES} files and folders at a time."
-        );
+    pub(super) fn capture(
+        files: &[egui::DroppedFileHandle],
+        frame: &Frame,
+    ) -> Result<Self, DropNotice> {
+        if frame.batch.is_some() || frame.error.is_some() {
+            return Err(DropNotice::Busy);
+        }
+        let destination = Destination::capture(&frame.remote).ok_or(DropNotice::NoDirectory)?;
+        if files.len() > MAX_ENTRIES {
+            return Err(DropNotice::TooManyItems);
+        }
         let mut seen = HashSet::with_capacity(files.len());
         let mut paths = Vec::with_capacity(files.len());
         for file in files {
             let path = file.path();
-            ensure!(
-                path.is_absolute(),
-                "A dropped item does not have an absolute local path."
-            );
+            if !path.is_absolute() {
+                return Err(DropNotice::RelativePath);
+            }
             if seen.insert(path) {
                 paths.push(path.to_owned());
             }
         }
-        ensure!(
-            !paths.is_empty(),
-            "Drop one or more local files or folders."
-        );
+        if paths.is_empty() {
+            return Err(DropNotice::NoItems);
+        }
         Ok(Self { paths, destination })
     }
 
@@ -147,12 +173,14 @@ impl DroppedUpload {
         notice: Option<&str>,
         backdrop: Color32,
     ) -> Option<DropChoice> {
-        let count = self.paths.len();
-        let item = if count == 1 { "item" } else { "items" };
+        let locale = Localizer::current(ctx);
         let response = dialog(
             ctx,
             egui::Id::new(("sftp-dropped-upload", tab)),
-            format!("Upload {count} dropped {item}"),
+            locale.with(
+                "sftp-dropped-upload-title",
+                [("count", self.paths.len().into())],
+            ),
             backdrop,
             |ui| {
                 ui.weak(server);
@@ -177,12 +205,12 @@ impl DroppedUpload {
                         });
                 });
                 if queue_busy {
-                    ui.label("SFTP is busy. Try again.");
+                    ui.label(locale.text("sftp-busy"));
                 }
                 if let Some(notice) = notice {
                     ui.label(notice);
                 }
-                dialog_actions(ui, "Upload", true).map(|action| match action {
+                dialog_actions(ui, &locale.text("sftp-upload"), true).map(|action| match action {
                     DialogAction::Confirm => DropChoice::Upload,
                     DialogAction::Cancel => DropChoice::Cancel,
                 })

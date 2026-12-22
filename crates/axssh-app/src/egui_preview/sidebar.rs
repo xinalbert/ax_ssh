@@ -46,11 +46,11 @@ pub(super) enum State {
 }
 
 impl State {
-    pub(super) fn label(self) -> &'static str {
+    pub(super) fn message(self) -> &'static str {
         match self {
-            Self::Connecting => "Connecting",
-            Self::Connected => "Connected",
-            Self::Ended => "Disconnected",
+            Self::Connecting => "tab-connecting",
+            Self::Connected => "tab-connected",
+            Self::Ended => "tab-disconnected",
         }
     }
 }
@@ -94,16 +94,20 @@ pub(super) struct ConnectionOption<'a> {
 }
 
 impl SavedGroup {
-    fn label(&self) -> &str {
+    fn matches_query(&self, query: &str, ungrouped: &str) -> bool {
         if self.name.is_empty() {
-            "Ungrouped"
+            ungrouped.contains(query) || "ungrouped".contains(query)
         } else {
-            &self.name
+            self.name.to_lowercase().contains(query)
         }
     }
 
-    fn matching_servers<'a>(&'a self, query: &str, links: &'a [Link<'a>]) -> Vec<ServerRow<'a>> {
-        let group_matches = self.label().to_lowercase().contains(query);
+    fn matching_servers<'a>(
+        &'a self,
+        query: &str,
+        group_matches: bool,
+        links: &'a [Link<'a>],
+    ) -> Vec<ServerRow<'a>> {
         self.servers
             .iter()
             .filter_map(|server| {
@@ -338,9 +342,10 @@ impl Sidebar {
     pub(super) fn connection_options<'a>(
         &'a self,
         query: &'a str,
+        ungrouped: &'a str,
     ) -> impl Iterator<Item = ConnectionOption<'a>> + 'a {
         self.groups.iter().flat_map(move |group| {
-            let group_matches = group.label().to_lowercase().contains(query);
+            let group_matches = group.matches_query(query, ungrouped);
             group.servers.iter().filter_map(move |server| {
                 (server.profile.ssh().is_some()
                     && (group_matches || server.searchable.contains(query)))
@@ -429,10 +434,17 @@ impl Sidebar {
             ui.id().with("saved-servers-menu"),
             egui::Sense::click(),
         );
+        let locale = super::i18n::Localizer::current(ui.ctx());
+        let ungrouped = locale.text("sidebar-ungrouped").to_lowercase();
         list_menu.widget_info(|| {
-            WidgetInfo::labeled(WidgetType::Button, true, "Saved server list actions")
+            WidgetInfo::labeled(
+                WidgetType::Button,
+                true,
+                locale.text("sidebar-list-actions"),
+            )
         });
         let mut tree = Tree {
+            locale: &locale,
             disclosure,
             selection: &mut self.selection,
             icons: &self.icons,
@@ -446,8 +458,9 @@ impl Sidebar {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 for group in &self.groups {
-                    let rows = group.matching_servers(&query, links);
-                    if rows.is_empty() && !group.label().to_lowercase().contains(&query) {
+                    let group_matches = group.matches_query(&query, &ungrouped);
+                    let rows = group.matching_servers(&query, group_matches, links);
+                    if rows.is_empty() && !group_matches {
                         continue;
                     }
                     let group_action = ui

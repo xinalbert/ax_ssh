@@ -20,7 +20,7 @@ Start with E0 and E1 so that the preview reports accurate terminal capabilities 
 The egui sidebar supports copying, duplicating, and deleting saved servers and groups, creating and renaming groups, and saving basic SSH profile fields. Save & Connect, configuration import, and saving new passwords remain to be migrated.
 
 The Settings tab supports category navigation, cross-category search and background saves. General, Appearance, Terminal, SFTP, Workspace, and Shortcuts expose commonly used options.
-Fluent covers the Settings tab in all 12 bundled locales. The language setting takes effect after saving, and search accepts the selected language and English.
+Fluent covers Settings, saved session forms, and SSH prompts in all 12 bundled locales. The language setting takes effect after saving, and search accepts the selected language and English.
 
 - Migrate the SSH editor and Save & Connect first. Follow with server and group management, AxSSH configuration import and export, OpenSSH configuration import preview, and saved password management.
 - Reuse configuration transactions, credential reads and writes, and the existing host trust flow. First-time persistent trust binds the observed fingerprint. Changed keys require a dedicated confirmation flow. The normal connection path rejects a changed key, and revocation always rejects the connection.
@@ -67,7 +67,7 @@ The egui sidebar uses the shared icon catalog and saved icon preferences. It sho
 
 The macOS system menu and the in-window menu share actions and shortcut bindings for sessions, editing, the sidebar, and tabs. Terminal copy and paste follow their own bindings, and text fields use platform editing shortcuts.
 
-- Finish migrating application shortcuts, About, and diagnostics. Extend Fluent translations from Settings to the menus, sidebar, terminal controls, and SFTP. Complete system icons, connection latency, keyboard navigation, and accessible labels in the sidebar and tabs.
+- Finish migrating application shortcuts, About, and diagnostics. Use the 12 bundled Fluent catalogs for new controls and presentation notices as workflows are migrated. Menus, tabs, the sidebar, terminal context menus, and SFTP browser and transfer controls already use them. Complete system icons, connection latency, keyboard navigation, and accessible labels in the sidebar and tabs.
 - Migrate desktop notification effects, clipboard authorization and confirmation, and file receipt for existing OSC extensions. Complete clipboard image attachments and the SSH microphone bridge. Reuse platform permissions, rate limits, attachment size bounds, and resource cleanup.
 
 **Acceptance** covers native menus and shortcuts, language switching, permission approval and denial, cancellation, and cleanup on close. Verify late effects after a tab switch or connection change. [Extended OSC](../usage.md#extended-osc)

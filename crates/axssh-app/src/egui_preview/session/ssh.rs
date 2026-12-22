@@ -28,7 +28,7 @@ pub(in crate::egui_preview) enum ChallengeKind {
     HostKey(String),
     Secret {
         kind: SecretKind,
-        message: &'static str,
+        message_id: &'static str,
     },
 }
 
@@ -88,7 +88,7 @@ pub(in crate::egui_preview) fn prepare(
     } else {
         format!("{}@{}:{}", config.username, config.host, config.port)
     };
-    let (status, observed) = watch::channel(Status::Working("Checking server host key…"));
+    let (status, observed) = watch::channel(Status::Working("ssh-check-host-key"));
     let (respond, responses) = mpsc::channel(1);
     Some((
         Job {
@@ -180,7 +180,7 @@ impl Job {
             if lifetime.is_closed() {
                 return Err("Connection cancelled.".into());
             }
-            self.publish(Status::Working("Connecting to SSH…"), wake_ui);
+            self.publish(Status::Working("ssh-connecting"), wake_ui);
             let runtime = tokio::runtime::Handle::current();
             let id = Uuid::new_v4();
             let profile = self.profile.clone();
@@ -217,14 +217,12 @@ impl Job {
                 tracing::warn!(%error, "egui preview could not finish SSH attempt shutdown");
             }
             let (kind, message) = match outcome {
-                Arrival::PasswordRejected if auth == AuthMethod::Password => (
-                    SecretKind::Password,
-                    "The server rejected the password. Enter the SSH password to retry.",
-                ),
-                Arrival::PrivateKeyFailed if matches!(auth, AuthMethod::PrivateKey { .. }) => (
-                    SecretKind::Passphrase,
-                    "The private key could not be loaded. If it is encrypted, enter its passphrase to retry.",
-                ),
+                Arrival::PasswordRejected if auth == AuthMethod::Password => {
+                    (SecretKind::Password, "ssh-rejected-password")
+                }
+                Arrival::PrivateKeyFailed if matches!(auth, AuthMethod::PrivateKey { .. }) => {
+                    (SecretKind::Passphrase, "ssh-read-key-failed")
+                }
                 Arrival::Failed(message) => return Err(message),
                 _ => return Err("The server rejected SSH authentication.".into()),
             };
@@ -244,7 +242,7 @@ impl Job {
                 .ask(
                     ChallengeKind::Secret {
                         kind: SecretKind::VaultPassword,
-                        message: "Enter the vault password to read the saved SSH password.",
+                        message_id: "ssh-enter-vault-password",
                     },
                     lifetime,
                     wake_ui,
@@ -256,7 +254,7 @@ impl Job {
                     return self
                         .ask_secret(
                             SecretKind::Password,
-                            "Enter the SSH password.",
+                            "ssh-enter-password",
                             lifetime,
                             wake_ui,
                         )
@@ -268,7 +266,7 @@ impl Job {
             None
         };
         let message = if let Some(storage) = storage {
-            self.publish(Status::Working("Reading saved SSH password…"), wake_ui);
+            self.publish(Status::Working("ssh-reading-password"), wake_ui);
             let access = self.credential_access.clone();
             let _permit = tokio::select! {
                 _ = lifetime.closed() => return Err("Connection cancelled.".into()),
@@ -296,11 +294,11 @@ impl Job {
             }
             match result {
                 Ok(Some(secret)) => return Ok(secret),
-                Ok(None) => "No saved SSH password was found. Enter the SSH password.",
-                Err(_) => "The saved SSH password is unavailable. Enter the SSH password.",
+                Ok(None) => "ssh-no-saved-password",
+                Err(_) => "ssh-saved-password-unavailable",
             }
         } else {
-            "Enter the SSH password. It will be used for this connection."
+            "ssh-enter-connection-password"
         };
         self.ask_secret(SecretKind::Password, message, lifetime, wake_ui)
             .await
@@ -309,12 +307,16 @@ impl Job {
     async fn ask_secret<T>(
         &mut self,
         kind: SecretKind,
-        message: &'static str,
+        message_id: &'static str,
         lifetime: &watch::Sender<T>,
         wake_ui: &impl Fn(),
     ) -> Result<Zeroizing<String>, String> {
         match self
-            .ask(ChallengeKind::Secret { kind, message }, lifetime, wake_ui)
+            .ask(
+                ChallengeKind::Secret { kind, message_id },
+                lifetime,
+                wake_ui,
+            )
             .await
         {
             Some(Decision::Secret(secret)) => Ok(secret),

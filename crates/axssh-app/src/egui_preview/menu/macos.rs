@@ -12,7 +12,7 @@ use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, sel};
 use objc2_app_kit::{NSApplication, NSEventModifierFlags, NSMenu, NSMenuItem};
 use objc2_foundation::NSString;
 
-use super::{Availability, Command, SECTIONS};
+use super::{Availability, Command, Localizer, SECTIONS};
 
 struct MenuTargetState {
     sender: SyncSender<Command>,
@@ -44,6 +44,7 @@ pub(super) struct NativeMenu {
     receiver: Receiver<Command>,
     _target: Retained<MenuTarget>,
     items: Vec<MenuItem>,
+    sections: Vec<(Retained<NSMenuItem>, Retained<NSMenu>)>,
 }
 
 struct MenuItem {
@@ -53,7 +54,11 @@ struct MenuItem {
 }
 
 impl NativeMenu {
-    pub(super) fn install(ctx: &egui::Context, settings: &ShortcutSettings) -> Result<Self> {
+    pub(super) fn install(
+        ctx: &egui::Context,
+        settings: &ShortcutSettings,
+        locale: &Localizer,
+    ) -> Result<Self> {
         let mtm = MainThreadMarker::new().context("AppKit requires the main thread")?;
         let app = NSApplication::sharedApplication(mtm);
         let menu_bar = app.mainMenu().context("winit has no application menu")?;
@@ -66,9 +71,10 @@ impl NativeMenu {
         let target: Retained<MenuTarget> = unsafe { objc2::msg_send![super(target), init] };
 
         let mut items = Vec::new();
+        let mut sections = Vec::new();
         let mut index = 0;
         for (section, commands) in SECTIONS {
-            let title = NSString::from_str(section);
+            let title = NSString::from_str(&locale.text(section));
             let top = NSMenuItem::new(mtm);
             top.setTitle(&title);
             let submenu = NSMenu::initWithTitle(NSMenu::alloc(mtm), &title);
@@ -81,7 +87,7 @@ impl NativeMenu {
                     continue;
                 }
                 let item = NSMenuItem::new(mtm);
-                item.setTitle(&NSString::from_str(command.label()));
+                item.setTitle(&NSString::from_str(&locale.text(command.message())));
                 item.setTag(tag);
                 // SAFETY: This selector accepts the NSMenuItem sender. NativeMenu
                 // retains the weakly referenced target for the workspace's lifetime.
@@ -98,15 +104,29 @@ impl NativeMenu {
             }
             top.setSubmenu(Some(&submenu));
             menu_bar.addItem(&top);
+            sections.push((top, submenu));
         }
 
         let native = Self {
             receiver,
             _target: target,
             items,
+            sections,
         };
         native.update(Availability::default(), settings);
         Ok(native)
+    }
+
+    pub(super) fn relabel(&self, locale: &Localizer) {
+        for ((top, submenu), (section, _)) in self.sections.iter().zip(SECTIONS) {
+            let title = NSString::from_str(&locale.text(section));
+            top.setTitle(&title);
+            submenu.setTitle(&title);
+        }
+        for item in &self.items {
+            item.item
+                .setTitle(&NSString::from_str(&locale.text(item.command.message())));
+        }
     }
 
     pub(super) fn receive(&self) -> Option<Command> {

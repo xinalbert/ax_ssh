@@ -1,3 +1,4 @@
+use crate::egui_preview::i18n::Localizer;
 use axssh_config::config::ThemePalette;
 use eframe::egui::{self, Color32, Rect, Stroke, pos2, vec2};
 
@@ -19,6 +20,7 @@ impl Pane {
         destination: Option<&Destination>,
         palette: &ThemePalette,
     ) -> Option<Intent> {
+        let locale = Localizer::current(ui.ctx());
         let rect = ui.max_rect();
         ui.painter().rect_filled(rect, 0, color(&palette.panel_alt));
         let narrow = rect.width() < 190.0;
@@ -26,8 +28,8 @@ impl Pane {
         let wide = rect.width() >= 365.0;
         let compact = rect.width() < 260.0;
         let (title, transfer_label, short_label) = match side {
-            Side::Local => ("Local files", "← Upload", "←"),
-            Side::Remote => ("Remote files", "→ Download", "→"),
+            Side::Local => ("sftp-local-files", "sftp-upload", "←"),
+            Side::Remote => ("sftp-remote-files", "sftp-download", "→"),
         };
         let transfer = right_part(controls, if compact { 30.0 } else { 104.0 });
         let refresh = right_part(
@@ -51,13 +53,28 @@ impl Pane {
         } else {
             Rect::from_min_max(controls.min, pos2(hidden.left() - 4.0, controls.bottom()))
         };
-        cell(ui, heading, title, 14.0, color(&palette.text), false, true);
+        cell(
+            ui,
+            heading,
+            &locale.text(title),
+            14.0,
+            color(&palette.text),
+            false,
+            true,
+        );
 
         let ready = directory.available && directory.pending.is_none();
-        let widget = egui::Checkbox::new(&mut self.show_hidden, if wide { "Hidden" } else { "" });
+        let widget = egui::Checkbox::new(
+            &mut self.show_hidden,
+            if wide {
+                locale.text("sftp-hidden")
+            } else {
+                "".into()
+            },
+        );
         if ui
             .place(hidden, widget)
-            .on_hover_text("Show hidden files")
+            .on_hover_text(locale.text("sftp-show-hidden"))
             .changed()
         {
             if !self.show_hidden {
@@ -77,7 +94,7 @@ impl Pane {
                 ui,
                 copy,
                 Icon::Copy,
-                "Copy current path",
+                &locale.text("sftp-copy-current-path"),
                 !self.displayed_path.is_empty(),
             )
             .clicked()
@@ -88,19 +105,24 @@ impl Pane {
             ui,
             refresh,
             Icon::Refresh,
-            "Refresh",
+            &locale.text("sftp-refresh"),
             ready && !self.displayed_path.is_empty(),
         )
         .clicked();
+        let transfer_label = format!("{short_label} {}", locale.text(transfer_label));
         let transfer = button(
             ui,
             transfer,
-            if compact { short_label } else { transfer_label },
+            if compact {
+                short_label
+            } else {
+                &transfer_label
+            },
             destination.is_some() && !self.selected.is_empty(),
             false,
         );
         let pressed = transfer
-            .on_hover_text(transfer_label)
+            .on_hover_text(&transfer_label)
             .on_disabled_hover_text(transfer_label)
             .clicked();
         if pressed && let Some(destination) = destination {
@@ -121,6 +143,7 @@ impl Pane {
         directory: &Directory,
         palette: &ThemePalette,
     ) -> Option<Intent> {
+        let locale = Localizer::current(ui.ctx());
         let rect = ui.max_rect().shrink2(vec2(INSET, 6.0));
         let ready = directory.available && directory.pending.is_none();
         let icon_width = if rect.width() >= 280.0 {
@@ -130,16 +153,21 @@ impl Pane {
         };
         let options = right_part(rect, icon_width);
         let navigation = [
-            (Icon::Back, "Back", directory.can_go_back(), Navigate::Back),
+            (
+                Icon::Back,
+                "sftp-back",
+                directory.can_go_back(),
+                Navigate::Back,
+            ),
             (
                 Icon::Forward,
-                "Forward",
+                "sftp-forward",
                 directory.can_go_forward(),
                 Navigate::Forward,
             ),
             (
                 Icon::Up,
-                "Parent directory",
+                "sftp-parent",
                 parent(side, &self.displayed_path).is_some(),
                 Navigate::Up,
             ),
@@ -147,7 +175,7 @@ impl Pane {
         let mut intent = None;
         for (index, (icon, title, enabled, action)) in navigation.into_iter().enumerate() {
             let slot = left_part(rect, icon_width).translate(vec2(index as f32 * icon_width, 0.0));
-            if icon_button(ui, slot, icon, title, ready && enabled).clicked() {
+            if icon_button(ui, slot, icon, &locale.text(title), ready && enabled).clicked() {
                 intent = Some(Intent::Navigate(side, action));
             }
         }
@@ -159,7 +187,7 @@ impl Pane {
             let address = ui.place(
                 path_rect,
                 egui::TextEdit::singleline(&mut self.input)
-                    .hint_text("Directory path")
+                    .hint_text(locale.text("sftp-directory-path"))
                     .char_limit(MAX_PATH)
                     .desired_width(path_rect.width())
                     .min_size(path_rect.size()),
@@ -190,7 +218,11 @@ impl Pane {
                 },
             );
             address.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::WidgetType::Button, ready, "Edit directory path")
+                egui::WidgetInfo::labeled(
+                    egui::WidgetType::Button,
+                    ready,
+                    locale.text("sftp-edit-directory-path"),
+                )
             });
             ui.painter().rect(
                 path_rect,
@@ -214,11 +246,24 @@ impl Pane {
                 self.start_editing();
             }
         }
-        let menu = icon_button(ui, options, Icon::Settings, "Path actions", true);
+        let menu = icon_button(
+            ui,
+            options,
+            Icon::Settings,
+            &locale.text("sftp-path-actions"),
+            true,
+        );
         egui::Popup::menu(&menu).show(|ui| {
-            let action = if self.editing { "Open" } else { "Edit path" };
+            let action = if self.editing {
+                "action-open"
+            } else {
+                "sftp-edit-path"
+            };
             let enabled = ready && (!self.editing || !self.input.is_empty());
-            if ui.add_enabled(enabled, egui::Button::new(action)).clicked() {
+            if ui
+                .add_enabled(enabled, egui::Button::new(locale.text(action)))
+                .clicked()
+            {
                 if self.editing {
                     self.editing = false;
                     intent = Some(Intent::Navigate(side, Navigate::Open(self.input.clone())));
@@ -230,7 +275,7 @@ impl Pane {
             if ui
                 .add_enabled(
                     !self.displayed_path.is_empty(),
-                    egui::Button::new("Copy current path"),
+                    egui::Button::new(locale.text("sftp-copy-current-path")),
                 )
                 .clicked()
             {
@@ -240,7 +285,7 @@ impl Pane {
             if ui
                 .add_enabled(
                     ready && !self.displayed_path.is_empty(),
-                    egui::Button::new("Refresh"),
+                    egui::Button::new(locale.text("sftp-refresh")),
                 )
                 .clicked()
             {

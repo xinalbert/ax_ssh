@@ -1,5 +1,6 @@
 //! Workspace tab layout and gestures. The workspace owns the tabs and their sessions.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -12,6 +13,7 @@ use uuid::Uuid;
 
 use super::{
     color,
+    i18n::Localizer,
     sidebar::{Sidebar, State},
 };
 
@@ -74,9 +76,9 @@ impl Scroll {
 
 pub(super) struct Entry<'a> {
     pub(super) id: u64,
-    pub(super) title: &'a str,
+    pub(super) title: Cow<'a, str>,
     pub(super) window_title: Option<Arc<str>>,
-    pub(super) close_label: &'a str,
+    pub(super) close_label: Cow<'a, str>,
     pub(super) icon: Option<&'static str>,
     pub(super) system_release: Option<&'a str>,
     pub(super) state: Option<State>,
@@ -85,7 +87,7 @@ pub(super) struct Entry<'a> {
 
 impl Entry<'_> {
     fn title(&self) -> &str {
-        self.window_title.as_deref().unwrap_or(self.title)
+        self.window_title.as_deref().unwrap_or(&self.title)
     }
 }
 
@@ -210,9 +212,9 @@ impl TabBar {
             });
             let close_rect = tab.close.intersect(strip);
             let close = (close_rect.width() > 0.0).then(|| {
-                let response = button(ui, close_rect, id.with("close"), entry.close_label, true);
+                let response = button(ui, close_rect, id.with("close"), &entry.close_label, true);
                 if self.drag.is_none() {
-                    response.on_hover_text(entry.close_label)
+                    response.on_hover_text(entry.close_label.as_ref())
                 } else {
                     response
                 }
@@ -472,7 +474,7 @@ fn tab_tooltip(response: &Response, entry: &Entry<'_>) {
             ui.label(release);
         }
         if let Some(state) = entry.state {
-            ui.weak(state.label());
+            ui.weak(Localizer::current(ui.ctx()).text(state.message()));
         }
     });
 }

@@ -19,12 +19,15 @@ AxSSH 使用英文源文案，并内嵌十一个翻译目录：
 | `zh-CN` | 简体中文 |
 | `zh-TW` | 繁體中文 |
 
-## egui 设置
+## egui 工作区
 
 `egui_preview/i18n.rs` 内嵌各语言目录中的 `egui.ftl`。修改消息文案和对应的
 `.description` 属性时，各语言目录须保留相同的消息 ID 和属性。新增 egui 目录后在
-`egui_preview/i18n.rs` 登记。设置页复用发布版的语言注册表，逐条回退到英文。
-搜索同时匹配当前语言和英文文案。
+`egui_preview/i18n.rs` 登记。工作区复用发布版的语言注册表，逐条回退到英文。
+设置搜索同时匹配当前语言和英文文案。
+
+目录覆盖设置、应用菜单、标签、侧栏、会话表单、SSH 提示、终端右键菜单以及 SFTP
+浏览器和传输控件。翻译时保留 Fluent 变量和选择表达式。文件名、路径、用户值和技术错误详情保留原文。
 
 ```bash
 cargo test -p axssh-app --lib --locked --offline --no-default-features --features egui-preview egui_preview::i18n

@@ -81,11 +81,11 @@ async fn settings_search_follows_the_active_locale_and_keeps_english_aliases() {
     let current = AppSettings::default();
     super::super::configure_style(&ctx, &current);
     let mut view = SettingsView::new(Page::General, &current, &Handle::current(), &ctx);
-    let mut locale = Localizer::new("en").unwrap();
+    let locale = Localizer::new("en").unwrap();
     let _ = labels(&ctx, &mut view, &locale, 420.0, vec![]);
     let focus = ctx.memory(|memory| memory.focused());
     assert!(focus.is_some());
-    locale.set_locale("zh-CN").unwrap();
+    let locale = Localizer::new("zh-CN").unwrap();
 
     let localized = labels(
         &ctx,

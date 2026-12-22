@@ -85,14 +85,17 @@ impl Split {
 
 fn handle(ui: &egui::Ui, rect: Rect, columns: bool, palette: &ThemePalette) -> egui::Response {
     let (label, cursor) = if columns {
-        ("Resize file panes", egui::CursorIcon::ResizeHorizontal)
+        ("sftp-resize-files", egui::CursorIcon::ResizeHorizontal)
     } else {
-        ("Resize transfer panel", egui::CursorIcon::ResizeVertical)
+        ("sftp-resize-transfers", egui::CursorIcon::ResizeVertical)
     };
     let response = ui
         .interact(rect, ui.id().with(label), egui::Sense::click_and_drag())
         .on_hover_and_drag_cursor(cursor);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Other, true, label));
+    let locale = crate::egui_preview::i18n::Localizer::current(ui.ctx());
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Other, true, locale.text(label))
+    });
     let active = response.hovered() || response.dragged() || response.has_focus();
     let stroke = Stroke::new(
         if active { 2.0 } else { 1.0 },

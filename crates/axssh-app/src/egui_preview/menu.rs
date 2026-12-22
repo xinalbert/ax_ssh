@@ -3,7 +3,7 @@
 use axssh_config::config::ShortcutSettings;
 use eframe::egui::{self, Id, Key, KeyboardShortcut, Modifiers};
 
-use super::{settings::Page, shortcuts};
+use super::{i18n::Localizer, settings::Page, shortcuts};
 
 #[cfg(target_os = "macos")]
 mod macos;
@@ -32,15 +32,37 @@ pub(super) enum Command {
 use Command::*;
 
 const SECTIONS: &[(&str, &[Command])] = &[
-    ("File", &[NewServer, NewGroup, Settings]),
-    ("Edit", &[Copy, Paste, SelectAll]),
-    ("View", &[ToggleSidebar, FindConnections, Fullscreen]),
-    ("Pane", &[LocalShell, SwitchSftp]),
-    ("Window", &[PreviousTab, NextTab, CloseTab, Minimize]),
-    ("Help", &[Shortcuts, About]),
+    ("menu-file", &[NewServer, NewGroup, Settings]),
+    ("menu-edit", &[Copy, Paste, SelectAll]),
+    ("menu-view", &[ToggleSidebar, FindConnections, Fullscreen]),
+    ("menu-pane", &[LocalShell, SwitchSftp]),
+    ("menu-window", &[PreviousTab, NextTab, CloseTab, Minimize]),
+    ("menu-help", &[Shortcuts, About]),
 ];
 
 impl Command {
+    fn message(self) -> &'static str {
+        match self {
+            NewServer => "shortcut-new-server",
+            NewGroup => "shortcut-new-group",
+            Copy => "menu-copy",
+            Paste => "menu-paste",
+            SelectAll => "menu-select-all",
+            ToggleSidebar => "shortcut-toggle-sidebar",
+            FindConnections => "shortcut-find-connections",
+            Fullscreen => "shortcut-fullscreen",
+            LocalShell => "shortcut-local-shell",
+            SwitchSftp => "shortcut-switch-sftp",
+            PreviousTab => "shortcut-previous-tab",
+            NextTab => "shortcut-next-tab",
+            CloseTab => "shortcut-close-tab",
+            Minimize => "shortcut-minimize",
+            Settings => "settings",
+            Shortcuts => "shortcut-keyboard-shortcuts",
+            About => "shortcut-about",
+        }
+    }
+
     pub(super) fn label(self) -> &'static str {
         match self {
             NewServer => "New SSH Server",
@@ -215,11 +237,15 @@ pub(super) struct Menu {
 }
 
 impl Menu {
-    pub(super) fn new(ctx: &egui::Context, settings: &ShortcutSettings) -> Self {
+    pub(super) fn new(
+        ctx: &egui::Context,
+        settings: &ShortcutSettings,
+        locale: &Localizer,
+    ) -> Self {
         #[cfg(target_os = "macos")]
         {
             Self {
-                native: macos::NativeMenu::install(ctx, settings)
+                native: macos::NativeMenu::install(ctx, settings, locale)
                     .inspect_err(|error| tracing::warn!(%error, "Cannot install AxSSH system menu"))
                     .ok(),
                 ..Self::default()
@@ -227,9 +253,18 @@ impl Menu {
         }
         #[cfg(not(target_os = "macos"))]
         {
-            let _ = (ctx, settings);
+            let _ = (ctx, settings, locale);
             Self::default()
         }
+    }
+
+    pub(super) fn relabel(&self, locale: &Localizer) {
+        #[cfg(target_os = "macos")]
+        if let Some(native) = &self.native {
+            native.relabel(locale);
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = locale;
     }
 
     fn has_native_menu(&self) -> bool {
@@ -282,14 +317,15 @@ impl Menu {
         availability: Availability,
     ) -> Option<Command> {
         self.workspace_focus = self.focus(ui.ctx());
+        let locale = Localizer::current(ui.ctx());
         let mut picked = None;
         self.open_popup = None;
         let bar = egui::MenuBar::new().ui(ui, |ui| {
             for (section, commands) in SECTIONS {
-                let (button, popup) =
-                    egui::containers::menu::MenuButton::new(*section).ui(ui, |ui| {
+                let (button, popup) = egui::containers::menu::MenuButton::new(locale.text(section))
+                    .ui(ui, |ui| {
                         for &command in *commands {
-                            let mut button = egui::Button::new(command.label());
+                            let mut button = egui::Button::new(locale.text(command.message()));
                             if let Some(shortcut) = availability.shortcut(command, settings) {
                                 button = button.shortcut_text(ui.ctx().format_shortcut(&shortcut));
                             }

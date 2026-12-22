@@ -34,11 +34,11 @@ enum Auth {
 }
 
 impl Auth {
-    fn label(self) -> &'static str {
+    fn message(self) -> &'static str {
         match self {
-            Self::Password => "Password",
-            Self::PrivateKey => "Private key",
-            Self::Agent => "SSH agent",
+            Self::Password => "saved-password",
+            Self::PrivateKey => "saved-private-key",
+            Self::Agent => "saved-ssh-agent",
         }
     }
 }
@@ -89,41 +89,65 @@ impl ProfileEditor {
     }
 
     pub(super) fn fields(&mut self, ui: &mut egui::Ui, sidebar: &Sidebar, focus_name: bool) {
-        let name = field(ui, "Name", &mut self.name, MAX_SESSION_NAME_CHARS);
+        let locale = crate::egui_preview::i18n::Localizer::current(ui.ctx());
+        let name = field(
+            ui,
+            &locale.text("file-name"),
+            &mut self.name,
+            MAX_SESSION_NAME_CHARS,
+        );
         if focus_name {
             name.request_focus();
         }
-        ui.label("Group");
+        ui.label(locale.text("saved-group"));
         egui::ComboBox::from_id_salt("server-group")
-            .selected_text(group_label(&self.group))
+            .selected_text(if self.group.is_empty() {
+                locale.text("sidebar-ungrouped")
+            } else {
+                self.group.as_str().into()
+            })
             .show_ui(ui, |ui| {
-                ui.selectable_value(&mut self.group, String::new(), "Ungrouped");
+                ui.selectable_value(
+                    &mut self.group,
+                    String::new(),
+                    locale.text("sidebar-ungrouped"),
+                );
                 for name in sidebar.named_groups() {
                     ui.selectable_value(&mut self.group, name.to_owned(), name);
                 }
             });
         if let Some(ssh) = &mut self.ssh {
-            field(ui, "Host", &mut ssh.host, MAX_HOST_CHARS);
-            field(ui, "Port", &mut ssh.port, 5);
-            field(ui, "Username", &mut ssh.username, MAX_USERNAME_CHARS);
-            ui.label("Authentication");
+            field(
+                ui,
+                &locale.text("saved-host"),
+                &mut ssh.host,
+                MAX_HOST_CHARS,
+            );
+            field(ui, &locale.text("saved-port"), &mut ssh.port, 5);
+            field(
+                ui,
+                &locale.text("saved-username"),
+                &mut ssh.username,
+                MAX_USERNAME_CHARS,
+            );
+            ui.label(locale.text("saved-authentication"));
             egui::ComboBox::from_id_salt("server-authentication")
-                .selected_text(ssh.auth.label())
+                .selected_text(locale.text(ssh.auth.message()))
                 .show_ui(ui, |ui| {
                     for auth in [Auth::Password, Auth::PrivateKey, Auth::Agent] {
-                        ui.selectable_value(&mut ssh.auth, auth, auth.label());
+                        ui.selectable_value(&mut ssh.auth, auth, locale.text(auth.message()));
                     }
                 });
             if ssh.auth == Auth::PrivateKey {
                 field(
                     ui,
-                    "Private key path",
+                    &locale.text("saved-key-path"),
                     &mut ssh.private_key,
                     MAX_PRIVATE_KEY_PATH_CHARS,
                 );
             }
             if ssh.has_password {
-                ui.checkbox(&mut ssh.clear_password, "Remove saved password on save");
+                ui.checkbox(&mut ssh.clear_password, locale.text("saved-clear-password"));
             }
         }
     }
@@ -179,10 +203,6 @@ impl ProfileEditor {
         profile.validate()?;
         Ok(profile)
     }
-}
-
-fn group_label(name: &str) -> &str {
-    if name.is_empty() { "Ungrouped" } else { name }
 }
 
 pub(super) fn field(

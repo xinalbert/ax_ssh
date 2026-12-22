@@ -1,3 +1,4 @@
+use crate::egui_preview::i18n::Localizer;
 use eframe::egui::{
     self, Color32, FontFamily, FontId, Painter, Pos2, Rect, Response, Stroke, StrokeKind, Ui,
     WidgetInfo, WidgetType, pos2, vec2,
@@ -71,13 +72,14 @@ impl Colors {
 }
 
 pub(super) fn header(ui: &mut Ui, colors: &Colors, compact: bool) -> bool {
+    let locale = Localizer::current(ui.ctx());
     let rect = row_rect(ui, 32.0);
-    let label = if compact {
-        "Expand session sidebar"
+    let label = locale.text(if compact {
+        "sidebar-expand"
     } else {
-        "Collapse session sidebar"
-    };
-    let toggle = hit(ui, rect, "mode", label, true, false).on_hover_text(label);
+        "sidebar-collapse"
+    });
+    let toggle = hit(ui, rect, "mode", &label, true, false).on_hover_text(label);
     if toggle.hovered() || toggle.has_focus() {
         ui.painter().rect_filled(rect, 0, colors.hover);
     }
@@ -114,7 +116,7 @@ pub(super) fn header(ui: &mut Ui, colors: &Colors, compact: bool) -> bool {
         text(
             ui,
             title,
-            "Sessions",
+            &locale.text("sidebar-sessions"),
             CAPTION,
             true,
             colors.muted,
@@ -133,10 +135,18 @@ pub(super) fn local_shell(
     compact: bool,
     enabled: bool,
 ) -> bool {
+    let locale = Localizer::current(ui.ctx());
     let rect = row_rect(ui, if compact { 42.0 } else { 46.0 });
     let card = if compact { rail_card(rect, 36.0) } else { rect };
-    let response = hit(ui, card, "local-shell", "Open local shell", enabled, false)
-        .on_hover_text("Open a new local shell tab");
+    let response = hit(
+        ui,
+        card,
+        "local-shell",
+        &locale.text("sidebar-open-local"),
+        enabled,
+        false,
+    )
+    .on_hover_text(locale.text("sidebar-local-description"));
     colors.row(ui, &response, card, false, compact);
     let ink = if response.hovered() {
         colors.accent
@@ -157,14 +167,14 @@ pub(super) fn local_shell(
         let right = rect.right() - CARD_PADDING;
         for (label, y, size, bold, ink) in [
             (
-                "Local Shell",
+                locale.text("sidebar-local-shell"),
                 rect.center().y - 9.0,
                 BODY,
                 true,
                 colors.text,
             ),
             (
-                "Open a new local shell tab",
+                locale.text("sidebar-local-description"),
                 rect.center().y + 10.0,
                 CAPTION,
                 false,
@@ -172,7 +182,7 @@ pub(super) fn local_shell(
             ),
         ] {
             let label_rect = Rect::from_x_y_ranges(left..=right, y - 9.0..=y + 9.0);
-            text(ui, label_rect, label, size, bold, ink, egui::Align::LEFT);
+            text(ui, label_rect, &label, size, bold, ink, egui::Align::LEFT);
         }
     } else {
         divider(ui, colors);
@@ -181,6 +191,7 @@ pub(super) fn local_shell(
 }
 
 pub(super) fn search(ui: &mut Ui, colors: &Colors, filter: &mut String) -> Response {
+    let locale = Localizer::current(ui.ctx());
     let rect = row_rect(ui, 32.0);
     let id = ui.id().with("connection-search");
     let focused = ui.memory(|memory| memory.has_focus(id));
@@ -210,7 +221,7 @@ pub(super) fn search(ui: &mut Ui, colors: &Colors, filter: &mut String) -> Respo
             .font(font(BODY, false))
             .text_color(colors.text)
             .hint_text(
-                egui::RichText::new("Search connections...")
+                egui::RichText::new(locale.text("sidebar-search"))
                     .font(font(BODY, false))
                     .color(colors.muted),
             )
@@ -225,8 +236,15 @@ pub(super) fn search(ui: &mut Ui, colors: &Colors, filter: &mut String) -> Respo
             pos2(rect.right() - clear_width - 1.0, rect.top() + 1.0),
             rect.max - vec2(1.0, 1.0),
         );
-        let clear = hit(ui, clear_rect, "clear-search", "Clear search", true, false)
-            .on_hover_text("Clear search");
+        let clear = hit(
+            ui,
+            clear_rect,
+            "clear-search",
+            &locale.text("sidebar-clear-search"),
+            true,
+            false,
+        )
+        .on_hover_text(locale.text("sidebar-clear-search"));
         colors.row(ui, &clear, clear_rect, false, false);
         text(
             ui,
@@ -248,6 +266,7 @@ pub(super) fn search(ui: &mut Ui, colors: &Colors, filter: &mut String) -> Respo
 }
 
 pub(super) struct Tree<'a> {
+    pub(super) locale: &'a Localizer,
     pub(super) disclosure: &'a mut Disclosure,
     pub(super) selection: &'a mut Option<Selection>,
     pub(super) colors: &'a Colors,
@@ -264,14 +283,26 @@ impl Tree<'_> {
         rows: &[ServerRow<'_>],
     ) -> Option<Action> {
         let open = self.disclosure.group_open(&group.name);
-        let label = group.label();
+        let label = if group.name.is_empty() {
+            self.locale.text("sidebar-ungrouped")
+        } else {
+            group.name.as_str().into()
+        };
         let heading = row_rect(ui, 28.0);
         let disclosure = self.disclosure_width();
         let group_guide = heading.left() + disclosure * 0.5;
         let group_name = group.name.as_str();
         let selected = matches!(self.selection, Some(Selection::Group(name)) if name == group_name);
-        let description = format!("{} {label} group", if open { "Collapse" } else { "Expand" });
-        let button = hit(ui, heading, "group", &description, true, selected).on_hover_text(label);
+        let description = self.locale.with(
+            if open {
+                "sidebar-collapse-group"
+            } else {
+                "sidebar-expand-group"
+            },
+            [("name", label.as_ref().into())],
+        );
+        let button =
+            hit(ui, heading, "group", &description, true, selected).on_hover_text(label.as_ref());
         let body = after(heading, disclosure);
         let card = if self.compact {
             rail_card(body, 26.0)
@@ -307,7 +338,7 @@ impl Tree<'_> {
             self.labels(
                 ui,
                 body,
-                label,
+                &label,
                 (&rows.len().to_string(), 20.0),
                 14.0,
                 selected,
@@ -380,10 +411,16 @@ impl Tree<'_> {
 
         if !row.children.is_empty() {
             let rect = Rect::from_min_max(arrow.min, pos2(body.left(), line.bottom()));
-            let verb = if open { "Hide" } else { "Show" };
-            let label = format!("{verb} connections for {}", profile.name);
+            let label = self.locale.with(
+                if open {
+                    "sidebar-hide-connections"
+                } else {
+                    "sidebar-show-connections"
+                },
+                [("name", profile.name.as_str().into())],
+            );
             let toggle =
-                hit(ui, rect, "server-disclosure", &label, true, false).on_hover_text(&label);
+                hit(ui, rect, "server-disclosure", &label, true, false).on_hover_text(label);
             self.colors.row(ui, &toggle, rect, false, false);
             chevron(ui.painter(), pos2(guide, y), open, self.colors.text);
             if toggle.clicked() {
@@ -392,11 +429,14 @@ impl Tree<'_> {
             }
         }
 
-        let label = if allowed {
-            format!("Connect to {}", profile.name)
-        } else {
-            format!("Actions for {}", profile.name)
-        };
+        let label = self.locale.with(
+            if allowed {
+                "sidebar-connect-to"
+            } else {
+                "sidebar-actions-for"
+            },
+            [("name", profile.name.as_str().into())],
+        );
         let connect = hit(ui, card, "server", &label, true, selected).on_hover_ui(|ui| {
             ui.set_min_width(168.0);
             ui.set_max_width(320.0);
@@ -411,9 +451,9 @@ impl Tree<'_> {
                     .color(self.colors.muted),
             );
             if !ssh {
-                ui.weak("This protocol opens in the Slint frontend");
+                ui.weak(self.locale.text("sidebar-legacy-protocol"));
             } else if !self.can_connect {
-                ui.weak("Close a tab to open another connection");
+                ui.weak(self.locale.text("sidebar-tab-limit"));
             }
         });
         self.colors.row(ui, &connect, card, selected, self.compact);
@@ -466,11 +506,17 @@ impl Tree<'_> {
 
     fn link(&self, ui: &mut Ui, link: &Link<'_>, rect: Rect) -> Option<Action> {
         let number = link.number;
-        let label = format!("Switch to tab {number} {}", link.title);
+        let label = self.locale.with(
+            "sidebar-activate-tab",
+            [
+                ("number", number.to_string().into()),
+                ("title", link.title.into()),
+            ],
+        );
         let select = hit(ui, rect, "tab", &label, true, link.active).on_hover_text(format!(
             "{label}\n{} · {}",
             link.kind.label(),
-            link.state.label()
+            self.locale.text(link.state.message())
         ));
         if link.active {
             ui.painter()
@@ -516,7 +562,7 @@ impl Tree<'_> {
 
         let mut action = select.clicked().then_some(Action::Activate(link.id));
         row_menu(&select).show(|ui| {
-            if ui.button("Close tab").clicked() {
+            if ui.button(self.locale.text("tab-close")).clicked() {
                 action = Some(Action::Close(link.id));
                 ui.close();
             }
