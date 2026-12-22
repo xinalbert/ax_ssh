@@ -2,7 +2,7 @@ use crate::egui_preview::i18n::Localizer;
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Rect};
 use zeroize::Zeroizing;
 
-use super::controls::{DialogAction, dialog, dialog_actions};
+use super::controls::{DialogAction, dialog, dialog_actions, text_input};
 use super::session::ssh::{Challenge, ChallengeKind, ConnectionUi, Decision, SecretKind, Status};
 
 pub(super) struct ConnectionPrompt {
@@ -115,7 +115,7 @@ impl ConnectionPrompt {
             SecretKind::VaultPassword => "ssh-vault-password",
             SecretKind::Passphrase => "ssh-key-passphrase",
         };
-        let mut output = egui::TextEdit::singleline(&mut *self.secret)
+        let mut output = text_input(&mut *self.secret)
             .password(true)
             .hint_text(locale.text(label))
             .desired_width(f32::INFINITY)

@@ -6,9 +6,10 @@ use axssh_config::config::{
 };
 use eframe::egui::{self, Align, Layout, Rect, Response, Ui, vec2};
 
-use super::super::i18n::Localizer;
 use super::super::menu::{Availability, Command, EDITABLE_COMMANDS, commands};
 use super::super::shortcuts::editor;
+use super::super::{controls, i18n::Localizer};
+use super::about::{About, SupportAction};
 use super::{PAGES, Page, SettingsView, Sidebar, bold, color};
 
 pub(super) fn show(
@@ -17,6 +18,7 @@ pub(super) fn show(
     palette: &ThemePalette,
     sidebar: &Sidebar,
     locale: &Localizer,
+    about: &mut About,
 ) {
     let query = view.search.trim().to_lowercase();
     let mut form = Form {
@@ -240,6 +242,14 @@ pub(super) fn show(
                     &mut draft.workspace.tab_width,
                     config::MIN_TAB_WIDTH..=config::MAX_TAB_WIDTH,
                 );
+                form.row("settings-session-mask-character", |ui, width, label| {
+                    ui.add_sized(
+                        [width.min(90.0), 32.0],
+                        controls::text_input(&mut draft.workspace.session_mask_character)
+                            .char_limit(1),
+                    )
+                    .labelled_by(label);
+                });
             }
             Page::Shortcuts => {
                 form.group("settings-editable");
@@ -268,7 +278,7 @@ pub(super) fn show(
                             let reset_width = reset_width.max(60.0).min(width * 0.55);
                             ui.add_sized(
                                 [(width - reset_width - spacing).max(1.0), 32.0],
-                                egui::TextEdit::singleline(value).char_limit(64),
+                                controls::text_input(value).char_limit(64),
                             )
                             .labelled_by(label);
                             if ui
@@ -299,8 +309,48 @@ pub(super) fn show(
                 form.static_value("shortcut-sidebar-menu", "Shift+F10");
             }
             Page::About => {
+                if query.is_empty() {
+                    about.header(form.ui, locale);
+                }
                 form.group("settings-application");
-                form.row("settings-about-product", |_, _, _| {});
+                form.static_value("settings-about-version", about.version);
+                form.static_value("settings-about-revision", about.revision);
+                form.static_value("settings-about-interface", "egui (eframe)");
+                form.static_value("settings-about-ssh", "russh");
+                form.static_value("settings-about-runtime", "Tokio");
+                form.static_value("settings-about-license", "GPL-3.0-only");
+
+                let feedback = about.feedback();
+                form.group("settings-about-support");
+                form.button(
+                    "settings-about-issues",
+                    "settings-about-report-bug",
+                    !about.busy(),
+                    |ctx| {
+                        about.open(ctx, SupportAction::ReportBug);
+                    },
+                );
+                form.button(
+                    "settings-about-logs",
+                    "settings-about-open-logs",
+                    !about.busy(),
+                    |ctx| {
+                        about.open(ctx, SupportAction::OpenLogs);
+                    },
+                );
+                form.button(
+                    "settings-about-diagnostics",
+                    "settings-about-copy-diagnostics",
+                    !about.busy(),
+                    |ctx| {
+                        about.copy_diagnostics(ctx);
+                    },
+                );
+                if form.group_started
+                    && let Some(message) = feedback
+                {
+                    form.ui.label(locale.text(message));
+                }
             }
         }
     }
@@ -451,27 +501,39 @@ impl Form<'_> {
             ui.monospace(value);
         });
     }
+
+    fn button(
+        &mut self,
+        id: &str,
+        message: &str,
+        enabled: bool,
+        action: impl FnOnce(&egui::Context),
+    ) {
+        let title = self.locale.text(message);
+        self.row(id, |ui, width, _| {
+            if ui
+                .add_enabled(
+                    enabled,
+                    egui::Button::new(title.as_ref())
+                        .truncate()
+                        .min_size(vec2(width, 32.0)),
+                )
+                .on_hover_text(title)
+                .clicked()
+            {
+                action(ui.ctx());
+            }
+        });
+    }
 }
 
 fn shortcut_message(command: Command) -> &'static str {
     match command {
-        Command::NewServer => "shortcut-new-server",
-        Command::NewGroup => "shortcut-new-group",
         Command::Copy => "shortcut-copy-terminal",
         Command::Paste => "shortcut-paste-terminal",
         Command::SelectAll => "shortcut-select-terminal",
-        Command::ToggleSidebar => "shortcut-toggle-sidebar",
-        Command::FindConnections => "shortcut-find-connections",
-        Command::Fullscreen => "shortcut-fullscreen",
-        Command::LocalShell => "shortcut-local-shell",
-        Command::SwitchSftp => "shortcut-switch-sftp",
-        Command::PreviousTab => "shortcut-previous-tab",
-        Command::NextTab => "shortcut-next-tab",
-        Command::CloseTab => "shortcut-close-tab",
-        Command::Minimize => "shortcut-minimize",
         Command::Settings => "shortcut-settings",
-        Command::Shortcuts => "shortcut-keyboard-shortcuts",
-        Command::About => "shortcut-about",
+        _ => command.message(),
     }
 }
 

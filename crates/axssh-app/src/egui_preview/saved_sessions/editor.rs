@@ -7,6 +7,7 @@ use axssh_config::config::{
 };
 use eframe::egui;
 
+use super::super::controls;
 use super::Sidebar;
 
 pub(super) struct ProfileEditor {
@@ -213,7 +214,7 @@ pub(super) fn field(
 ) -> egui::Response {
     let label = ui.label(label);
     ui.add(
-        egui::TextEdit::singleline(value)
+        controls::text_input(value)
             .desired_width(f32::INFINITY)
             .char_limit(limit),
     )

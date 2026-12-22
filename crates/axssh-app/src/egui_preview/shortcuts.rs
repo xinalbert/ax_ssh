@@ -3,6 +3,8 @@
 use axssh_config::config::ShortcutSettings;
 use eframe::egui::{self, Event, Id, Key, KeyboardShortcut, Modifiers};
 
+use super::menu::{Availability, Command};
+
 pub(super) mod editor;
 
 pub(super) fn configured(value: &str) -> Option<KeyboardShortcut> {
@@ -27,23 +29,22 @@ pub(super) fn matches(shortcut: KeyboardShortcut, key: Key, modifiers: Modifiers
         && modifiers.matches_exact(shortcut.modifiers)
 }
 
-fn pending_paste_id() -> Id {
-    Id::new("axssh-workspace-paste-target")
+fn pending_paste_id(viewport: egui::ViewportId) -> Id {
+    Id::new(("axssh-workspace-paste-target", viewport))
 }
 
 pub(super) fn request_paste(ctx: &egui::Context, target: Id) {
-    ctx.data_mut(|data| data.insert_temp(pending_paste_id(), Some(target)));
+    let id = pending_paste_id(ctx.viewport_id());
+    ctx.data_mut(|data| data.insert_temp(id, Some(target)));
     ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
 }
 
-pub(super) fn check_paste_target(ctx: &egui::Context, input: &mut egui::RawInput) -> bool {
-    let Some(target) =
-        ctx.data_mut(|data| data.remove_temp::<Option<Id>>(pending_paste_id()).flatten())
-    else {
+fn check_paste_focus(ctx: &egui::Context, input: &mut egui::RawInput, focus: Option<Id>) -> bool {
+    let id = pending_paste_id(input.viewport_id);
+    let Some(target) = ctx.data_mut(|data| data.remove_temp::<Option<Id>>(id).flatten()) else {
         return false;
     };
-    let target_focused = input.focused
-        && ctx.memory(|memory| memory.has_focus(target) && memory.top_modal_layer().is_none());
+    let target_focused = input.focused && focus == Some(target);
     let focus_may_change = input.events.iter().any(|event| {
         matches!(
             event,
@@ -59,18 +60,45 @@ pub(super) fn check_paste_target(ctx: &egui::Context, input: &mut egui::RawInput
     true
 }
 
+/// Raw input arrives before egui selects the viewport's widget memory.
+#[derive(Default)]
+pub(super) struct ViewportInput {
+    paste_target: Option<Id>,
+    pub(super) availability: Availability,
+    keys: TerminalKeys,
+}
+
+impl ViewportInput {
+    pub(super) fn update(&mut self, focus: Option<Id>, availability: Availability) {
+        self.paste_target = focus.filter(|_| availability.allows(Command::Paste));
+        self.availability = availability;
+    }
+
+    pub(super) fn restore(
+        &mut self,
+        ctx: &egui::Context,
+        input: &mut egui::RawInput,
+        settings: &ShortcutSettings,
+    ) {
+        let explicit_paste = check_paste_focus(ctx, input, self.paste_target);
+        if input.focused && self.availability.accepts_terminal_keys() {
+            let modifiers = ctx.input_for(input.viewport_id, |state| state.modifiers);
+            self.keys
+                .restore(input, modifiers, settings, explicit_paste);
+        } else {
+            self.keys.saw_v_press = false;
+        }
+    }
+}
+
 /// Recover terminal control keys that egui-winit translated into clipboard events.
 #[derive(Default)]
-pub(super) struct TerminalKeys {
+struct TerminalKeys {
     saw_v_press: bool,
 }
 
 impl TerminalKeys {
-    pub(super) fn clear(&mut self) {
-        self.saw_v_press = false;
-    }
-
-    pub(super) fn restore(
+    fn restore(
         &mut self,
         input: &mut egui::RawInput,
         mut modifiers: Modifiers,

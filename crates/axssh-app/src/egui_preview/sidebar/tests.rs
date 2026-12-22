@@ -430,44 +430,91 @@ fn sidebar_tab_buttons_fit_and_route_actions_in_both_modes() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn closing_a_tab_by_id_preserves_the_other_active_tab() {
+async fn moving_and_closing_tabs_preserves_the_live_session_and_other_active_tab() {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use axssh_config::config::AppSettings;
+    use axssh_config::config::{AppSettings, ConfigStore};
     use tokio::runtime::Handle;
     use tokio::sync::Semaphore;
 
-    use super::super::{MAX_TABS, Workspace};
+    use super::super::{MAX_TABS, SavedSessions, Workspace, workspace};
 
     let mut settings = AppSettings::default();
     settings.terminal.local_shell = "/bin/sh".into();
     let permits = Arc::new(Semaphore::new(MAX_TABS as usize));
     let (sidebar, _, _) = sidebar_with_profiles();
+    let context = egui::Context::default();
+    let temp = tempfile::tempdir().unwrap();
+    let config = ConfigStore::new(temp.path().join("sessions.json"));
+    let runtime = Handle::current();
+    let (checkpoint, writer) =
+        workspace::Checkpoint::new(&runtime, workspace::checkpoint_config(&config));
     let mut workspace = Workspace {
         menu: Default::default(),
-        terminal_keys: Default::default(),
+        about: super::super::settings::About::fixture(&context),
+        viewport_input: Default::default(),
         locale: super::super::i18n::Localizer::new("en").unwrap().into(),
         settings,
-        config: axssh_config::config::ConfigStore::new(""),
+        config: config.clone(),
         sidebar,
-        saved_sessions: super::super::SavedSessions::new(axssh_config::config::ConfigStore::new(
-            "",
-        )),
-        runtime: Handle::current(),
+        saved_sessions: SavedSessions::new(config),
+        runtime,
         permits: permits.clone(),
         credential_access: Arc::new(Semaphore::new(1)),
         views: Vec::new(),
+        detached: Vec::new(),
         active: None,
         tab_bar: Default::default(),
         reveal_active_tab: false,
         next_id: 1,
+        checkpoint,
+        workspace_files: Default::default(),
     };
-    let context = egui::Context::default();
+    context.set_embed_viewports(false);
     for _ in 0..3 {
         workspace.open_local(&context);
     }
     workspace.select(2);
+    let super::super::TabView::Terminal(terminal) = &workspace.views[1].view else {
+        panic!("expected a local shell");
+    };
+    let terminal = std::ptr::from_ref(terminal.root());
+    let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+        workspace.detach(ui.ctx(), 2, None);
+        workspace.show_detached(ui.ctx());
+    });
+    output.textures_delta.clear();
+    assert_eq!(workspace.active, Some(3));
+    assert_eq!(
+        workspace.views.iter().map(|tab| tab.id).collect::<Vec<_>>(),
+        [1, 3]
+    );
+    let child = workspace.detached[0].id;
+    assert!(output.viewport_output[&child].viewport_ui_cb.is_some());
+    assert_eq!(permits.available_permits(), MAX_TABS as usize - 3);
+
+    let mut close_input = egui::RawInput::default();
+    close_input.viewports.insert(
+        child,
+        egui::ViewportInfo {
+            events: vec![egui::ViewportEvent::Close],
+            ..Default::default()
+        },
+    );
+    let mut output = context.run_ui(close_input, |ui| {
+        workspace.restore_detached_tabs(ui.ctx());
+        workspace.show_detached(ui.ctx());
+    });
+    output.textures_delta.clear();
+    assert!(workspace.detached.is_empty());
+    assert!(!output.viewport_output.contains_key(&child));
+    assert_eq!(workspace.active, Some(2));
+    assert_eq!(workspace.views[1].id, 2);
+    let super::super::TabView::Terminal(restored) = &workspace.views[1].view else {
+        panic!("expected the original local shell");
+    };
+    assert_eq!(std::ptr::from_ref(restored.root()), terminal);
     workspace.close(1);
     assert_eq!(workspace.active, Some(2));
     assert_eq!(
@@ -489,6 +536,8 @@ async fn closing_a_tab_by_id_preserves_the_other_active_tab() {
             .await
             .unwrap()
             .unwrap();
+    drop(workspace);
+    writer.await.unwrap().unwrap();
 }
 
 #[test]

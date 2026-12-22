@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, ensure};
-use axssh_config::config::{AppSettings, ConfigStore};
+use axssh_config::config::{AppSettings, ConfigStore, WorkspaceSettings, WorkspaceSettingsInput};
 
 use super::super::{Sidebar, shortcuts::editor};
 
@@ -15,6 +15,14 @@ pub(super) fn save(
 ) -> Result<Saved> {
     let mut store = config.load().context("could not read AxSSH settings")?;
     let current = &mut store.settings;
+    if draft.workspace.session_mask_character != original.workspace.session_mask_character {
+        draft.workspace = WorkspaceSettings::normalized(WorkspaceSettingsInput {
+            sidebar_width: draft.workspace.sidebar_width.into(),
+            tab_width: draft.workspace.tab_width.into(),
+            session_mask_character: &draft.workspace.session_mask_character,
+            collapsed_group_label_chars: draft.workspace.collapsed_group_label_chars.into(),
+        });
+    }
     macro_rules! merge_fields {
         ($($first:ident $(.$field:ident)*),+ $(,)?) => {
             $(merge(
@@ -44,6 +52,7 @@ pub(super) fn save(
         appearance.bright_bold_text,
         workspace.sidebar_width,
         workspace.tab_width,
+        workspace.session_mask_character,
         sftp_transfers.per_tab_transfers,
         sftp_transfers.global_uploads,
         sftp_transfers.rate_limit_mib_per_second,
@@ -109,6 +118,27 @@ fn merge<T: Clone + PartialEq>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn changing_workspace_mask_persists_and_refreshes_sidebar() {
+        let temp = tempfile::tempdir().unwrap();
+        let config = ConfigStore::new(temp.path().join("sessions.json"));
+        let original = config.load().unwrap().settings;
+        let mut draft = original.clone();
+        draft.workspace.session_mask_character = "•".into();
+        let saved = save(&config, &original, draft).unwrap();
+        assert!(saved.sidebar.is_some());
+        assert_eq!(
+            config
+                .load()
+                .unwrap()
+                .settings
+                .workspace
+                .session_mask_character,
+            "•"
+        );
+        assert_eq!(saved.settings.workspace.session_mask_character, "•");
+    }
 
     #[test]
     fn saves_only_edited_fields_and_preserves_profiles_and_other_shortcuts() {

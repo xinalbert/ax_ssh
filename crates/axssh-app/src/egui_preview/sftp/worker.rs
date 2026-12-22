@@ -40,7 +40,7 @@ pub(super) struct Frame {
 }
 
 pub(in crate::egui_preview) struct Options {
-    pub(in crate::egui_preview) local_path: String,
+    pub(in crate::egui_preview) paths: super::WorkspacePaths,
     pub(in crate::egui_preview) policy: SftpTransferPolicy,
     pub(in crate::egui_preview) filters: Vec<String>,
 }
@@ -99,10 +99,18 @@ async fn run(
     let mut batch: Option<Batch> = None;
     let mut next_id = 0u64;
     frame.local.begin_initial_read();
-    reads.spawn_blocking(move || read_local(&options.local_path));
+    reads.spawn_blocking(move || read_local(&options.paths.local));
+    let mut restored_remote = options.paths.remote;
     if let Some(event) = initial_directory {
         browser_event(&mut frame.remote, event);
     }
+    restore_remote_path(
+        &mut frame,
+        &worker,
+        &mut reads,
+        &mut next_id,
+        &mut restored_remote,
+    );
     publish(&updates, wake_ui, &frame);
     let reason = loop {
         tokio::select! {
@@ -134,7 +142,10 @@ async fn run(
                         frame.open_message = Some(format!("Cannot open file: {error:#}"));
                     }
                 }
-                Some(SshSessionEvent::Sftp(event)) => browser_event(&mut frame.remote, event),
+                Some(SshSessionEvent::Sftp(event)) => {
+                    browser_event(&mut frame.remote, event);
+                    restore_remote_path(&mut frame, &worker, &mut reads, &mut next_id, &mut restored_remote);
+                }
                 Some(SshSessionEvent::SftpTransfer(event)) => {
                     if let Some(batch) = &mut batch {
                         if !batch.event(event, &mut frame.history) {
@@ -266,6 +277,29 @@ fn navigate(
     };
     if let Err(error) = result {
         directory.fail(format!("{error:#}"));
+    }
+}
+
+fn restore_remote_path(
+    frame: &mut Frame,
+    worker: &SshSessionHandle,
+    reads: &mut LocalReads,
+    next_id: &mut u64,
+    path: &mut String,
+) {
+    if !path.is_empty() && frame.remote.transfer_ready() {
+        let path = std::mem::take(path);
+        if path != frame.remote.listing.path {
+            *next_id = next_id.wrapping_add(1);
+            navigate(
+                frame,
+                worker,
+                reads,
+                Side::Remote,
+                Navigate::Open(path),
+                *next_id,
+            );
+        }
     }
 }
 

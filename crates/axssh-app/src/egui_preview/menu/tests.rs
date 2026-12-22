@@ -57,6 +57,38 @@ fn tab_commands_use_independent_availability() {
 }
 
 #[test]
+fn split_shortcuts_consume_composed_keys_only_when_a_split_is_available() {
+    let mut input = egui::InputState::default();
+    let settings = ShortcutSettings::default();
+    let events = vec![
+        egui::Event::Key {
+            key: Key::U,
+            physical_key: Some(Key::L),
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::ALT | Modifiers::SHIFT,
+        },
+        egui::Event::Text("Ł".into()),
+    ];
+    input.events = events.clone();
+    assert_eq!(
+        keyboard_command(&mut input, &settings, Availability::default(), false),
+        None
+    );
+    assert_eq!(input.events, events);
+    let availability = Availability {
+        detached: true,
+        can_split: true,
+        ..Default::default()
+    };
+    assert_eq!(
+        keyboard_command(&mut input, &settings, availability, false),
+        Some(SplitRight)
+    );
+    assert!(input.events.is_empty());
+}
+
+#[test]
 fn terminal_edit_bindings_follow_focus_and_consume_the_associated_text() {
     let settings = ShortcutSettings {
         copy_selection: "Alt+K".to_owned(),
@@ -139,15 +171,60 @@ fn menu_paste_cannot_follow_focus_to_another_widget() {
         events: vec![paste.clone()],
         ..Default::default()
     };
-    ctx.memory_mut(|memory| memory.request_focus(Id::new("other term")));
-    assert!(!shortcuts::check_paste_target(&ctx, &mut input));
+    let mut viewport = shortcuts::ViewportInput::default();
+    let availability = Availability {
+        editable: true,
+        ..Default::default()
+    };
+    viewport.update(Some(Id::new("other term")), availability);
+    viewport.restore(&ctx, &mut input, &ShortcutSettings::default());
     assert!(input.events.is_empty());
 
-    ctx.memory_mut(|memory| memory.request_focus(target));
+    viewport.update(Some(target), availability);
     shortcuts::request_paste(&ctx, target);
     input.events.push(paste.clone());
-    assert!(shortcuts::check_paste_target(&ctx, &mut input));
+    viewport.restore(&ctx, &mut input, &ShortcutSettings::default());
     assert_eq!(input.events, vec![paste]);
+}
+
+#[test]
+fn menu_paste_is_delivered_to_the_originating_viewport() {
+    let ctx = egui::Context::default();
+    let target = Id::new("root terminal");
+    let child_id = egui::ViewportId::from_hash_of("detached terminal");
+    let mut root = shortcuts::ViewportInput::default();
+    root.update(
+        Some(target),
+        Availability {
+            editable: true,
+            terminal_focused: true,
+            ..Default::default()
+        },
+    );
+    let ctrl = Modifiers::CTRL | Modifiers::COMMAND;
+    ctx.input_mut_for(egui::ViewportId::ROOT, |input| input.modifiers = ctrl);
+    let settings = ShortcutSettings {
+        paste: "Ctrl+Shift+V".into(),
+        ..ShortcutSettings::default()
+    };
+    shortcuts::request_paste(&ctx, target);
+
+    let other_paste = egui::Event::Paste("child clipboard".into());
+    let mut child_input = egui::RawInput {
+        viewport_id: child_id,
+        events: vec![other_paste.clone()],
+        ..Default::default()
+    };
+    shortcuts::ViewportInput::default().restore(&ctx, &mut child_input, &settings);
+    assert_eq!(child_input.events, [other_paste]);
+
+    let requested_paste = egui::Event::Paste("root clipboard".into());
+    let mut root_input = egui::RawInput {
+        events: vec![requested_paste.clone()],
+        ..Default::default()
+    };
+    root.restore(&ctx, &mut root_input, &settings);
+    assert_eq!(root_input.events, [requested_paste]);
 }
 
 #[test]

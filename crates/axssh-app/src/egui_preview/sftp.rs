@@ -21,11 +21,18 @@ mod worker;
 
 pub(super) use worker::{Options, Session};
 
+#[derive(Clone, Default)]
+pub(super) struct WorkspacePaths {
+    pub(super) local: String,
+    pub(super) remote: String,
+}
+
 pub(super) struct SftpView {
     id: u64,
     title: String,
     prompt: ConnectionPrompt,
     session: Option<Session>,
+    initial_paths: WorkspacePaths,
     local: Pane,
     remote: Pane,
     queue_busy: bool,
@@ -38,12 +45,19 @@ pub(super) struct SftpView {
 }
 
 impl SftpView {
-    pub(super) fn new(id: u64, title: String, prompt: ConnectionPrompt, session: Session) -> Self {
+    pub(super) fn new(
+        id: u64,
+        title: String,
+        prompt: ConnectionPrompt,
+        session: Session,
+        initial_paths: WorkspacePaths,
+    ) -> Self {
         Self {
             id,
             title,
             prompt,
             session: Some(session),
+            initial_paths,
             local: Pane::default(),
             remote: Pane::default(),
             queue_busy: false,
@@ -58,6 +72,27 @@ impl SftpView {
 
     pub(super) fn title(&self) -> &str {
         &self.title
+    }
+
+    pub(super) fn workspace_paths(&self) -> WorkspacePaths {
+        let Some(session) = &self.session else {
+            return self.initial_paths.clone();
+        };
+        let frame = session.frames.borrow();
+        let Some(frame) = frame.as_ref() else {
+            return self.initial_paths.clone();
+        };
+        let path = |current: &String, initial: &String| {
+            if current.is_empty() {
+                initial.clone()
+            } else {
+                current.clone()
+            }
+        };
+        WorkspacePaths {
+            local: path(&frame.local.listing.path, &self.initial_paths.local),
+            remote: path(&frame.remote.listing.path, &self.initial_paths.remote),
+        }
     }
 
     pub(super) fn dialog_open(&self) -> bool {

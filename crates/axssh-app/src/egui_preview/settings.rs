@@ -9,6 +9,7 @@ use super::i18n::Localizer;
 use super::{Sidebar, TabView, Workspace, apply_theme, color, controls};
 use controls::DialogAction;
 
+mod about;
 mod form;
 mod icons;
 mod persistence;
@@ -16,6 +17,7 @@ mod persistence;
 #[cfg(test)]
 mod tests;
 
+pub(super) use about::About;
 pub(super) use icons::paint_gear;
 
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
@@ -186,6 +188,7 @@ impl SettingsView {
         sidebar: &Sidebar,
         locale: &Localizer,
         can_save: bool,
+        about: &mut About,
     ) -> Option<CloseTarget> {
         let nav_width = if ui.available_width() >= 580.0 {
             212.0
@@ -213,7 +216,7 @@ impl SettingsView {
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width().clamp(1.0, 900.0));
                             ui.add_enabled_ui(self.pending.is_none(), |ui| {
-                                form::show(self, ui, palette, sidebar, locale);
+                                form::show(self, ui, palette, sidebar, locale, about);
                             });
                         });
                 });
@@ -354,7 +357,7 @@ impl SettingsView {
                         (width - (ui.cursor().left() - ui.max_rect().left())).max(1.0);
                     let response = ui.add_sized(
                         [search_width, 32.0],
-                        egui::TextEdit::singleline(&mut self.search)
+                        controls::text_input(&mut self.search)
                             .id_salt("search")
                             .hint_text(locale.text("settings-search"))
                             .background_color(color(&palette.panel_alt))
@@ -446,7 +449,7 @@ impl Workspace {
             self.select(id);
         } else {
             let view = SettingsView::new(page, &self.settings, &self.runtime, ctx);
-            self.add_tab(TabView::Settings(Box::new(view)), None);
+            self.add_tab(TabView::Settings(Box::new(view)), None, None);
             ctx.request_repaint();
         }
     }
@@ -471,6 +474,12 @@ impl Workspace {
         self.views
             .iter()
             .any(|tab| matches!(&tab.view, TabView::Settings(view) if view.pending.is_some()))
+    }
+
+    pub(super) fn settings_have_unsaved_changes(&self) -> bool {
+        self.views
+            .iter()
+            .any(|tab| matches!(&tab.view, TabView::Settings(view) if view.draft != view.original))
     }
 
     pub(super) fn poll_settings(&mut self, ctx: &egui::Context) {

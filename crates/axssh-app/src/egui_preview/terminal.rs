@@ -20,8 +20,11 @@ use super::session::{Cell, Frame, Intent, Selection, Session};
 use super::sidebar::State;
 use super::ssh_prompt::ConnectionPrompt;
 
+mod mouse;
+
 pub(super) struct TerminalView {
     id: u64,
+    profile_id: Option<uuid::Uuid>,
     title: String,
     session: Session,
     connection: Option<ConnectionPrompt>,
@@ -35,19 +38,22 @@ pub(super) struct TerminalView {
     focused: bool,
     focus_on_show: bool,
     preedit: String,
-    scroll_remainder: f32,
+    mouse: mouse::State,
+    selection_reply: Option<(u64, oneshot::Receiver<Selection>)>,
     input_busy: bool,
 }
 
 impl TerminalView {
     pub(super) fn new(
         id: u64,
+        profile_id: Option<uuid::Uuid>,
         title: String,
         session: Session,
         connection: Option<ConnectionPrompt>,
     ) -> Self {
         Self {
             id,
+            profile_id,
             title,
             session,
             connection,
@@ -61,13 +67,26 @@ impl TerminalView {
             focused: false,
             focus_on_show: true,
             preedit: String::new(),
-            scroll_remainder: 0.0,
+            mouse: mouse::State::default(),
+            selection_reply: None,
             input_busy: false,
         }
     }
 
     pub(super) fn title(&self) -> &str {
         &self.title
+    }
+
+    pub(super) fn id(&self) -> u64 {
+        self.id
+    }
+
+    pub(super) fn profile_id(&self) -> Option<uuid::Uuid> {
+        self.profile_id
+    }
+
+    pub(super) fn workspace_text(&self) -> tokio::sync::watch::Receiver<Arc<str>> {
+        self.session.workspace_text.clone()
     }
 
     pub(super) fn window_title(&self) -> Option<Arc<str>> {
@@ -100,6 +119,10 @@ impl TerminalView {
     pub(super) fn request_focus(&mut self) {
         self.session.set_visible(true);
         self.focus_on_show = true;
+    }
+
+    pub(super) fn set_visible(&self, visible: bool) {
+        self.session.set_visible(visible);
     }
 
     pub(super) fn menu_target(&self, focus: Option<egui::Id>) -> bool {
@@ -140,7 +163,10 @@ impl TerminalView {
     }
 
     pub(super) fn blur(&mut self) {
+        self.cancel_mouse();
+        self.selection_reply = None;
         self.session.set_visible(false);
+        self.focus_on_show = false;
         self.preedit.clear();
         self.clipboard = None;
         if let Some(connection) = self.connection.as_mut() {
@@ -163,6 +189,8 @@ impl TerminalView {
         ui: &mut egui::Ui,
         settings: &AppearanceSettings,
         palette: &ThemePalette,
+        show_prompt: bool,
+        allow_focus: bool,
     ) {
         let frame = self.session.frames.borrow_and_update().clone();
         let (rect, response) = ui
@@ -173,11 +201,24 @@ impl TerminalView {
         self.input_id = Some(response.id);
         response
             .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Other, true, &self.title));
+        let primary = egui::PointerButton::Primary;
+        if allow_focus
+            && ui.input(|input| input.focused)
+            && (std::mem::take(&mut self.focus_on_show)
+                || response.clicked_by(primary)
+                || response.drag_started_by(primary)
+                || response.is_pointer_button_down_on()
+                    && ui.input(|input| input.pointer.button_pressed(primary)))
+        {
+            response.request_focus();
+        }
         let render = render_settings(settings, palette, ui.ctx().theme());
         let Some(frame) = frame else {
             ui.painter()
                 .rect_filled(rect, 0, to_color(render.default_background));
-            if let Some(connection) = self.connection.as_mut() {
+            if let Some(connection) = self.connection.as_mut()
+                && (show_prompt || !connection.is_waiting_for_decision())
+            {
                 connection.show(
                     ui.painter(),
                     rect,
@@ -188,10 +229,6 @@ impl TerminalView {
             }
             return;
         };
-        if std::mem::take(&mut self.focus_on_show) || response.clicked() || response.drag_started()
-        {
-            response.request_focus();
-        }
         ui.memory_mut(|memory| {
             memory.set_focus_lock_filter(
                 response.id,
@@ -239,7 +276,7 @@ impl TerminalView {
             }
         }
         let had_focus = self.focused;
-        self.interact(ui, &response, &frame, grid);
+        self.interact(ui, &response, &frame, grid, allow_focus, settings);
         let painter = ui.painter().with_clip_rect(rect);
         let renderer = TerminalRenderer::with_terminal_defaults(
             render,
@@ -274,24 +311,37 @@ impl TerminalView {
                 );
             }
         }
-        if self.focused && !frame.exited {
+        if allow_focus
+            && response.has_focus()
+            && !frame.exited
+            && let Some(anchor) = ime_anchor(cursor, text_area.intersect(ui.clip_rect()))
+        {
+            let to_global = ui
+                .ctx()
+                .layer_transform_to_global(ui.layer_id())
+                .unwrap_or_default();
+            let global_anchor = to_global * anchor;
             ui.output_mut(|output| {
                 output.ime = Some(egui::output::IMEOutput {
                     purpose: egui::IMEPurpose::Terminal,
-                    rect,
-                    cursor_rect: Rect::from_min_size(cursor.min, egui::vec2(1.0, cursor.height())),
+                    // egui-winit uses `rect` for the native candidate window.
+                    rect: global_anchor,
+                    cursor_rect: global_anchor,
                     should_interrupt_composition: !had_focus,
                 });
             });
             if !self.preedit.is_empty() {
+                let painter = painter.with_clip_rect(text_area);
                 let galley = painter.layout_no_wrap(
                     self.preedit.clone(),
                     font.clone(),
                     to_color(renderer.foreground()),
                 );
-                let area = Rect::from_min_size(cursor.min, galley.size());
+                let area =
+                    Rect::from_min_size(anchor.min, egui::vec2(galley.size().x, anchor.height()));
+                let text_pos = area.left_center() - egui::vec2(0.0, galley.size().y * 0.5);
                 painter.rect_filled(area, 0, to_color(renderer.background()));
-                painter.galley(cursor.min, galley, Color32::PLACEHOLDER);
+                painter.galley(text_pos, galley, Color32::PLACEHOLDER);
                 painter.hline(
                     area.x_range(),
                     area.bottom(),
@@ -323,7 +373,23 @@ impl TerminalView {
         }
     }
 
-    fn interact(&mut self, ui: &egui::Ui, response: &egui::Response, frame: &Frame, grid: Grid) {
+    fn interact(
+        &mut self,
+        ui: &egui::Ui,
+        response: &egui::Response,
+        frame: &Frame,
+        grid: Grid,
+        allow_focus: bool,
+        settings: &AppearanceSettings,
+    ) {
+        if !allow_focus || !ui.input(|input| input.focused) {
+            self.cancel_mouse();
+            if self.focused && self.send(Intent::Focus(false)) {
+                self.focused = false;
+            }
+            self.preedit.clear();
+            return;
+        }
         if let Some(clipboard) = &mut self.clipboard {
             match clipboard.try_recv() {
                 Ok(text) => {
@@ -337,41 +403,50 @@ impl TerminalView {
             }
         }
         if frame.exited {
+            self.mouse = mouse::State::default();
+            self.selection_reply = None;
             return;
         }
         // Keep menu navigation (especially Escape and Enter) out of the PTY.
         let was_open = response.context_menu_opened();
-        let visible = visible_selection(frame.terminal.lines.len(), frame.terminal.max_columns);
-        let menu = response.context_menu(|ui| {
-            let locale = super::i18n::Localizer::current(ui.ctx());
-            if ui
-                .add_enabled(
-                    self.selection.is_some(),
-                    egui::Button::new(locale.text("menu-copy")),
-                )
-                .clicked()
-            {
-                response.request_focus();
-                self.input(egui::Event::Copy, frame.revision);
-                ui.close();
-            }
-            if ui.button(locale.text("menu-paste")).clicked() {
-                response.request_focus();
-                super::shortcuts::request_paste(ui.ctx(), response.id);
-                ui.close();
-            }
-            if ui
-                .add_enabled(
-                    visible.is_some(),
-                    egui::Button::new(locale.text("terminal-select-visible")),
-                )
-                .clicked()
-            {
-                response.request_focus();
-                self.selection = visible;
-                ui.close();
-            }
-        });
+        if !was_open {
+            self.handle_mouse(ui, response, frame, grid, settings);
+        }
+        let menu = if was_open || !self.mouse.remote_right {
+            response.context_menu(|ui| {
+                let locale = super::i18n::Localizer::current(ui.ctx());
+                if ui
+                    .add_enabled(
+                        self.selection.is_some(),
+                        egui::Button::new(locale.text("menu-copy")),
+                    )
+                    .clicked()
+                {
+                    response.request_focus();
+                    self.input(egui::Event::Copy, frame.revision);
+                    ui.close();
+                }
+                if ui.button(locale.text("menu-paste")).clicked() {
+                    response.request_focus();
+                    super::shortcuts::request_paste(ui.ctx(), response.id);
+                    ui.close();
+                }
+                if ui
+                    .add_enabled(
+                        !frame.terminal.lines.is_empty() && frame.terminal.max_columns > 0,
+                        egui::Button::new(locale.text("terminal-select-visible")),
+                    )
+                    .clicked()
+                {
+                    response.request_focus();
+                    self.selection =
+                        visible_selection(frame.terminal.lines.len(), frame.terminal.max_columns);
+                    ui.close();
+                }
+            })
+        } else {
+            None
+        };
         if was_open || menu.is_some() {
             if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
                 response.request_focus();
@@ -384,32 +459,6 @@ impl TerminalView {
             self.focused = focused;
             if !focused {
                 self.preedit.clear();
-            }
-        }
-        if response.hovered() {
-            let scroll = ui.input(|input| input.smooth_scroll_delta.y);
-            self.scroll_remainder += scroll / grid.height;
-            let rows = self.scroll_remainder.trunc() as i32;
-            if rows != 0 && self.send(Intent::Scroll(rows.clamp(-100, 100))) {
-                self.scroll_remainder -= rows as f32;
-            }
-        }
-        if let Some(pointer) = response.interact_pointer_pos() {
-            let end = grid.hit(pointer, &frame.terminal);
-            if response.drag_started_by(egui::PointerButton::Primary) {
-                let anchor = ui
-                    .input(|input| input.pointer.press_origin())
-                    .unwrap_or(pointer);
-                self.selection = Some(Selection {
-                    start: grid.hit(anchor, &frame.terminal),
-                    end,
-                });
-            } else if response.dragged_by(egui::PointerButton::Primary)
-                && let Some(selection) = self.selection.as_mut()
-            {
-                selection.end = end;
-            } else if response.clicked() {
-                self.selection = None;
             }
         }
         if focused {
@@ -660,6 +709,19 @@ impl Grid {
     }
 }
 
+fn ime_anchor(cursor: Rect, bounds: Rect) -> Option<Rect> {
+    if bounds.width() <= 0.0 || bounds.height() <= 0.0 {
+        return None;
+    }
+    // A worker snapshot can still have the previous grid size after a resize.
+    let size = egui::vec2(
+        1.0_f32.min(bounds.width()),
+        cursor.height().min(bounds.height()),
+    );
+    let origin = cursor.min.clamp(bounds.min, bounds.max - size);
+    Some(Rect::from_min_size(origin, size))
+}
+
 fn visible_selection(rows: usize, columns: usize) -> Option<Selection> {
     Some(Selection {
         start: (0, 0),
@@ -796,6 +858,96 @@ fn terminal_key(key: egui::Key, control: bool) -> Option<TerminalKey> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ime_candidate_anchor_follows_the_focused_terminal_cursor() {
+        use axssh_terminal::terminal::TerminalModel;
+        use egui::{Event, ImeEvent, RawInput, pos2, vec2};
+
+        let ctx = egui::Context::default();
+        let settings = AppearanceSettings::default();
+        let palette = settings.theme.dark_palette();
+        let mut terminal = TerminalModel::new(30, 12, 10);
+        // A full-screen terminal UI may hide the protocol cursor during input.
+        terminal.process(b"\x1b[?25l\x1b[5;7H");
+        let frame = |revision, terminal: &mut TerminalModel| Frame {
+            revision,
+            terminal: terminal.snapshot(),
+            exited: false,
+            notice: None,
+            title: None,
+        };
+        let (session, updates, mut intents) = Session::fixture(frame(1, &mut terminal));
+        let mut view = TerminalView::new(1, None, "Terminal".into(), session, None);
+        let viewport = Rect::from_min_size(Pos2::ZERO, vec2(900.0, 670.0));
+        let pane = Rect::from_min_max(pos2(240.0, 305.0), pos2(880.0, 645.0));
+        let mut run = |focused, allow_focus, events| {
+            let mut expected_area = None;
+            let mut output = ctx.run_ui(
+                RawInput {
+                    screen_rect: Some(viewport),
+                    focused,
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(pane));
+                    let font = FontId::monospace(f32::from(settings.terminal_font_size));
+                    // Measure the character grid the same way a viewer sees it.
+                    let (width, font_height) = ui.fonts_mut(|fonts| {
+                        (fonts.glyph_width(&font, 'M'), fonts.row_height(&font))
+                    });
+                    let height = font_height
+                        * (f32::from(settings.terminal_line_height_percent) / 100.0).max(1.0);
+                    expected_area = Some((width, height));
+                    view.show(&mut ui, &settings, &palette, false, allow_focus);
+                },
+            );
+            output.textures_delta.clear();
+            (output.platform_output.ime, expected_area.unwrap())
+        };
+        let (ime, (width, height)) = run(true, true, vec![]);
+        let first = ime.unwrap();
+        let origin = pane.min + vec2(8.0, 5.0);
+        assert_eq!(first.rect.min, origin + vec2(width * 6.0, height * 4.0));
+        assert_eq!(first.rect, first.cursor_rect);
+        assert_eq!(first.rect.width(), 1.0);
+        assert!(first.rect.bottom() < pane.bottom());
+
+        terminal.process(b"\x1b[10;19H");
+        updates.send_replace(Some(Arc::new(frame(2, &mut terminal))));
+        let (ime, _) = run(
+            true,
+            true,
+            vec![Event::Ime(ImeEvent::Preedit {
+                text: "zhong".into(),
+                active_range_chars: Some(0..5),
+            })],
+        );
+        assert_eq!(
+            ime.unwrap().rect.min,
+            origin + vec2(width * 18.0, height * 9.0)
+        );
+        while let Ok(intent) = intents.try_recv() {
+            assert!(matches!(intent, Intent::Focus(_) | Intent::Resize(_)));
+        }
+
+        run(true, true, vec![Event::Ime(ImeEvent::Commit("中".into()))]);
+        assert!(matches!(intents.try_recv(), Ok(Intent::Commit(text)) if text == "中"));
+        assert!(intents.try_recv().is_err());
+        assert!(run(true, false, vec![]).0.is_none());
+        assert!(run(false, true, vec![]).0.is_none());
+    }
+
+    #[test]
+    fn ime_candidate_anchor_stays_inside_the_grid_during_resize() {
+        let bounds = Rect::from_min_max(egui::pos2(100.0, 50.0), egui::pos2(400.0, 289.0));
+        let old_cursor = Rect::from_min_size(egui::pos2(510.0, 420.0), egui::vec2(12.0, 18.0));
+        let anchor = ime_anchor(old_cursor, bounds).unwrap();
+        assert_eq!(anchor.right_bottom(), bounds.right_bottom());
+        assert_eq!(anchor.size(), egui::vec2(1.0, 18.0));
+        assert!(ime_anchor(old_cursor, bounds.with_max_x(bounds.left())).is_none());
+    }
 
     #[test]
     fn image_rows_share_a_texture_until_cleared() {

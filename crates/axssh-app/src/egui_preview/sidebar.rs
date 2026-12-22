@@ -13,6 +13,7 @@ use crate::session_groups::{profile_sidebar_details, profile_sidebar_endpoint, s
 
 use super::color;
 use icons::Icons;
+pub(super) use icons::SystemIcon;
 use rows::{Colors, Tree};
 
 mod icons;
@@ -337,6 +338,10 @@ impl Sidebar {
         color: egui::Color32,
     ) -> bool {
         self.icons.paint_image(painter, slot, icon, color)
+    }
+
+    pub(super) fn system_icon(&self, profile: Option<Uuid>) -> Option<&SystemIcon> {
+        self.icons.get(self.tab_icon(profile))
     }
 
     pub(super) fn connection_options<'a>(

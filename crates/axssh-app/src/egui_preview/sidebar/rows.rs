@@ -1,4 +1,4 @@
-use crate::egui_preview::i18n::Localizer;
+use crate::egui_preview::{controls, i18n::Localizer};
 use eframe::egui::{
     self, Color32, FontFamily, FontId, Painter, Pos2, Rect, Response, Stroke, StrokeKind, Ui,
     WidgetInfo, WidgetType, pos2, vec2,
@@ -216,7 +216,7 @@ pub(super) fn search(ui: &mut Ui, colors: &Colors, filter: &mut String) -> Respo
     );
     let mut response = ui.place(
         input_rect,
-        egui::TextEdit::singleline(filter)
+        controls::text_input(filter)
             .id(id)
             .font(font(BODY, false))
             .text_color(colors.text)
@@ -226,7 +226,6 @@ pub(super) fn search(ui: &mut Ui, colors: &Colors, filter: &mut String) -> Respo
                     .color(colors.muted),
             )
             .char_limit(128)
-            .vertical_align(egui::Align::Center)
             .frame(egui::Frame::NONE)
             .desired_width(input_rect.width())
             .min_size(input_rect.size()),

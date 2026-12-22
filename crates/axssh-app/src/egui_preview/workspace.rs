@@ -1,0 +1,566 @@
+//! Workspace persistence adapter for the egui frontend.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use anyhow::Context as _;
+use axssh_config::config::{
+    ConfigStore, PaneNodeSnapshot, WORKSPACE_SNAPSHOT_VERSION, WindowPlacement, WorkspaceSnapshot,
+    WorkspaceTabSnapshot, WorkspaceWindowSnapshot,
+};
+use eframe::egui::{Context, ViewportBuilder, ViewportInfo};
+use tokio::{runtime::Handle, sync::watch, task::JoinHandle};
+use uuid::Uuid;
+
+use super::{
+    Launch, Tab, TabView, Workspace, detached, panes::TerminalPanes, settings::Page, sftp, ssh,
+    ssh_prompt::ConnectionPrompt,
+};
+
+mod files;
+pub(super) use files::Files;
+#[cfg(test)]
+mod tests;
+
+const SAMPLE_INTERVAL: Duration = Duration::from_millis(500);
+const TEXT_INTERVAL: Duration = Duration::from_secs(30);
+const TERMINAL_TEXT_LIMIT: usize = 256 * 1024;
+
+pub(super) fn checkpoint_config(config: &ConfigStore) -> ConfigStore {
+    ConfigStore::new(config.path().with_file_name("egui").join("sessions.json"))
+}
+
+pub(super) fn load_checkpoint(config: &ConfigStore) -> Option<WorkspaceSnapshot> {
+    match config.load_workspace() {
+        Ok(snapshot) => snapshot,
+        Err(error) => {
+            tracing::warn!(%error, "Could not read the egui workspace checkpoint");
+            None
+        }
+    }
+}
+
+pub(super) fn main_placement(snapshot: &WorkspaceSnapshot) -> Option<WindowPlacement> {
+    snapshot
+        .windows
+        .iter()
+        .find(|window| window.id.is_nil())?
+        .placement
+}
+
+pub(super) fn restore_size(
+    builder: ViewportBuilder,
+    placement: Option<WindowPlacement>,
+) -> ViewportBuilder {
+    if let Some(placement) = placement {
+        builder
+            .with_inner_size([
+                placement.width.max(520) as f32,
+                placement.height.max(360) as f32,
+            ])
+            .with_maximized(placement.maximized)
+    } else {
+        builder
+    }
+}
+
+pub(super) fn observe_placement(placement: &mut Option<WindowPlacement>, info: &ViewportInfo) {
+    if info.fullscreen == Some(true) || info.minimized == Some(true) {
+        return;
+    }
+    if info.maximized == Some(true)
+        && let Some(placement) = placement
+    {
+        placement.maximized = true;
+        return;
+    }
+    if let Some(rect) = info.inner_rect {
+        let candidate = WindowPlacement {
+            width: rect.width().round() as u32,
+            height: rect.height().round() as u32,
+            position: None,
+            maximized: info.maximized == Some(true),
+        };
+        if candidate.validate().is_ok() {
+            *placement = Some(candidate);
+        }
+    }
+}
+
+pub(super) fn terminal_text(text: &str) -> String {
+    let mut start = text.len().saturating_sub(TERMINAL_TEXT_LIMIT);
+    while !text.is_char_boundary(start) {
+        start += 1;
+    }
+    text[start..]
+        .chars()
+        .filter(|&c| !c.is_control() || matches!(c, '\n' | '\t'))
+        .collect()
+}
+
+fn snapshot_label(text: &str, max_bytes: usize) -> String {
+    let mut end = text.len().min(max_bytes);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text[..end].chars().filter(|c| !c.is_control()).collect()
+}
+
+type Histories = Vec<(usize, watch::Receiver<Arc<str>>)>;
+
+struct Capture {
+    snapshot: WorkspaceSnapshot,
+    histories: Histories,
+    shutting_down: bool,
+}
+
+impl Capture {
+    fn with_cached_text(mut self) -> WorkspaceSnapshot {
+        for (index, history) in self.histories {
+            self.snapshot.tabs[index].terminal_text = history.borrow().to_string();
+        }
+        self.snapshot
+    }
+}
+
+pub(super) struct Checkpoint {
+    sender: watch::Sender<Option<Capture>>,
+    placement: Option<WindowPlacement>,
+    namespace: Uuid,
+    previous_layout: Option<WorkspaceSnapshot>,
+    last_sample: Instant,
+    last_write: Instant,
+    layout_pending: Option<(Instant, Instant)>,
+}
+
+impl Checkpoint {
+    pub(super) fn new(
+        runtime: &Handle,
+        config: ConfigStore,
+    ) -> (Self, JoinHandle<anyhow::Result<()>>) {
+        let (sender, receiver) = watch::channel(None);
+        let writer = runtime.spawn(write_checkpoints(config, receiver));
+        let now = Instant::now();
+        (
+            Self {
+                sender,
+                placement: None,
+                namespace: Uuid::new_v4(),
+                previous_layout: None,
+                last_sample: now,
+                last_write: now,
+                layout_pending: None,
+            },
+            writer,
+        )
+    }
+
+    fn id(&self, value: u64) -> Uuid {
+        let mut bytes = *self.namespace.as_bytes();
+        for (byte, id) in bytes[8..].iter_mut().zip(value.to_be_bytes()) {
+            *byte ^= id;
+        }
+        Uuid::from_bytes(bytes)
+    }
+}
+
+async fn write_checkpoints(
+    config: ConfigStore,
+    mut pending: watch::Receiver<Option<Capture>>,
+) -> anyhow::Result<()> {
+    let mut last = None;
+    while pending.changed().await.is_ok() {
+        let request = pending.borrow_and_update().as_ref().map(|request| Capture {
+            snapshot: request.snapshot.clone(),
+            histories: request.histories.clone(),
+            shutting_down: request.shutting_down,
+        });
+        let Some(mut request) = request else { continue };
+        if request.shutting_down {
+            // All views release their frame receivers immediately after submission.
+            // Let their workers export the final text before writing it to disk.
+            let drained = tokio::time::timeout(Duration::from_secs(3), async {
+                for (_, history) in &mut request.histories {
+                    while history.changed().await.is_ok() {}
+                }
+            })
+            .await;
+            if drained.is_err() {
+                tracing::warn!("Using cached text for the final egui workspace checkpoint");
+            }
+        }
+        let shutting_down = request.shutting_down;
+        let snapshot = request.with_cached_text();
+        if last.as_ref() == Some(&snapshot) {
+            continue;
+        }
+        let config = config.clone();
+        let saved = tokio::task::spawn_blocking(move || {
+            config.save_workspace(&snapshot)?;
+            Ok::<_, anyhow::Error>(snapshot)
+        })
+        .await
+        .context("egui workspace checkpoint task failed")
+        .and_then(|result| result);
+        match saved {
+            Ok(snapshot) => last = Some(snapshot),
+            Err(error) if shutting_down => {
+                return Err(error.context("could not save the final egui workspace checkpoint"));
+            }
+            Err(error) => tracing::warn!(%error, "Could not save the egui workspace checkpoint"),
+        }
+    }
+    Ok(())
+}
+
+impl Workspace {
+    pub(super) fn update_checkpoint(&mut self, ctx: &Context) {
+        ctx.input(|input| observe_placement(&mut self.checkpoint.placement, input.viewport()));
+        ctx.request_repaint_after(SAMPLE_INTERVAL);
+        let now = Instant::now();
+        if now.duration_since(self.checkpoint.last_sample) < SAMPLE_INTERVAL
+            || self.workspace_files.replacing()
+        {
+            return;
+        }
+        self.checkpoint.last_sample = now;
+        let capture = self.capture_workspace();
+        let checkpoint = &mut self.checkpoint;
+        if checkpoint.previous_layout.as_ref() != Some(&capture.snapshot) {
+            checkpoint.previous_layout = Some(capture.snapshot.clone());
+            let first = checkpoint.layout_pending.map_or(now, |(first, _)| first);
+            checkpoint.layout_pending = Some((first, now));
+        }
+        let layout_due = checkpoint.layout_pending.is_some_and(|(first, last)| {
+            now.duration_since(last) >= Duration::from_secs(1)
+                || now.duration_since(first) >= Duration::from_secs(5)
+        });
+        if layout_due || now.duration_since(checkpoint.last_write) >= TEXT_INTERVAL {
+            checkpoint.sender.send_replace(Some(capture));
+            checkpoint.layout_pending = None;
+            checkpoint.last_write = now;
+        }
+    }
+
+    pub(super) fn save_final_checkpoint(&self) {
+        let mut capture = match self.workspace_files.pending_snapshot() {
+            Some(snapshot) => Capture {
+                snapshot: snapshot.clone(),
+                histories: Vec::new(),
+                shutting_down: true,
+            },
+            None => self.capture_workspace(),
+        };
+        capture.shutting_down = true;
+        self.checkpoint.sender.send_replace(Some(capture));
+    }
+
+    fn capture_workspace(&self) -> Capture {
+        let mut capture = Capture {
+            snapshot: WorkspaceSnapshot {
+                version: WORKSPACE_SNAPSHOT_VERSION,
+                ..Default::default()
+            },
+            histories: Vec::new(),
+            shutting_down: false,
+        };
+        let id = |value| self.checkpoint.id(value);
+        let mut main = WorkspaceWindowSnapshot {
+            placement: self.checkpoint.placement,
+            active_tab_id: self.active.map(id),
+            ..Default::default()
+        };
+        for tab in &self.views {
+            self.capture_tab(&mut capture, &mut main, tab);
+        }
+        capture.snapshot.active_tab_id = main.active_tab_id;
+        capture.snapshot.windows.push(main);
+        for detached in &self.detached {
+            if let Some(window) = detached.with_workspace_tab(|tab, placement| {
+                let mut window = WorkspaceWindowSnapshot {
+                    id: id(tab.id),
+                    active_tab_id: Some(id(tab.id)),
+                    placement,
+                    ..Default::default()
+                };
+                self.capture_tab(&mut capture, &mut window, tab);
+                window
+            }) {
+                capture.snapshot.windows.push(window);
+            }
+        }
+        capture
+    }
+
+    fn capture_tab(&self, capture: &mut Capture, window: &mut WorkspaceWindowSnapshot, tab: &Tab) {
+        let id = |value| self.checkpoint.id(value);
+        match &tab.view {
+            TabView::Terminal(panes) => {
+                let layout = panes.workspace_layout(id);
+                if window.active_tab_id == Some(id(tab.id)) {
+                    window.focused_tab_id = Some(id(panes.focused_view().id()));
+                }
+                window.panes.push(layout);
+                for view in panes.workspace_views() {
+                    let pane_id = id(view.id());
+                    window.tab_ids.push(pane_id);
+                    capture
+                        .histories
+                        .push((capture.snapshot.tabs.len(), view.workspace_text()));
+                    capture.snapshot.tabs.push(WorkspaceTabSnapshot {
+                        id: pane_id,
+                        profile_id: view.profile_id(),
+                        title: snapshot_label(view.title(), 512),
+                        kind: "terminal".into(),
+                        ..Default::default()
+                    });
+                }
+            }
+            view => {
+                let mut snapshot = WorkspaceTabSnapshot {
+                    id: id(tab.id),
+                    profile_id: tab.profile_id,
+                    ..Default::default()
+                };
+                match view {
+                    TabView::Sftp(view) => {
+                        let paths = view.workspace_paths();
+                        snapshot.kind = "sftp".into();
+                        snapshot.title = snapshot_label(view.title(), 512);
+                        // The config format validates paths. Preserve the actual name or omit it.
+                        if valid_path(&paths.local) {
+                            snapshot.sftp_local_path = paths.local;
+                        }
+                        if valid_path(&paths.remote) {
+                            snapshot.sftp_remote_path = paths.remote;
+                        }
+                    }
+                    TabView::Settings(_) => {
+                        snapshot.kind = "settings".into();
+                        snapshot.title = "Settings".into();
+                    }
+                    TabView::Terminal(_) => unreachable!(),
+                }
+                window.tab_ids.push(snapshot.id);
+                capture.snapshot.tabs.push(snapshot);
+            }
+        }
+    }
+
+    pub(super) fn restore_workspace(&mut self, ctx: &Context, snapshot: WorkspaceSnapshot) {
+        self.checkpoint.placement = main_placement(&snapshot);
+        let active = snapshot.active_tab_id;
+        let order: Vec<_> = snapshot.tabs.iter().map(|tab| tab.id).collect();
+        let mut tabs: HashMap<_, _> = snapshot.tabs.into_iter().map(|tab| (tab.id, tab)).collect();
+        let mut opened = HashMap::new();
+        let mut window_order = Vec::new();
+        let mut active_main = active;
+
+        let mut windows = snapshot.windows;
+        windows.sort_by_key(|window| !window.id.is_nil());
+        for window in windows {
+            let plan = WindowTabs::new(&window, active);
+            if window.id.is_nil() {
+                active_main = plan.active;
+            }
+            window_order.extend(plan.order.iter().copied());
+            let detach = !window.id.is_nil() && !ctx.embed_viewports();
+            for source in plan.in_launch_order() {
+                if let Some(id) = self.restore_tab(
+                    ctx,
+                    source,
+                    plan.trees.get(&source).copied(),
+                    plan.focused,
+                    &mut tabs,
+                ) {
+                    opened.insert(source, id);
+                    if detach
+                        && let Some(index) = self.views.iter().position(|tab| {
+                            tab.id == id && !matches!(tab.view, TabView::Settings(_))
+                        })
+                    {
+                        let tab = self.remove_tab(index);
+                        self.detached.push(detached::Window::restored(
+                            tab,
+                            index,
+                            window.placement,
+                        ));
+                    }
+                }
+            }
+        }
+        for source in &order {
+            if tabs.contains_key(source)
+                && let Some(id) = self.restore_tab(ctx, *source, None, None, &mut tabs)
+            {
+                opened.insert(*source, id);
+            }
+        }
+        let mut rank = HashMap::new();
+        for (index, source) in window_order.iter().chain(&order).enumerate() {
+            if let Some(id) = opened.get(source) {
+                rank.entry(*id).or_insert(index);
+            }
+        }
+        self.views
+            .sort_by_key(|tab| rank.get(&tab.id).copied().unwrap_or(usize::MAX));
+        if let Some(id) = active_main
+            .and_then(|id| opened.get(&id).copied())
+            .filter(|id| self.views.iter().any(|tab| tab.id == *id))
+            .or_else(|| self.views.first().map(|tab| tab.id))
+        {
+            self.select(id);
+        }
+        if self.views.is_empty() && self.detached.is_empty() && !order.is_empty() {
+            self.open_local(ctx);
+        }
+    }
+
+    fn restore_tab(
+        &mut self,
+        ctx: &Context,
+        source: Uuid,
+        tree: Option<&PaneNodeSnapshot>,
+        focused: Option<Uuid>,
+        tabs: &mut HashMap<Uuid, WorkspaceTabSnapshot>,
+    ) -> Option<u64> {
+        let entry = tabs.get(&source)?;
+        match entry.kind.as_str() {
+            "terminal" => {
+                let repaint = detached::Repaint::new(ctx, self.next_id);
+                let fallback = PaneNodeSnapshot::Leaf(source);
+                let panes = TerminalPanes::restore(tree.unwrap_or(&fallback), focused, |id| {
+                    if tabs.get(&id)?.kind != "terminal" {
+                        return None;
+                    }
+                    let entry = tabs.remove(&id)?;
+                    let (launch, prompt) = if let Some(profile) = entry.profile_id {
+                        let profile = self.sidebar.profile(profile)?.clone();
+                        let (job, ui) = ssh::prepare(profile, self.credential_access.clone())?;
+                        (Launch::Ssh(Box::new(job)), Some(ConnectionPrompt::new(ui)))
+                    } else {
+                        (Launch::Local, None)
+                    };
+                    let view = self.start_terminal(
+                        ctx,
+                        launch,
+                        entry.title,
+                        prompt,
+                        repaint.clone(),
+                        terminal_text(&entry.terminal_text),
+                    )?;
+                    self.next_id += 1;
+                    Some(view)
+                })?;
+                let id = panes.root().id();
+                if let Some(tab) = self.active_tab_mut() {
+                    tab.blur();
+                }
+                self.views.push(Tab {
+                    id,
+                    profile_id: panes.root().profile_id(),
+                    view: TabView::Terminal(panes),
+                    repaint: Some(repaint),
+                });
+                self.active = Some(id);
+                Some(id)
+            }
+            "sftp" => {
+                let entry = tabs.remove(&source)?;
+                let profile = self.sidebar.profile(entry.profile_id?)?.clone();
+                let id = self.next_id;
+                self.open_sftp_at(
+                    ctx,
+                    profile,
+                    sftp::WorkspacePaths {
+                        local: entry.sftp_local_path,
+                        remote: entry.sftp_remote_path,
+                    },
+                );
+                (id != self.next_id).then_some(id)
+            }
+            "settings" => {
+                tabs.remove(&source);
+                self.open_settings(ctx, Page::General);
+                self.active
+            }
+            _ => {
+                tabs.remove(&source);
+                None
+            }
+        }
+    }
+}
+
+struct WindowTabs<'a> {
+    order: Vec<Uuid>,
+    active: Option<Uuid>,
+    focused: Option<Uuid>,
+    trees: HashMap<Uuid, &'a PaneNodeSnapshot>,
+}
+
+impl<'a> WindowTabs<'a> {
+    fn new(window: &'a WorkspaceWindowSnapshot, active: Option<Uuid>) -> Self {
+        let mut owners = HashMap::new();
+        let mut trees = HashMap::new();
+        for tree in &window.panes {
+            let root = pane_root(tree);
+            trees.entry(root).or_insert(tree);
+            assign_panes(tree, root, &mut owners);
+        }
+        let root = |id| owners.get(&id).copied().unwrap_or(id);
+        let active = window
+            .active_tab_id
+            .or(active.filter(|_| window.id.is_nil()));
+        Self {
+            order: window
+                .tab_ids
+                .iter()
+                .copied()
+                .filter(|&id| root(id) == id)
+                .collect(),
+            active: active.map(root),
+            focused: window
+                .focused_tab_id
+                .or(active.filter(|&id| root(id) != id)),
+            trees,
+        }
+    }
+
+    fn in_launch_order(&self) -> impl Iterator<Item = Uuid> + '_ {
+        // Give the active group first claim on the bounded worker slots.
+        self.active
+            .filter(|id| self.order.contains(id))
+            .into_iter()
+            .chain(
+                self.order
+                    .iter()
+                    .copied()
+                    .filter(|id| Some(*id) != self.active),
+            )
+    }
+}
+
+fn assign_panes(node: &PaneNodeSnapshot, root: Uuid, owners: &mut HashMap<Uuid, Uuid>) {
+    match node {
+        PaneNodeSnapshot::Leaf(id) => {
+            owners.entry(*id).or_insert(root);
+        }
+        PaneNodeSnapshot::Split { first, second, .. } => {
+            assign_panes(first, root, owners);
+            assign_panes(second, root, owners);
+        }
+    }
+}
+
+fn valid_path(path: &str) -> bool {
+    path.len() <= 4096 && !path.chars().any(char::is_control)
+}
+
+fn pane_root(node: &PaneNodeSnapshot) -> Uuid {
+    match node {
+        PaneNodeSnapshot::Leaf(id) => *id,
+        PaneNodeSnapshot::Split { first, .. } => pane_root(first),
+    }
+}

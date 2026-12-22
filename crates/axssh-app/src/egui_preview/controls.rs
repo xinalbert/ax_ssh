@@ -86,6 +86,10 @@ pub(super) fn primary_button(ui: &mut egui::Ui, enabled: bool, label: &str) -> e
     .inner
 }
 
+pub(super) fn text_input(text: &mut dyn egui::TextBuffer) -> egui::TextEdit<'_> {
+    egui::TextEdit::singleline(text).vertical_align(egui::Align::Center)
+}
+
 pub(super) fn dialog<T>(
     ctx: &egui::Context,
     id: egui::Id,
@@ -153,6 +157,51 @@ pub(super) fn dialog_actions_with_cancel(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn single_line_input_keeps_text_and_caret_centered_when_clicked() {
+        let ctx = egui::Context::default();
+        crate::egui_preview::configure_style(&ctx, &Default::default());
+        let mut text = String::from("连接 /srv");
+        let mut frame = |events| {
+            let mut geometry = None;
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    let output = text_input(&mut text)
+                        .min_size(egui::vec2(240.0, 32.0))
+                        .show(ui);
+                    geometry = Some((
+                        output.response.rect,
+                        output.galley_pos.y + output.galley.size().y / 2.0,
+                        output.response.has_focus(),
+                    ));
+                },
+            );
+            output.textures_delta.clear();
+            (geometry.unwrap(), output.platform_output.ime)
+        };
+
+        let ((rect, idle_center, focused), _) = frame(vec![]);
+        assert!(!focused);
+        assert!((idle_center - rect.center().y).abs() <= 1.0);
+        let click = |pressed| egui::Event::PointerButton {
+            pos: rect.center(),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(vec![egui::Event::PointerMoved(rect.center()), click(true)]);
+        frame(vec![click(false)]);
+        let ((focused_rect, editing_center, focused), ime) = frame(vec![]);
+        assert!(focused);
+        assert_eq!(focused_rect, rect);
+        assert!((editing_center - idle_center).abs() <= 1.0);
+        assert!((ime.unwrap().cursor_rect.center().y - editing_center).abs() <= 1.0);
+    }
 
     #[test]
     fn dialog_keeps_actions_inside_a_small_viewport_and_dismisses_on_escape() {

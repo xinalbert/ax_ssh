@@ -1,0 +1,358 @@
+use axssh_config::config::AppSettings;
+use eframe::egui::{Context, Event, Pos2, RawInput, pos2};
+
+use super::*;
+#[cfg(unix)]
+use crate::egui_preview::Workspace;
+
+#[test]
+fn nested_split_resizes_and_collapses_without_replacing_other_panes() {
+    let context = Context::default();
+    let palette = AppSettings::default().appearance.theme.dark_palette();
+    let bounds = Rect::from_min_size(Pos2::ZERO, vec2(805.0, 605.0));
+    let mut layout = Layout::Pane(1);
+    assert!(layout.split(1, 2, Direction::Right));
+    assert!(layout.split(2, 3, Direction::Down));
+
+    let frame = |layout: &mut Layout, events| {
+        let mut panes = Vec::new();
+        let mut output = context.run_ui(
+            RawInput {
+                screen_rect: Some(bounds),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                panes.clear();
+                layout.layout(ui, bounds, &palette, &mut panes);
+            },
+        );
+        output.textures_delta.clear();
+        panes
+    };
+    let initial = frame(&mut layout, vec![]);
+    assert_eq!(
+        initial,
+        [
+            (1, bounds.with_max_x(400.0)),
+            (2, bounds.with_min_x(405.0).with_max_y(300.0)),
+            (3, bounds.with_min_x(405.0).with_min_y(305.0)),
+        ]
+    );
+
+    let press = pos2(402.5, 110.0);
+    let end = pos2(482.5, 110.0);
+    let event = |pos, pressed| Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    frame(
+        &mut layout,
+        vec![Event::PointerMoved(press), event(press, true)],
+    );
+    frame(&mut layout, vec![Event::PointerMoved(end)]);
+    let resized = frame(&mut layout, vec![event(end, false)]);
+    let divider_x = resized[0].1.right();
+    assert!((divider_x - 480.0).abs() < 0.01);
+    assert_eq!(resized[2].1.top(), 305.0);
+    let saved = layout.snapshot(|id| Uuid::from_u128(id.into()));
+    let mut restored = Layout::restore(&saved, &mut |id| u64::try_from(id.as_u128()).ok()).unwrap();
+    for (expected, actual) in resized.iter().zip(frame(&mut restored, vec![])) {
+        assert_eq!(expected.0, actual.0);
+        assert!((expected.1.left() - actual.1.left()).abs() < 0.5);
+        assert!((expected.1.width() - actual.1.width()).abs() < 0.5);
+        assert_eq!(expected.1.top(), actual.1.top());
+    }
+
+    layout.remove(2);
+    assert_eq!(
+        frame(&mut layout, vec![]),
+        [
+            (1, bounds.with_max_x(divider_x)),
+            (3, bounds.with_min_x(divider_x + 5.0)),
+        ]
+    );
+    layout.remove(3);
+    assert_eq!(frame(&mut layout, vec![]), [(1, bounds)]);
+}
+
+#[cfg(unix)]
+fn workspace_fixture(
+    context: &Context,
+    config: axssh_config::config::ConfigStore,
+) -> (Workspace, tokio::task::JoinHandle<anyhow::Result<()>>) {
+    use std::sync::Arc;
+
+    use axssh_config::config::SessionStore;
+    use tokio::sync::Semaphore;
+
+    use super::super::{MAX_TABS, SavedSessions, i18n, sidebar, workspace};
+
+    let mut settings = AppSettings::default();
+    settings.terminal.local_shell = "/bin/sh".into();
+    let runtime = tokio::runtime::Handle::current();
+    let (checkpoint, writer) =
+        workspace::Checkpoint::new(&runtime, workspace::checkpoint_config(&config));
+    let workspace = Workspace {
+        menu: Default::default(),
+        about: super::super::settings::About::fixture(context),
+        viewport_input: Default::default(),
+        locale: i18n::Localizer::new("en").unwrap().into(),
+        settings,
+        config: config.clone(),
+        sidebar: sidebar::Sidebar::new(&SessionStore::default()),
+        saved_sessions: SavedSessions::new(config),
+        runtime,
+        permits: Arc::new(Semaphore::new(MAX_TABS as usize)),
+        credential_access: Arc::new(Semaphore::new(1)),
+        views: Vec::new(),
+        detached: Vec::new(),
+        active: None,
+        tab_bar: Default::default(),
+        reveal_active_tab: false,
+        next_id: 1,
+        checkpoint,
+        workspace_files: Default::default(),
+    };
+    context.set_embed_viewports(false);
+    super::super::configure_style(context, &workspace.settings);
+    (workspace, writer)
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn splitting_and_closing_a_pane_keeps_the_original_terminal_tab() {
+    use std::time::Duration;
+
+    use axssh_config::config::ConfigStore;
+
+    use super::super::{MAX_TABS, TabView, menu::Command};
+
+    let temp = tempfile::tempdir().unwrap();
+    let config = ConfigStore::new(temp.path().join("sessions.json"));
+    let context = Context::default();
+    let (mut workspace, writer) = workspace_fixture(&context, config);
+    let permits = workspace.permits.clone();
+    let appearance = workspace.settings.appearance.clone();
+    let palette = appearance.theme.dark_palette();
+    workspace.open_local(&context);
+    workspace.activate_menu_command(&context, None, Command::SplitRight);
+    assert_eq!(workspace.views.len(), 1);
+    assert_eq!(workspace.active, Some(1));
+    assert_eq!(permits.available_permits(), MAX_TABS as usize - 2);
+
+    let mut output = context.run_ui(RawInput::default(), |ui| {
+        workspace.detach(ui.ctx(), 1, None);
+        workspace.show_detached(ui.ctx());
+    });
+    output.textures_delta.clear();
+    assert!(workspace.views.is_empty());
+    let child = workspace.detached[0].id;
+    let child_output = &output.viewport_output[&child];
+    assert_eq!(child_output.builder.inner_size, Some(vec2(1180.0, 740.0)));
+    #[cfg(target_os = "macos")]
+    {
+        assert_eq!(child_output.builder.fullsize_content_view, Some(true));
+        assert_eq!(child_output.builder.titlebar_shown, Some(false));
+        assert_eq!(child_output.builder.title_shown, Some(false));
+    }
+    assert!(
+        child_output
+            .commands
+            .contains(&egui::ViewportCommand::Focus)
+    );
+    let draw_child = child_output.viewport_ui_cb.clone().unwrap();
+    let child_frame = |focused, events| {
+        let mut input = RawInput {
+            viewport_id: child,
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(900.0, 600.0))),
+            focused,
+            events,
+            ..Default::default()
+        };
+        input.viewports.insert(
+            child,
+            egui::ViewportInfo {
+                parent: Some(egui::ViewportId::ROOT),
+                focused: Some(focused),
+                ..Default::default()
+            },
+        );
+        let mut focus = None;
+        let mut output = context.run_ui(input, |ui| {
+            draw_child(ui);
+            focus = ui.memory(|memory| memory.focused());
+        });
+        output.textures_delta.clear();
+        focus
+    };
+    assert_eq!(child_frame(false, vec![]), None);
+    assert!(child_frame(true, vec![]).is_some());
+
+    let binding = Command::Settings
+        .shortcut(&workspace.settings.shortcuts)
+        .unwrap();
+    child_frame(
+        true,
+        vec![Event::Key {
+            key: binding.logical_key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: binding.modifiers,
+        }],
+    );
+    let output = context.run_ui(RawInput::default(), |ui| {
+        workspace.open_settings_from_detached(ui.ctx());
+        workspace.show_detached(ui.ctx());
+    });
+    assert!(matches!(workspace.views[0].view, TabView::Settings(_)));
+    assert_eq!(workspace.active, Some(workspace.views[0].id));
+    assert_eq!(workspace.detached[0].id, child);
+    assert_eq!(
+        output.viewport_output[&egui::ViewportId::ROOT].commands,
+        [
+            egui::ViewportCommand::Minimized(false),
+            egui::ViewportCommand::Focus
+        ]
+    );
+    workspace.close(workspace.views[0].id);
+
+    let button = pos2(886.0, 16.0);
+    let press = |pressed| Event::PointerButton {
+        pos: button,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    child_frame(true, vec![Event::PointerMoved(button), press(true)]);
+    child_frame(true, vec![press(false)]);
+
+    let mut output = context.run_ui(RawInput::default(), |ui| {
+        workspace.restore_detached_tabs(ui.ctx());
+        workspace.show_detached(ui.ctx());
+    });
+    output.textures_delta.clear();
+    assert!(workspace.detached.is_empty());
+    assert_eq!(workspace.active, Some(1));
+    assert_eq!(permits.available_permits(), MAX_TABS as usize - 2);
+    assert_eq!(
+        output.viewport_output[&egui::ViewportId::ROOT].commands,
+        [
+            egui::ViewportCommand::Minimized(false),
+            egui::ViewportCommand::Focus
+        ]
+    );
+
+    let TabView::Terminal(panes) = &mut workspace.views[0].view else {
+        panic!("expected a terminal tab");
+    };
+    let frame = |panes: &mut TerminalPanes| {
+        let mut output = context.run_ui(RawInput::default(), |ui| {
+            panes.show(ui, &appearance, &palette)
+        });
+        output.textures_delta.clear();
+        panes
+            .target(context.memory(|memory| memory.focused()))
+            .map(TerminalView::id)
+    };
+    assert_eq!(frame(panes), Some(2));
+    panes.close(2);
+    assert_eq!(frame(panes), Some(1));
+    assert_eq!(panes.root().id(), 1);
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while permits.available_permits() != MAX_TABS as usize - 1 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("only the closed pane should release its worker permit");
+    drop(workspace);
+    writer.await.unwrap().unwrap();
+    let saved = super::super::workspace::checkpoint_config(&ConfigStore::new(
+        temp.path().join("sessions.json"),
+    ))
+    .load_workspace()
+    .unwrap()
+    .unwrap();
+    assert_eq!(saved.tabs.len(), 1);
+    assert_eq!(saved.active_tab_id, Some(saved.tabs[0].id));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn checkpoint_reopens_ordered_tabs_and_detached_windows_with_saved_pane_focus() {
+    use axssh_config::config::{ConfigStore, PaneNodeSnapshot, WindowPlacement};
+
+    use super::super::{TabView, menu::Command, settings::Page, workspace};
+
+    let temp = tempfile::tempdir().unwrap();
+    let config = ConfigStore::new(temp.path().join("sessions.json"));
+    let context = Context::default();
+    let (mut workspace, writer) = workspace_fixture(&context, config.clone());
+    workspace.open_settings(&context, Page::General);
+    workspace.open_local(&context);
+    workspace.activate_menu_command(&context, None, Command::SplitRight);
+    let active = workspace.active.unwrap();
+    let TabView::Terminal(panes) = &mut workspace.active_tab_mut().unwrap().view else {
+        panic!("expected a terminal tab");
+    };
+    panes.focused = panes.root().id();
+    let Layout::Split { ratio, .. } = &mut panes.layout else {
+        panic!("expected a split");
+    };
+    *ratio = 0.64;
+
+    workspace.open_local(&context);
+    workspace.detach(&context, workspace.active.unwrap(), None);
+    workspace.select(active);
+    drop(workspace);
+    writer.await.unwrap().unwrap();
+
+    let snapshot = workspace::load_checkpoint(&workspace::checkpoint_config(&config)).unwrap();
+    assert_eq!(snapshot.windows.len(), 2);
+    let main = &snapshot.windows[0];
+    assert_eq!(main.focused_tab_id, main.active_tab_id);
+    assert!(matches!(
+        main.panes.as_slice(),
+        [PaneNodeSnapshot::Split {
+            ratio_milli: 640,
+            ..
+        }]
+    ));
+    let placement = WindowPlacement {
+        width: 960,
+        height: 620,
+        position: None,
+        maximized: true,
+    };
+    let mut snapshot = snapshot;
+    snapshot.windows[1].placement = Some(placement);
+    let context = Context::default();
+    let (mut restored, writer) = workspace_fixture(&context, config);
+    restored.restore_workspace(&context, snapshot);
+    assert_eq!(restored.views.len(), 2);
+    assert!(matches!(restored.views[0].view, TabView::Settings(_)));
+    assert_eq!(restored.active, Some(restored.views[1].id));
+    assert_eq!(restored.detached.len(), 1);
+    assert_eq!(
+        restored.detached[0].with_workspace_tab(|_, placement| placement),
+        Some(Some(placement))
+    );
+    let appearance = restored.settings.appearance.clone();
+    let palette = appearance.theme.dark_palette();
+    let TabView::Terminal(panes) = &mut restored.views[1].view else {
+        panic!("expected a terminal tab");
+    };
+    assert!(matches!(&panes.layout, Layout::Split { ratio, .. } if *ratio == 0.64));
+    let mut output = context.run_ui(RawInput::default(), |ui| {
+        panes.show(ui, &appearance, &palette)
+    });
+    output.textures_delta.clear();
+    let focused = panes.target(context.memory(|memory| memory.focused()));
+    assert_eq!(focused.map(TerminalView::id), Some(panes.root().id()));
+    drop(restored);
+    writer.await.unwrap().unwrap();
+}

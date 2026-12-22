@@ -16,6 +16,7 @@ fn tabs(count: u64) -> Vec<Entry<'static>> {
             system_release: None,
             state: Some(State::Connected),
             sftp: false,
+            detachable: true,
         })
         .collect()
 }
@@ -25,6 +26,8 @@ struct Preview {
     palette: ThemePalette,
     sidebar: Sidebar,
     bar: TabBar,
+    moved_window: bool,
+    split: Option<bool>,
 }
 
 impl Preview {
@@ -38,6 +41,8 @@ impl Preview {
             palette: settings.appearance.theme.dark_palette(),
             sidebar: Sidebar::new(store),
             bar: TabBar::default(),
+            moved_window: false,
+            split: None,
         }
     }
 
@@ -67,10 +72,15 @@ impl Preview {
                         width: TAB_WIDTH,
                         reveal_active: reveal,
                         can_open: true,
+                        can_detach: true,
+                        split: self.split,
                     },
                 );
             },
         );
+        self.moved_window = output.viewport_output[&egui::ViewportId::ROOT]
+            .commands
+            .contains(&egui::ViewportCommand::StartDrag);
         output.textures_delta.clear();
         action
     }
@@ -83,6 +93,104 @@ fn primary(pos: Pos2, pressed: bool) -> Event {
         pressed,
         modifiers: Modifiers::NONE,
     }
+}
+
+#[test]
+fn detached_title_bar_keeps_controls_outside_the_window_drag_region() {
+    let preview = Preview::new(&SessionStore::default());
+    let bounds = Rect::from_min_size(Pos2::ZERO, vec2(520.0, 360.0));
+    let icon = DetachedIcon {
+        image: None,
+        system_release: None,
+    };
+    let title = "Long terminal or SFTP title ".repeat(20);
+    let frame = |split, events| {
+        let mut action = None;
+        let mut output = preview.context.run_ui(
+            RawInput {
+                screen_rect: Some(bounds),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                action = detached_title_bar(ui, &preview.palette, &title, &icon, split, true);
+                assert_eq!(ui.available_rect_before_wrap().top(), HEIGHT);
+            },
+        );
+        let drag = output.viewport_output[&egui::ViewportId::ROOT]
+            .commands
+            .contains(&egui::ViewportCommand::StartDrag);
+        output.textures_delta.clear();
+        (action, drag)
+    };
+    let click = |split, point, action| {
+        assert_eq!(frame(split, vec![]), (None, false));
+        assert_eq!(
+            frame(
+                split,
+                vec![Event::PointerMoved(point), primary(point, true)]
+            ),
+            (None, false)
+        );
+        assert_eq!(frame(split, vec![primary(point, false)]), (action, false));
+    };
+    let y = HEIGHT * 0.5;
+    let right = bounds.right();
+    click(
+        Some(true),
+        pos2(right - SPLIT_BUTTON_WIDTH * 2.5, y),
+        Some(DetachedAction::Split(Direction::Right)),
+    );
+    let previous_split = pos2(right - SPLIT_BUTTON_WIDTH * 1.5, y);
+    click(
+        Some(true),
+        previous_split,
+        Some(DetachedAction::Split(Direction::Down)),
+    );
+    click(
+        None,
+        pos2(right - SPLIT_BUTTON_WIDTH * 0.5, y),
+        Some(DetachedAction::Return),
+    );
+    assert_eq!(
+        frame(
+            None,
+            vec![
+                Event::PointerMoved(previous_split),
+                primary(previous_split, true)
+            ]
+        ),
+        (None, cfg!(target_os = "macos"))
+    );
+}
+
+#[test]
+fn detach_button_clicks_without_reordering_or_moving_the_window() {
+    let mut preview = Preview::new(&SessionStore::default());
+    let mut tabs = tabs(2);
+    tabs[1].detachable = false;
+    let first = pos2(
+        LEADING + f32::from(TAB_WIDTH) - 14.0 - WINDOW_BUTTON_OFFSET,
+        15.0,
+    );
+    let second = first + vec2(f32::from(TAB_WIDTH), 0.0);
+    let mut frame = |events| preview.frame(840.0, &tabs, 2, false, events);
+    frame(vec![]);
+    assert_eq!(
+        frame(vec![Event::PointerMoved(second), primary(second, true)]),
+        None
+    );
+    assert_eq!(frame(vec![primary(second, false)]), None);
+    assert_eq!(
+        frame(vec![Event::PointerMoved(first), primary(first, true)]),
+        None
+    );
+    assert_eq!(
+        frame(vec![primary(first, false)]),
+        Some(Action::Detach(1, None))
+    );
+    assert!(!preview.moved_window);
+    assert!(preview.bar.drag.is_none());
 }
 
 #[test]
@@ -111,6 +219,127 @@ fn reorder_and_close_use_distinct_hit_regions() {
         frame(vec![primary(second, false)]),
         Some(Action::Move(1, 1))
     );
+    assert!(preview.bar.drag.is_none());
+    assert!(!preview.moved_window);
+}
+
+#[test]
+fn only_blank_bar_space_starts_native_window_drag() {
+    let mut preview = Preview::new(&SessionStore::default());
+    let tabs = tabs(8);
+    let blank = pos2(840.0 - HEIGHT - TRAILING / 2.0, 16.0);
+    let tab = pos2(LEADING + 42.0, 16.0);
+    let add = pos2(840.0 - HEIGHT / 2.0, 16.0);
+    preview.frame(840.0, &tabs, 1, false, vec![]);
+    for (pos, expects_drag) in [(tab, false), (add, false), (blank, true)] {
+        preview.frame(
+            840.0,
+            &tabs,
+            1,
+            false,
+            vec![Event::PointerMoved(pos), primary(pos, true)],
+        );
+        assert_eq!(preview.moved_window, expects_drag, "pressed {pos:?}");
+        preview.frame(
+            840.0,
+            &tabs,
+            1,
+            false,
+            vec![
+                Event::PointerMoved(pos + vec2(0.0, 16.0)),
+                primary(pos + vec2(0.0, 16.0), false),
+            ],
+        );
+    }
+}
+
+#[test]
+fn tab_drag_keeps_ownership_when_crossing_the_window_drag_area() {
+    let mut preview = Preview::new(&SessionStore::default());
+    let tabs = tabs(3);
+    let start = pos2(LEADING + 42.0, 16.0);
+    let blank = pos2(840.0 - HEIGHT - TRAILING / 2.0, 16.0);
+    preview.frame(840.0, &tabs, 1, false, vec![]);
+    for events in [
+        vec![Event::PointerMoved(start), primary(start, true)],
+        vec![Event::PointerMoved(blank)],
+    ] {
+        assert_eq!(preview.frame(840.0, &tabs, 1, false, events), None);
+        assert!(!preview.moved_window);
+    }
+    assert_eq!(
+        preview.frame(840.0, &tabs, 1, false, vec![primary(blank, false)]),
+        Some(Action::Move(1, 2))
+    );
+    assert!(!preview.moved_window);
+}
+
+#[test]
+fn split_buttons_keep_their_own_hit_regions() {
+    let mut preview = Preview::new(&SessionStore::default());
+    preview.split = Some(true);
+    let tabs = tabs(8);
+    let controls = 840.0 - HEIGHT - SPLIT_CONTROLS_WIDTH;
+    preview.frame(840.0, &tabs, 1, false, vec![]);
+    for (index, direction) in [Direction::Right, Direction::Down].into_iter().enumerate() {
+        let point = pos2(controls + (index as f32 + 0.5) * SPLIT_BUTTON_WIDTH, 16.0);
+        assert_eq!(
+            preview.frame(
+                840.0,
+                &tabs,
+                1,
+                false,
+                vec![Event::PointerMoved(point), primary(point, true)]
+            ),
+            None,
+        );
+        assert!(!preview.moved_window);
+        assert_eq!(
+            preview.frame(840.0, &tabs, 1, false, vec![primary(point, false)]),
+            Some(Action::Split(direction)),
+        );
+    }
+    let blank = pos2(controls - TRAILING / 2.0, 16.0);
+    preview.frame(
+        840.0,
+        &tabs,
+        1,
+        false,
+        vec![Event::PointerMoved(blank), primary(blank, true)],
+    );
+    assert!(preview.moved_window);
+}
+
+#[test]
+fn release_outside_bar_detaches_live_tabs_and_escape_cancels() {
+    let mut preview = Preview::new(&SessionStore::default());
+    let mut tabs = tabs(2);
+    tabs[1].detachable = false;
+    let body = pos2(LEADING + 42.0, 16.0);
+    let second = body + vec2(f32::from(TAB_WIDTH), 0.0);
+    let below = pos2(340.0, 110.0);
+    let mut frame = |events| preview.frame(840.0, &tabs, 1, false, events);
+    frame(vec![]);
+    for (start, stop, expected) in [
+        (body, below, Some(Action::Detach(1, None))),
+        (second, below, None),
+        (body, pos2(body.x, HEIGHT + 4.0), None),
+    ] {
+        frame(vec![Event::PointerMoved(start), primary(start, true)]);
+        assert_eq!(frame(vec![Event::PointerMoved(stop)]), None);
+        assert_eq!(frame(vec![primary(stop, false)]), expected);
+    }
+
+    frame(vec![Event::PointerMoved(body), primary(body, true)]);
+    frame(vec![Event::PointerMoved(below)]);
+    frame(vec![Event::Key {
+        key: Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    }]);
+    assert_eq!(frame(vec![primary(below, false)]), None);
     assert!(preview.bar.drag.is_none());
 }
 

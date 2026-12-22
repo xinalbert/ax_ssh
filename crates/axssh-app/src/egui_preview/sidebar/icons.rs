@@ -21,7 +21,33 @@ const LOGICAL_SIZE: f32 = 20.0;
 pub(super) struct Icons {
     follow_theme: bool,
     images: Vec<(&'static str, egui::ColorImage)>,
-    textures: HashMap<&'static str, egui::TextureHandle>,
+    textures: HashMap<&'static str, SystemIcon>,
+}
+
+#[derive(Clone)]
+pub(in crate::egui_preview) struct SystemIcon {
+    texture: egui::TextureHandle,
+    tint: bool,
+}
+
+impl SystemIcon {
+    pub(in crate::egui_preview) fn paint(
+        &self,
+        painter: &egui::Painter,
+        slot: egui::Rect,
+        color: egui::Color32,
+    ) {
+        painter.image(
+            self.texture.id(),
+            slot,
+            egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
+            if self.tint {
+                color
+            } else {
+                egui::Color32::WHITE
+            },
+        );
+    }
 }
 
 impl Icons {
@@ -64,8 +90,13 @@ impl Icons {
                     image,
                     egui::TextureOptions::LINEAR,
                 );
-                (id, texture)
+                let tint = self.follow_theme || id == "folder";
+                (id, SystemIcon { texture, tint })
             }));
+    }
+
+    pub(super) fn get(&self, id: Option<&str>) -> Option<&SystemIcon> {
+        self.textures.get(id?)
     }
 
     pub(super) fn paint(
@@ -121,20 +152,10 @@ impl Icons {
         id: Option<&str>,
         color: egui::Color32,
     ) -> bool {
-        let Some((id, texture)) = id.and_then(|id| self.textures.get_key_value(id)) else {
+        let Some(icon) = self.get(id) else {
             return false;
         };
-        let tint = if self.follow_theme || *id == "folder" {
-            color
-        } else {
-            egui::Color32::WHITE
-        };
-        painter.image(
-            texture.id(),
-            slot,
-            egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
-            tint,
-        );
+        icon.paint(painter, slot, color);
         true
     }
 }

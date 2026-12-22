@@ -17,10 +17,13 @@ async fn preview_publishes_local_pty_output_and_releases_worker_on_close() {
     let mut session = Session::start(
         &tokio::runtime::Handle::current(),
         workers.clone().try_acquire_owned().unwrap(),
-        &settings,
-        TerminalQueryPalette::default(),
-        &AppearanceSettings::default(),
+        TerminalOptions::new(
+            &settings,
+            TerminalQueryPalette::default(),
+            &AppearanceSettings::default(),
+        ),
         Launch::Local,
+        String::new(),
         {
             let wakes = wakes.clone();
             move || {

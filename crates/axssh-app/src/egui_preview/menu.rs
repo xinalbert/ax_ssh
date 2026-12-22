@@ -3,7 +3,7 @@
 use axssh_config::config::ShortcutSettings;
 use eframe::egui::{self, Id, Key, KeyboardShortcut, Modifiers};
 
-use super::{i18n::Localizer, settings::Page, shortcuts};
+use super::{i18n::Localizer, panes::Direction, settings::Page, shortcuts};
 
 #[cfg(target_os = "macos")]
 mod macos;
@@ -12,6 +12,11 @@ mod macos;
 pub(super) enum Command {
     NewServer,
     NewGroup,
+    WorkspaceOpen,
+    WorkspaceRecent,
+    WorkspaceSave,
+    WorkspaceSaveAs,
+    WorkspaceClearRecent,
     Copy,
     Paste,
     SelectAll,
@@ -20,6 +25,8 @@ pub(super) enum Command {
     Fullscreen,
     LocalShell,
     SwitchSftp,
+    SplitRight,
+    SplitDown,
     PreviousTab,
     NextTab,
     CloseTab,
@@ -32,19 +39,39 @@ pub(super) enum Command {
 use Command::*;
 
 const SECTIONS: &[(&str, &[Command])] = &[
-    ("menu-file", &[NewServer, NewGroup, Settings]),
+    (
+        "menu-file",
+        &[
+            NewServer,
+            NewGroup,
+            WorkspaceOpen,
+            WorkspaceRecent,
+            WorkspaceSave,
+            WorkspaceSaveAs,
+            WorkspaceClearRecent,
+            Settings,
+        ],
+    ),
     ("menu-edit", &[Copy, Paste, SelectAll]),
     ("menu-view", &[ToggleSidebar, FindConnections, Fullscreen]),
-    ("menu-pane", &[LocalShell, SwitchSftp]),
+    (
+        "menu-pane",
+        &[LocalShell, SplitRight, SplitDown, SwitchSftp],
+    ),
     ("menu-window", &[PreviousTab, NextTab, CloseTab, Minimize]),
     ("menu-help", &[Shortcuts, About]),
 ];
 
 impl Command {
-    fn message(self) -> &'static str {
+    pub(super) fn message(self) -> &'static str {
         match self {
             NewServer => "shortcut-new-server",
             NewGroup => "shortcut-new-group",
+            WorkspaceOpen => "workspace-open",
+            WorkspaceRecent => "workspace-recent",
+            WorkspaceSave => "workspace-save",
+            WorkspaceSaveAs => "workspace-save-as",
+            WorkspaceClearRecent => "workspace-clear-recent",
             Copy => "menu-copy",
             Paste => "menu-paste",
             SelectAll => "menu-select-all",
@@ -53,6 +80,8 @@ impl Command {
             Fullscreen => "shortcut-fullscreen",
             LocalShell => "shortcut-local-shell",
             SwitchSftp => "shortcut-switch-sftp",
+            SplitRight => "terminal-split-right",
+            SplitDown => "terminal-split-down",
             PreviousTab => "shortcut-previous-tab",
             NextTab => "shortcut-next-tab",
             CloseTab => "shortcut-close-tab",
@@ -67,6 +96,11 @@ impl Command {
         match self {
             NewServer => "New SSH Server",
             NewGroup => "New Group",
+            WorkspaceOpen => "Open Workspace",
+            WorkspaceRecent => "Open Recent Workspace",
+            WorkspaceSave => "Save Workspace",
+            WorkspaceSaveAs => "Save Workspace As",
+            WorkspaceClearRecent => "Clear Recent Workspaces",
             Copy => "Copy",
             Paste => "Paste",
             SelectAll => "Select All",
@@ -75,6 +109,8 @@ impl Command {
             Fullscreen => "Toggle Full Screen",
             LocalShell => "New Local Shell",
             SwitchSftp => "Switch SSH/SFTP Tab",
+            SplitRight => "Split Right",
+            SplitDown => "Split Down",
             PreviousTab => "Previous Tab",
             NextTab => "Next Tab",
             CloseTab => "Close Current Tab",
@@ -102,6 +138,8 @@ impl Command {
             ),
             LocalShell => KeyboardShortcut::new(shift_command, Key::T),
             FindConnections => KeyboardShortcut::new(shift_command, Key::L),
+            SplitRight => KeyboardShortcut::new(Modifiers::ALT | Modifiers::SHIFT, Key::L),
+            SplitDown => KeyboardShortcut::new(Modifiers::ALT | Modifiers::SHIFT, Key::J),
             Fullscreen => KeyboardShortcut::new(
                 if cfg!(target_os = "macos") {
                     command | Modifiers::CTRL
@@ -140,6 +178,14 @@ impl Command {
             _ => return None,
         })
     }
+
+    pub(super) fn split_direction(self) -> Option<Direction> {
+        match self {
+            SplitRight => Some(Direction::Right),
+            SplitDown => Some(Direction::Down),
+            _ => None,
+        }
+    }
 }
 
 pub(super) fn commands() -> impl Iterator<Item = Command> {
@@ -151,18 +197,21 @@ pub(super) fn commands() -> impl Iterator<Item = Command> {
 pub(super) const EDITABLE_COMMANDS: &[Command] =
     &[Settings, NewServer, ToggleSidebar, SwitchSftp, Copy, Paste];
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct Availability {
     modal: bool,
+    detached: bool,
     has_tab: bool,
     multiple_tabs: bool,
     can_open: bool,
     saving_settings: bool,
     can_switch_sftp: bool,
+    can_split: bool,
     editable: bool,
     text_edit: bool,
     can_copy: bool,
     terminal_focused: bool,
+    has_recent_workspaces: bool,
 }
 
 impl Availability {
@@ -173,12 +222,30 @@ impl Availability {
         }
     }
 
-    fn allows(self, command: Command) -> bool {
+    pub(super) fn allows(self, command: Command) -> bool {
         !self.modal
+            && (!self.detached
+                || matches!(
+                    command,
+                    Copy | Paste
+                        | SelectAll
+                        | CloseTab
+                        | Fullscreen
+                        | Minimize
+                        | SplitRight
+                        | SplitDown
+                        | Settings
+                        | About
+                ))
             && match command {
                 LocalShell => self.can_open,
                 NewServer | NewGroup => !self.saving_settings,
+                WorkspaceOpen | WorkspaceSave | WorkspaceSaveAs => !self.saving_settings,
+                WorkspaceRecent | WorkspaceClearRecent => {
+                    self.has_recent_workspaces && !self.saving_settings
+                }
                 SwitchSftp => self.can_switch_sftp,
+                SplitRight | SplitDown => self.can_split,
                 CloseTab => self.has_tab,
                 PreviousTab | NextTab => self.multiple_tabs,
                 Copy => self.can_copy,
@@ -189,6 +256,40 @@ impl Availability {
 
     pub(super) fn accepts_terminal_keys(self) -> bool {
         self.terminal_focused && !self.modal
+    }
+
+    pub(super) fn detached(
+        ctx: &egui::Context,
+        tab: &super::Tab,
+        focus: Option<Id>,
+        can_split: bool,
+    ) -> Self {
+        let mut availability = Self::for_view(ctx, Some(&tab.view), focus);
+        availability.detached = true;
+        availability.can_split = can_split;
+        availability
+    }
+
+    fn for_view(ctx: &egui::Context, view: Option<&super::TabView>, focus: Option<Id>) -> Self {
+        let terminal = match view {
+            Some(super::TabView::Terminal(view)) => view.target(focus),
+            _ => None,
+        };
+        let text_edit = focus.is_some_and(|id| egui::TextEdit::load_state(ctx, id).is_some());
+        Self {
+            modal: ctx.memory(|memory| memory.top_modal_layer().is_some())
+                || match view {
+                    Some(super::TabView::Terminal(view)) => view.dialog_open(),
+                    Some(super::TabView::Sftp(view)) => view.dialog_open(),
+                    _ => false,
+                },
+            has_tab: view.is_some(),
+            editable: text_edit || terminal.is_some_and(|view| view.menu_editable()),
+            text_edit,
+            can_copy: text_edit || terminal.is_some_and(|view| view.can_copy()),
+            terminal_focused: terminal.is_some(),
+            ..Self::default()
+        }
     }
 
     pub(super) fn shortcut(
@@ -267,14 +368,14 @@ impl Menu {
         let _ = locale;
     }
 
-    fn has_native_menu(&self) -> bool {
+    pub(super) fn has_native_menu(&self) -> bool {
         #[cfg(target_os = "macos")]
         return self.native.is_some();
         #[cfg(not(target_os = "macos"))]
         false
     }
 
-    fn take_native_command(&self) -> Option<Command> {
+    pub(super) fn take_native_command(&self) -> Option<Command> {
         #[cfg(target_os = "macos")]
         return self.native.as_ref()?.receive();
         #[cfg(not(target_os = "macos"))]
@@ -348,7 +449,7 @@ impl Menu {
     }
 }
 
-fn keyboard_command(
+pub(super) fn keyboard_command(
     input: &mut egui::InputState,
     settings: &ShortcutSettings,
     availability: Availability,
@@ -375,7 +476,7 @@ fn keyboard_command(
                 event,
                 egui::Event::Key { key, physical_key, pressed: true, modifiers, .. }
                 if shortcuts::matches(shortcut, *key, *modifiers)
-                    || matches!(command, PreviousTab | NextTab)
+                    || matches!(command, PreviousTab | NextTab | SplitRight | SplitDown)
                         && physical_key.is_some_and(|key| shortcuts::matches(shortcut, key, *modifiers))
             )
         }) {
@@ -405,14 +506,8 @@ impl super::Workspace {
         let focus = self.menu.focus(ui.ctx());
         let availability = self.menu_availability(ui.ctx(), focus);
         let native = self.menu.has_native_menu();
-        let queued = self.menu.take_native_command();
-        if queued.is_some() {
-            ui.ctx().request_repaint();
-        }
-        let command = queued.or_else(|| {
-            ui.input_mut(|input| {
-                keyboard_command(input, &self.settings.shortcuts, availability, native)
-            })
+        let command = ui.input_mut(|input| {
+            keyboard_command(input, &self.settings.shortcuts, availability, native)
         });
         if let Some(command) = command {
             self.activate_menu_command(ui.ctx(), focus, command);
@@ -442,41 +537,39 @@ impl super::Workspace {
         let active = self
             .active
             .and_then(|id| self.views.iter().find(|tab| tab.id == id));
-        let view = active.map(|tab| &tab.view);
-        let terminal = view.and_then(|view| match view {
-            super::TabView::Terminal(view) if view.menu_target(focus) => Some(view),
-            _ => None,
-        });
-        let text_edit = focus.is_some_and(|id| egui::TextEdit::load_state(ctx, id).is_some());
+        let availability = Availability::for_view(ctx, active.map(|tab| &tab.view), focus);
         Availability {
-            modal: self.settings_dialog_open()
+            modal: availability.modal
+                || self.settings_dialog_open()
                 || self.saved_sessions.dialog_open()
-                || view.is_some_and(|view| match view {
-                    super::TabView::Terminal(view) => view.dialog_open(),
-                    super::TabView::Sftp(view) => view.dialog_open(),
-                    super::TabView::Settings(_) => false,
-                })
-                || ctx.memory(|memory| memory.top_modal_layer().is_some()),
-            has_tab: active.is_some(),
+                || self.workspace_files.active(),
+            has_recent_workspaces: self.workspace_files.has_recent(),
             multiple_tabs: self.views.len() > 1,
             can_open: self.can_open_tab(),
+            can_split: active.is_some_and(|tab| self.can_split(tab)),
             saving_settings: self.settings_save_in_progress(),
             can_switch_sftp: self.other_connection().is_some_and(|(profile, kind)| {
                 self.connection_tab(profile, kind).is_some()
                     || (self.can_open_tab() && self.sidebar.profile(profile).is_some())
             }),
-            editable: text_edit || terminal.is_some_and(|view| view.menu_editable()),
-            text_edit,
-            can_copy: text_edit || terminal.is_some_and(|view| view.can_copy()),
-            terminal_focused: terminal.is_some(),
+            ..availability
         }
     }
 
-    fn activate_menu_command(&mut self, ctx: &egui::Context, focus: Option<Id>, command: Command) {
+    pub(super) fn activate_menu_command(
+        &mut self,
+        ctx: &egui::Context,
+        focus: Option<Id>,
+        command: Command,
+    ) {
         if !self.menu_availability(ctx, focus).allows(command) {
             return;
         }
         match command {
+            WorkspaceOpen | WorkspaceRecent | WorkspaceSave | WorkspaceSaveAs
+            | WorkspaceClearRecent => {
+                self.workspace_file_action(ctx, command);
+            }
             NewServer | NewGroup => {
                 let action = if command == NewGroup {
                     super::sidebar::Management::NewGroup
@@ -492,6 +585,11 @@ impl super::Workspace {
                 );
             }
             LocalShell => self.open_local(ctx),
+            SplitRight | SplitDown => {
+                if let Some(direction) = command.split_direction() {
+                    self.split_active(ctx, direction);
+                }
+            }
             ToggleSidebar => self.sidebar.toggle(),
             FindConnections => self.sidebar.focus_search(),
             Fullscreen => ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(
@@ -528,48 +626,62 @@ impl super::Workspace {
             }
             Settings => self.open_settings(ctx, Page::General),
             Shortcuts => self.open_settings(ctx, Page::Shortcuts),
-            About => self.open_settings(ctx, Page::About),
+            About => {
+                self.open_settings(ctx, Page::About);
+                ctx.send_viewport_cmd_to(
+                    egui::ViewportId::ROOT,
+                    egui::ViewportCommand::Minimized(false),
+                );
+                ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Focus);
+            }
             Copy | Paste | SelectAll => {
                 if let Some(id) = focus {
-                    self.edit_from_menu(ctx, id, command);
+                    edit_from_menu(ctx, self.active_tab_mut(), id, command);
                 }
             }
         }
         ctx.request_repaint();
     }
+}
 
-    fn edit_from_menu(&mut self, ctx: &egui::Context, focus: Id, command: Command) {
-        ctx.memory_mut(|memory| memory.request_focus(focus));
-        if command == Paste {
-            shortcuts::request_paste(ctx, focus);
-            return;
-        }
-        if let Some(tab) = self.active_tab_mut()
-            && let super::TabView::Terminal(view) = &mut tab.view
-            && view.menu_target(Some(focus))
-        {
-            if command == Copy {
-                view.copy_from_menu();
-            } else {
-                view.select_visible_from_menu();
-            }
-            return;
-        }
-
-        let event = if command == Copy {
-            egui::Event::Copy
+pub(super) fn edit_from_menu(
+    ctx: &egui::Context,
+    tab: Option<&mut super::Tab>,
+    focus: Id,
+    command: Command,
+) {
+    ctx.memory_mut(|memory| memory.request_focus(focus));
+    if command == Paste {
+        shortcuts::request_paste(ctx, focus);
+        return;
+    }
+    if let Some(tab) = tab
+        && let super::TabView::Terminal(panes) = &mut tab.view
+        && let Some(view) = panes.target_mut(focus)
+    {
+        if command == Copy {
+            view.copy_from_menu();
         } else {
-            egui::Event::Key {
-                key: Key::A,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: Modifiers::COMMAND,
-            }
-        };
-        ctx.input_mut(|input| input.events.push(event));
+            view.select_visible_from_menu();
+        }
+        return;
     }
 
+    let event = if command == Copy {
+        egui::Event::Copy
+    } else {
+        egui::Event::Key {
+            key: Key::A,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::COMMAND,
+        }
+    };
+    ctx.input_mut(|input| input.events.push(event));
+}
+
+impl super::Workspace {
     fn other_connection(&self) -> Option<(uuid::Uuid, super::Kind)> {
         let tab = self.views.iter().find(|tab| Some(tab.id) == self.active)?;
         let kind = match tab.view {

@@ -1,6 +1,6 @@
-use crate::egui_preview::i18n::Localizer;
+use crate::egui_preview::{controls, i18n::Localizer};
 use eframe::egui::{
-    self, Popup, PopupCloseBehavior, Rect, RectAlign, ScrollArea, Stroke, TextEdit, Ui, pos2, vec2,
+    self, Popup, PopupCloseBehavior, Rect, RectAlign, ScrollArea, Stroke, Ui, pos2, vec2,
 };
 
 use super::{Action, Colors, Sidebar, button, font, paint_icon, paint_text};
@@ -64,7 +64,7 @@ pub(super) fn show(
         .show(|ui| {
             ui.set_width(WIDTH - 12.0);
             let search = ui.add(
-                TextEdit::singleline(filter)
+                controls::text_input(filter)
                     .desired_width(f32::INFINITY)
                     .hint_text(locale.text("sidebar-search"))
                     .char_limit(128),
@@ -146,6 +146,7 @@ pub(super) fn show(
                                 label,
                                 font(13.0, true),
                                 colors.text,
+                                egui::Align2::LEFT_CENTER,
                             );
                             paint_text(
                                 painter,
@@ -156,6 +157,7 @@ pub(super) fn show(
                                 detail,
                                 font(11.0, false),
                                 colors.muted,
+                                egui::Align2::LEFT_CENTER,
                             );
                             if response.clicked() {
                                 action = Some(target);

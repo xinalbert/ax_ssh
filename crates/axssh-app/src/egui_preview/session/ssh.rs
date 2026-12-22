@@ -119,6 +119,10 @@ pub(in crate::egui_preview) struct Connection {
 }
 
 impl Job {
+    pub(in crate::egui_preview) fn profile_id(&self) -> Uuid {
+        self.profile.id
+    }
+
     pub(in crate::egui_preview) async fn connect<T>(
         mut self,
         target: Target,

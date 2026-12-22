@@ -1,4 +1,4 @@
-use crate::egui_preview::i18n::Localizer;
+use crate::egui_preview::{controls, i18n::Localizer};
 use axssh_config::config::ThemePalette;
 use eframe::egui::{self, Color32, Rect, Stroke, pos2, vec2};
 
@@ -183,11 +183,15 @@ impl Pane {
             pos2(rect.left() + 3.0 * icon_width, rect.top()),
             pos2(options.left() - 4.0, rect.bottom()),
         );
+        let path_padding = 6;
+        let path_font_size = 13.0;
         if self.editing {
             let address = ui.place(
                 path_rect,
-                egui::TextEdit::singleline(&mut self.input)
+                controls::text_input(&mut self.input)
                     .hint_text(locale.text("sftp-directory-path"))
+                    .font(font(path_font_size, false))
+                    .margin(egui::Margin::symmetric(path_padding, 2))
                     .char_limit(MAX_PATH)
                     .desired_width(path_rect.width())
                     .min_size(path_rect.size()),
@@ -238,10 +242,10 @@ impl Pane {
                 ),
                 egui::StrokeKind::Inside,
             );
-            let text_rect = path_rect.shrink2(vec2(6.0, 0.0));
+            let text_rect = path_rect.shrink2(vec2(f32::from(path_padding), 0.0));
             let ink = color(&palette.text);
             let caption = middle_ellipsize(ui, &self.displayed_path, text_rect.width(), ink);
-            cell(ui, text_rect, &caption, 13.0, ink, false, false);
+            cell(ui, text_rect, &caption, path_font_size, ink, false, false);
             if address.on_hover_text(&self.displayed_path).clicked() {
                 self.start_editing();
             }

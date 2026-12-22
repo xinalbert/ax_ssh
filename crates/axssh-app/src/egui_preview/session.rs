@@ -4,7 +4,8 @@ use std::time::Duration;
 use axssh_config::config::{AppearanceSettings, TerminalSettings};
 use axssh_core::terminal_dimensions::{TerminalGridMetrics, TerminalSize};
 use axssh_terminal::terminal::{
-    TerminalKey, TerminalModel, TerminalModifiers, TerminalQueryPalette, TerminalSnapshot,
+    TerminalKey, TerminalModel, TerminalModifiers, TerminalMouseEvent, TerminalQueryPalette,
+    TerminalSnapshot, TerminalViewportMode,
 };
 use tokio::sync::{OwnedSemaphorePermit, mpsc, oneshot, watch};
 use tokio::time::{Instant, sleep_until};
@@ -33,7 +34,18 @@ pub(super) enum Intent {
     Paste(String),
     Resize(TerminalGridMetrics),
     Scroll(i32),
+    Mouse {
+        event: TerminalMouseEvent,
+        pixels: (usize, usize),
+        steps: u8,
+    },
     Focus(bool),
+    Select {
+        revision: u64,
+        cell: Cell,
+        line: bool,
+        reply: oneshot::Sender<Selection>,
+    },
     Copy {
         revision: u64,
         selection: Selection,
@@ -53,30 +65,50 @@ pub(super) struct Session {
     pub(super) intents: mpsc::Sender<Intent>,
     pub(super) frames: watch::Receiver<Option<Arc<Frame>>>,
     visible: watch::Sender<bool>,
+    pub(super) workspace_text: watch::Receiver<Arc<str>>,
 }
 
 impl Session {
+    #[cfg(test)]
+    pub(super) fn fixture(
+        frame: Frame,
+    ) -> (
+        Self,
+        watch::Sender<Option<Arc<Frame>>>,
+        mpsc::Receiver<Intent>,
+    ) {
+        let (intents, input) = mpsc::channel(32);
+        let (updates, frames) = watch::channel(Some(Arc::new(frame)));
+        let (visible, _) = watch::channel(true);
+        (
+            Self {
+                intents,
+                frames,
+                visible,
+                workspace_text: watch::channel(Arc::<str>::from("")).1,
+            },
+            updates,
+            input,
+        )
+    }
+
     pub(super) fn start(
         runtime: &tokio::runtime::Handle,
         permit: OwnedSemaphorePermit,
-        settings: &TerminalSettings,
-        palette: TerminalQueryPalette,
-        appearance: &AppearanceSettings,
+        options: TerminalOptions,
         launch: Launch,
+        restored_text: String,
         wake_ui: impl Fn() + Send + Sync + 'static,
     ) -> Self {
         let (intents, intent_rx) = mpsc::channel(32);
         let (frame_tx, frames) = watch::channel(None);
         let (visible, visibility) = watch::channel(true);
-        let interval = |fps: u16| Duration::from_secs(1) / u32::from(fps.clamp(1, 60));
-        let options = TerminalOptions {
-            settings: settings.clone(),
-            palette,
-            focused: interval(appearance.focused_terminal_refresh_fps),
-            hidden: interval(appearance.unfocused_terminal_refresh_fps),
-        };
+        let (history, workspace_text) = watch::channel(Arc::<str>::from(restored_text));
         runtime.spawn(async move {
-            run_session(options, launch, &wake_ui, intent_rx, frame_tx, visibility).await;
+            run_session(
+                options, launch, &wake_ui, intent_rx, frame_tx, visibility, history,
+            )
+            .await;
             drop(permit);
             wake_ui();
         });
@@ -84,6 +116,7 @@ impl Session {
             intents,
             frames,
             visible,
+            workspace_text,
         }
     }
 
@@ -98,11 +131,27 @@ impl Session {
     }
 }
 
-struct TerminalOptions {
+pub(super) struct TerminalOptions {
     settings: TerminalSettings,
     palette: TerminalQueryPalette,
     focused: Duration,
     hidden: Duration,
+}
+
+impl TerminalOptions {
+    pub(super) fn new(
+        settings: &TerminalSettings,
+        palette: TerminalQueryPalette,
+        appearance: &AppearanceSettings,
+    ) -> Self {
+        let interval = |fps: u16| Duration::from_secs(1) / u32::from(fps.clamp(1, 60));
+        Self {
+            settings: settings.clone(),
+            palette,
+            focused: interval(appearance.focused_terminal_refresh_fps),
+            hidden: interval(appearance.unfocused_terminal_refresh_fps),
+        }
+    }
 }
 
 async fn run_session(
@@ -112,16 +161,29 @@ async fn run_session(
     mut intents: mpsc::Receiver<Intent>,
     frames: watch::Sender<Option<Arc<Frame>>>,
     mut visibility: watch::Receiver<bool>,
+    history: watch::Sender<Arc<str>>,
 ) {
     let size = TerminalSize::model(
         options.settings.default_columns.into(),
         options.settings.default_rows.into(),
     );
-    let mut terminal = TerminalModel::new(
-        size.columns() as usize,
-        size.rows() as usize,
-        options.settings.scrollback_lines as usize,
-    );
+    let restored = history.borrow().clone();
+    let mut terminal = if restored.is_empty() {
+        TerminalModel::new(
+            size.columns() as usize,
+            size.rows() as usize,
+            options.settings.scrollback_lines as usize,
+        )
+    } else {
+        let mut terminal = TerminalModel::from_text(
+            &restored,
+            size.columns() as usize,
+            size.rows() as usize,
+            options.settings.scrollback_lines as usize,
+        );
+        terminal.process(b"\r\n");
+        terminal
+    };
     terminal.disable_kitty_graphics();
     terminal.set_query_palette(options.palette);
     let mut shell = match launch {
@@ -150,6 +212,8 @@ async fn run_session(
     let mut notice = None;
     let mut exited = false;
     let mut title = None;
+    let mut history_dirty = false;
+    let mut next_history = Instant::now() + Duration::from_secs(2);
 
     loop {
         let sync_remaining = terminal.synchronized_output_remaining();
@@ -158,6 +222,11 @@ async fn run_session(
             .unwrap_or(next_frame);
         tokio::select! {
             _ = frames.closed() => break,
+            _ = sleep_until(next_history), if history_dirty => {
+                publish_history(&history, &terminal);
+                history_dirty = false;
+                next_history = Instant::now() + Duration::from_secs(2);
+            }
             result = visibility.changed() => {
                 if result.is_err() { break; }
                 if *visibility.borrow_and_update() { next_frame = Instant::now(); }
@@ -191,6 +260,7 @@ async fn run_session(
                 changed_since_frame = true;
                 match event {
                     Some(Event::Output(chunk)) => {
+                        history_dirty = true;
                         for reply in terminal.process_with_responses(&chunk.data) {
                             if shell.send(reply).is_err() {
                                 notice = Some("The terminal input queue could not accept a reply.".into());
@@ -210,6 +280,22 @@ async fn run_session(
             intent = intents.recv(), if !exited => {
                 let Some(intent) = intent else { break; };
                 match intent {
+                    Intent::Select { revision: visible_revision, cell: (row, column), line, reply } => {
+                        if visible_revision == revision && !changed_since_frame {
+                            let range = if line {
+                                terminal.line_selection_range(row, column)
+                            } else {
+                                terminal.semantic_selection_range(row, column)
+                            };
+                            if let Some(range) = range {
+                                let _receiver_closed = reply.send(Selection {
+                                    start: (range.start_row, range.start_column),
+                                    end: (range.end_row, range.end_column),
+                                });
+                            }
+                        }
+                        wake_ui();
+                    }
                     Intent::Copy { revision: visible_revision, selection, reply } => {
                         if visible_revision == revision && !changed_since_frame {
                             let (row, col) = selection.start;
@@ -230,7 +316,20 @@ async fn run_session(
         }
     }
 
+    if history_dirty {
+        publish_history(&history, &terminal);
+    }
+    drop(history);
     shell.shutdown().await;
+}
+
+fn publish_history(history: &watch::Sender<Arc<str>>, terminal: &TerminalModel) {
+    // Alternate screen contents are transient. Keep the earlier normal-screen text.
+    if terminal.viewport_mode() != TerminalViewportMode::AlternateScreen {
+        history.send_replace(Arc::from(super::workspace::terminal_text(
+            &terminal.contents(),
+        )));
+    }
 }
 
 fn apply_intent(
@@ -268,7 +367,18 @@ fn apply_intent(
             return Ok(changed);
         }
         Intent::Scroll(rows) => return Ok(terminal.scroll(rows)),
-        Intent::Copy { .. } => return Ok(false),
+        Intent::Mouse {
+            event,
+            pixels,
+            steps,
+        } => {
+            if let Some(bytes) = terminal.encode_mouse_event_with_pixels(event, pixels.0, pixels.1)
+            {
+                shell.send(bytes.repeat(usize::from(steps)))?;
+            }
+            return Ok(false);
+        }
+        Intent::Copy { .. } | Intent::Select { .. } => return Ok(false),
     };
     if let Some(bytes) = bytes {
         shell.send(bytes)?;

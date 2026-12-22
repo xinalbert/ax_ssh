@@ -7,7 +7,7 @@ use russh::keys::{Algorithm, HashAlg, PrivateKey};
 use russh::server;
 use tokio::{net::TcpListener, time::timeout};
 
-use super::super::{Intent, Launch, Session};
+use super::super::{Intent, Launch, Session, TerminalOptions};
 use super::*;
 
 #[test]
@@ -162,10 +162,13 @@ async fn saved_ssh_profile_uses_a_real_shell_and_joins_on_close() {
     let mut session = Session::start(
         &tokio::runtime::Handle::current(),
         workers.clone().try_acquire_owned().unwrap(),
-        &TerminalSettings::default(),
-        TerminalQueryPalette::default(),
-        &AppearanceSettings::default(),
+        TerminalOptions::new(
+            &TerminalSettings::default(),
+            TerminalQueryPalette::default(),
+            &AppearanceSettings::default(),
+        ),
         Launch::Ssh(Box::new(job)),
+        String::new(),
         || {},
     );
 

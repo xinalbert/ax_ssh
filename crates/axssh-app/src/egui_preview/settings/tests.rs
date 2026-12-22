@@ -12,6 +12,7 @@ fn labels(
     let settings = &view.original;
     let palette = settings.appearance.theme.dark_palette();
     let sidebar = Sidebar::new(&SessionStore::default());
+    let mut about = About::fixture(ctx);
     let mut output = ctx.run_ui(
         RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(width, 530.0))),
@@ -19,7 +20,7 @@ fn labels(
             ..Default::default()
         },
         |ui| {
-            view.show(ui, &palette, &sidebar, locale, true);
+            view.show(ui, &palette, &sidebar, locale, true, &mut about);
         },
     );
     output.textures_delta.clear();
@@ -113,4 +114,82 @@ async fn closing_dirty_settings_requires_a_decision() {
     assert!(view.discard == Some(CloseTarget::Tab));
     view.set_page(Page::Appearance);
     assert_ne!(view.original, view.draft);
+}
+
+#[tokio::test]
+async fn about_copy_diagnostics_uses_public_build_metadata() {
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let current = AppSettings::default();
+    super::super::configure_style(&ctx, &current);
+    let mut view = SettingsView::new(Page::About, &current, &Handle::current(), &ctx);
+    let locale = Localizer::new("en").unwrap();
+    let palette = current.appearance.theme.dark_palette();
+    let sidebar = Sidebar::new(&SessionStore::default());
+    let mut about = About::fixture(&ctx);
+
+    let mut render = |events| {
+        let mut output = ctx.run_ui(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1180.0, 900.0))),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                view.show(ui, &palette, &sidebar, &locale, true, &mut about);
+            },
+        );
+        output.textures_delta.clear();
+        output.platform_output
+    };
+    let update = render(vec![]).accesskit_update.unwrap();
+    let matches =
+        |node: &egui::accesskit::Node, text| node.label().or_else(|| node.value()) == Some(text);
+    for expected in [
+        "AxSSH",
+        "2026.12.17",
+        "abc123",
+        "egui (eframe)",
+        "GPL-3.0-only",
+        "Open log folder",
+        "Report a bug",
+    ] {
+        assert!(
+            update.nodes.iter().any(|(_, node)| matches(node, expected)),
+            "{expected}"
+        );
+    }
+    let bounds = update
+        .nodes
+        .iter()
+        .find_map(|(_, node)| {
+            matches(node, "Copy diagnostics")
+                .then(|| node.bounds())
+                .flatten()
+        })
+        .unwrap();
+    let pos = egui::pos2(
+        ((bounds.x0 + bounds.x1) / 2.0) as f32,
+        ((bounds.y0 + bounds.y1) / 2.0) as f32,
+    );
+    let click = |pressed| Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    render(vec![Event::PointerMoved(pos), click(true)]);
+    let output = render(vec![click(false)]);
+    let diagnostics = output
+        .commands
+        .iter()
+        .find_map(|command| match command {
+            egui::OutputCommand::CopyText(text) => Some(text),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(diagnostics.lines().count(), 7);
+    assert!(diagnostics.contains("version: 2026.12.17\nbuild-revision: abc123\n"));
+    assert!(diagnostics.ends_with("interface: egui\n"));
+    assert!(!diagnostics.contains("private-runtime-logs"));
 }

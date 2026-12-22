@@ -7,16 +7,19 @@ use anyhow::{Context, Result};
 use axssh_config::config::ShortcutSettings;
 use eframe::egui::{self, Key, KeyboardShortcut};
 use objc2::rc::Retained;
-use objc2::runtime::NSObject;
+use objc2::runtime::{NSObject, NSObjectProtocol};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, sel};
-use objc2_app_kit::{NSApplication, NSEventModifierFlags, NSMenu, NSMenuItem};
+use objc2_app_kit::{
+    NSApplication, NSEventModifierFlags, NSMenu, NSMenuItem, NSMenuItemValidation,
+};
 use objc2_foundation::NSString;
 
-use super::{Availability, Command, Localizer, SECTIONS};
+use super::{Availability, Command, Localizer, SECTIONS, commands};
 
 struct MenuTargetState {
     sender: SyncSender<Command>,
     ctx: egui::Context,
+    availability: Cell<Availability>,
 }
 
 define_class!(
@@ -27,22 +30,37 @@ define_class!(
     #[ivars = MenuTargetState]
     struct MenuTarget;
 
+    // SAFETY: The target inherits NSObject's implementation.
+    unsafe impl NSObjectProtocol for MenuTarget {}
+
+    // SAFETY: AppKit calls validation on the main thread with a menu item.
+    unsafe impl NSMenuItemValidation for MenuTarget {
+        #[unsafe(method(validateMenuItem:))]
+        fn validate_menu_item(&self, item: &NSMenuItem) -> bool {
+            item_command(item).is_some_and(|command| self.ivars().availability.get().allows(command))
+        }
+    }
+
     impl MenuTarget {
         #[unsafe(method(activateAxsshEguiMenuItem:))]
         fn activate(&self, item: &NSMenuItem) {
-            let Some(&command) = usize::try_from(item.tag()).ok().and_then(|index| {
-                SECTIONS.iter().flat_map(|(_, commands)| *commands).nth(index)
-            }) else { return };
-            if self.ivars().sender.try_send(command).is_ok() {
-                self.ivars().ctx.request_repaint();
+            if let Some(command) = item_command(item)
+                && self.ivars().availability.get().allows(command)
+                && self.ivars().sender.try_send(command).is_ok()
+            {
+                self.ivars().ctx.request_repaint_of(egui::ViewportId::ROOT);
             }
         }
     }
 );
 
+fn item_command(item: &NSMenuItem) -> Option<Command> {
+    commands().nth(usize::try_from(item.tag()).ok()?)
+}
+
 pub(super) struct NativeMenu {
     receiver: Receiver<Command>,
-    _target: Retained<MenuTarget>,
+    target: Retained<MenuTarget>,
     items: Vec<MenuItem>,
     sections: Vec<(Retained<NSMenuItem>, Retained<NSMenu>)>,
 }
@@ -62,10 +80,22 @@ impl NativeMenu {
         let mtm = MainThreadMarker::new().context("AppKit requires the main thread")?;
         let app = NSApplication::sharedApplication(mtm);
         let menu_bar = app.mainMenu().context("winit has no application menu")?;
+        let application_menu = menu_bar
+            .itemArray()
+            .firstObject()
+            .and_then(|item| item.submenu())
+            .context("winit has no application submenu")?;
+        for item in application_menu.itemArray().iter() {
+            if item.action() == Some(sel!(orderFrontStandardAboutPanel:)) {
+                application_menu.removeItem(&item);
+                break;
+            }
+        }
         let (sender, receiver) = sync_channel(16);
         let target = MenuTarget::alloc(mtm).set_ivars(MenuTargetState {
             sender,
             ctx: ctx.clone(),
+            availability: Cell::default(),
         });
         // SAFETY: The target's ivars are initialized above and NSObject supports init.
         let target: Retained<MenuTarget> = unsafe { objc2::msg_send![super(target), init] };
@@ -82,10 +112,6 @@ impl NativeMenu {
             for &command in *commands {
                 let tag = index;
                 index += 1;
-                if command == Command::About {
-                    // winit's Application menu already has the standard About panel.
-                    continue;
-                }
                 let item = NSMenuItem::new(mtm);
                 item.setTitle(&NSString::from_str(&locale.text(command.message())));
                 item.setTag(tag);
@@ -95,7 +121,12 @@ impl NativeMenu {
                     item.setTarget(Some(&target));
                     item.setAction(Some(sel!(activateAxsshEguiMenuItem:)));
                 }
-                submenu.addItem(&item);
+                if matches!(command, Command::Settings | Command::About) {
+                    // Help is processed after File, so About lands above Settings.
+                    application_menu.insertItem_atIndex(&item, 0);
+                } else {
+                    submenu.addItem(&item);
+                }
                 items.push(MenuItem {
                     command,
                     item,
@@ -109,7 +140,7 @@ impl NativeMenu {
 
         let native = Self {
             receiver,
-            _target: target,
+            target,
             items,
             sections,
         };
@@ -134,6 +165,7 @@ impl NativeMenu {
     }
 
     pub(super) fn update(&self, availability: Availability, settings: &ShortcutSettings) {
+        self.target.ivars().availability.set(availability);
         for MenuItem {
             command,
             item,
