@@ -6,15 +6,26 @@ use eframe::egui::{self, Event, Modifiers, PointerButton, Pos2, Response, Ui, Ve
 use tokio::sync::{mpsc, oneshot};
 
 use super::{AppearanceSettings, Frame, Grid, Intent, Selection, TerminalView};
+use crate::egui_preview::session::links::WebLink;
 
 #[derive(Default)]
 pub(super) struct State {
     held: Option<HeldButton>,
     local_drag: Option<(usize, usize)>,
     pointer: Option<Pos2>,
+    modifiers: Modifiers,
+    link_press: Option<LinkPress>,
+    pub(super) link_hover: Option<(usize, usize)>,
     scroll: Vec2,
     wheel_to_program: bool,
     pub(super) remote_right: bool,
+}
+
+struct LinkPress {
+    origin: Pos2,
+    cell: (usize, usize),
+    target: WebLink,
+    cancelled: bool,
 }
 
 struct HeldButton {
@@ -104,7 +115,19 @@ impl TerminalView {
             response.interact_rect.contains(inverse * pos)
                 && ui.ctx().layer_id_at(pos) == Some(ui.layer_id())
         };
-        let (events, pointer_pos, mut mods, right_down, right_released) = ui.input(|input| {
+        let link_cell = |pos: Pos2| {
+            let local = inverse * pos;
+            let cell = point(pos).cell;
+            (hit(pos)
+                && grid.bounds.contains(local)
+                && grid.cell(cell.0, cell.1, 1).contains(local)
+                && frame.links.at(cell).is_some())
+            .then_some(cell)
+        };
+        let click_distance = ui
+            .ctx()
+            .options(|options| options.input_options.max_click_dist);
+        let (events, pointer_pos, current_mods, right_down, right_released) = ui.input(|input| {
             let pointer = &input.pointer;
             (
                 input
@@ -118,6 +141,7 @@ impl TerminalView {
                                 | Event::PointerGone
                                 | Event::MouseWheel { .. }
                                 | Event::Key { .. }
+                                | Event::ModifiersChanged(_)
                         )
                     })
                     .cloned()
@@ -155,12 +179,16 @@ impl TerminalView {
         } else {
             pointer_pos
         };
+        let mut mods = self.mouse.modifiers;
         for event in events {
             match event {
                 Event::PointerMoved(next) => {
                     pos = Some(next);
                     let at = point(next);
-                    if let Some(held) = &mut self.mouse.held {
+                    if let Some(press) = &mut self.mouse.link_press {
+                        press.cancelled |=
+                            !hit(next) || press.origin.distance(next) > click_distance;
+                    } else if let Some(held) = &mut self.mouse.held {
                         held.last = at;
                         held.modifiers = modifiers(mods, held.consume_alt);
                         if reporting.drag || reporting.motion {
@@ -188,6 +216,26 @@ impl TerminalView {
                     mods = event_mods;
                     let at = point(next);
                     if !pressed {
+                        if pressed_button == PointerButton::Primary
+                            && let Some(press) = self.mouse.link_press.take()
+                        {
+                            if !press.cancelled
+                                && link_modifier(mods)
+                                && press.origin.distance(next) <= click_distance
+                                && link_cell(next)
+                                    .and_then(|cell| frame.links.at(cell))
+                                    .zip(frame.links.at(press.cell))
+                                    .is_some_and(|(release, down)| {
+                                        std::ptr::eq(release, down) && down == &press.target
+                                    })
+                            {
+                                self.send(Intent::OpenWebLink {
+                                    revision: frame.revision,
+                                    cell: press.cell,
+                                });
+                            }
+                            continue;
+                        }
                         if self
                             .mouse
                             .held
@@ -233,6 +281,25 @@ impl TerminalView {
                     if pressed_button == PointerButton::Secondary {
                         self.mouse.remote_right = forwards_button(mods);
                     }
+                    if pressed_button == PointerButton::Primary
+                        && self.mouse.held.is_none()
+                        && link_modifier(mods)
+                        && let Some(cell) = link_cell(next)
+                        && let Some(target) = frame.links.at(cell)
+                    {
+                        response.request_focus();
+                        self.mouse.link_press = Some(LinkPress {
+                            origin: next,
+                            cell,
+                            target: target.clone(),
+                            cancelled: false,
+                        });
+                        continue;
+                    }
+                    if let Some(press) = &mut self.mouse.link_press {
+                        press.cancelled = true;
+                        continue;
+                    }
                     if forwards_button(mods) && self.mouse.local_drag.is_none() {
                         response.request_focus();
                         if self.mouse.held.is_none() {
@@ -256,9 +323,17 @@ impl TerminalView {
                         held.release();
                     }
                     self.mouse.local_drag = None;
+                    self.mouse.link_press = None;
                     self.mouse.scroll = Vec2::ZERO;
                 }
-                Event::Key { modifiers, .. } => mods = modifiers,
+                Event::Key { modifiers, .. } | Event::ModifiersChanged(modifiers) => {
+                    mods = modifiers;
+                    if !link_modifier(mods)
+                        && let Some(press) = &mut self.mouse.link_press
+                    {
+                        press.cancelled = true;
+                    }
+                }
                 Event::MouseWheel {
                     unit,
                     delta,
@@ -267,6 +342,9 @@ impl TerminalView {
                 } => {
                     mods = event_mods;
                     if let Some(at) = pos.filter(|pos| hit(*pos)) {
+                        if let Some(press) = &mut self.mouse.link_press {
+                            press.cancelled = true;
+                        }
                         let rows = match unit {
                             egui::MouseWheelUnit::Point => {
                                 delta / egui::vec2(grid.width, grid.height)
@@ -287,6 +365,25 @@ impl TerminalView {
             }
         }
         self.mouse.pointer = pos;
+        self.mouse.modifiers = current_mods;
+        let modifier_held = link_modifier(current_mods);
+        if !modifier_held && let Some(press) = &mut self.mouse.link_press {
+            press.cancelled = true;
+        }
+        self.mouse.link_hover = if modifier_held
+            && self.mouse.held.is_none()
+            && self.mouse.local_drag.is_none()
+            && self
+                .mouse
+                .link_press
+                .as_ref()
+                .is_none_or(|press| !press.cancelled)
+        {
+            pos.filter(|_| response.contains_pointer())
+                .and_then(link_cell)
+        } else {
+            None
+        };
     }
 
     fn press_remote_button(
@@ -355,6 +452,16 @@ impl TerminalView {
             self.input(Event::Copy, revision);
         }
     }
+}
+
+fn link_modifier(mods: Modifiers) -> bool {
+    !mods.shift
+        && !mods.alt
+        && if cfg!(target_os = "macos") {
+            mods.mac_cmd
+        } else {
+            mods.ctrl
+        }
 }
 
 fn button(button: PointerButton) -> Button {

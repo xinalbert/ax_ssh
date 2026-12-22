@@ -102,7 +102,7 @@ mod system_icons;
 mod terminal_bridge;
 mod terminal_media;
 mod terminal_presentation;
-mod terminal_targets;
+use crate::terminal_targets;
 mod text_editing;
 mod view;
 mod window_bridge;

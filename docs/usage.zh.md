@@ -39,6 +39,8 @@ macOS 使用系统菜单栏，Windows 和 Linux 使用窗口顶部菜单。**Fil
 
 tmux 或 Vim 等程序开启鼠标报告后，会按它请求的模式接收鼠标点击、移动和滚轮事件。按住 **Shift** 可临时滚动历史、选字或打开 AxSSH 菜单。如果开启了终端鼠标本地选择优先，按住 **Alt/Option** 可把鼠标按键交给程序，滚轮仍遵循终端请求的模式。
 
+在 macOS 按住 **Cmd**，或在 Windows/Linux 按住 **Ctrl**，把鼠标移到终端链接上即可看到下划线和目标网址。保持按键并左击，由本机默认浏览器打开。预览版识别纯文本 HTTP(S) 网址、软换行的网址，以及 OSC 8 附在文字上的 HTTP(S) 链接。文件与目录链接可在 Slint 发布版使用。
+
 系统输入法的候选窗跟随当前聚焦窗格的终端光标。组字在终端行内显示，确认后文字才发送给会话。
 
 egui 终端使用 Painter 绘制 Sixel 和 OSC 1337 图片，忽略 Kitty Graphics 指令。仅支持 Kitty Graphics 的程序不会显示内嵌图片。本地 Shell 与 SSH 请求使用 `TERM_PROGRAM=AxSSH`，SSH 服务器可能拒绝环境变量。

@@ -32,6 +32,8 @@ mod session_transfer;
 mod sftp_uploads;
 #[cfg(any(feature = "slint-ui", feature = "egui-preview"))]
 mod terminal_render;
+#[cfg(any(feature = "slint-ui", feature = "egui-preview"))]
+mod terminal_targets;
 
 #[cfg(feature = "slint-ui")]
 pub use app::{configure_window_lifecycle, run};

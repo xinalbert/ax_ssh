@@ -6,7 +6,7 @@
 
 use std::sync::LazyLock;
 
-use ax_ssh::terminal::TerminalTargetContext;
+use axssh_terminal::terminal::TerminalTargetContext;
 use regex::Regex;
 use url::Url;
 
@@ -32,12 +32,14 @@ pub(super) fn prepare() {
     LazyLock::force(&URL_RULES);
 }
 
+#[cfg(any(feature = "slint-ui", test))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum TerminalTarget {
     Url(String),
     RemotePath(String),
 }
 
+#[cfg(any(feature = "slint-ui", test))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct TerminalTargetSpan {
     pub(super) target: TerminalTarget,
@@ -52,16 +54,15 @@ pub(super) struct TerminalTargetSegment {
     pub(super) end: usize,
 }
 
+#[cfg(any(feature = "slint-ui", test))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct TerminalTargetMatch {
     pub(super) target: TerminalTarget,
     pub(super) segments: Vec<TerminalTargetSegment>,
 }
 
-pub(super) fn terminal_target_span_at_cell(
-    text: &str,
-    column: usize,
-) -> Option<TerminalTargetSpan> {
+#[cfg(any(feature = "slint-ui", test))]
+fn terminal_target_span_at_cell(text: &str, column: usize) -> Option<TerminalTargetSpan> {
     if text.chars().any(char::is_control) {
         return None;
     }
@@ -77,53 +78,96 @@ pub(super) fn terminal_target_span_at_cell(
     })
 }
 
+#[cfg(any(feature = "slint-ui", test))]
 pub(super) fn terminal_target_match_at_context(
     context: &TerminalTargetContext,
 ) -> Option<TerminalTargetMatch> {
-    if context.rows.is_empty() {
-        return None;
-    }
-
-    let mut text = String::new();
-    let mut clicked_row_present = false;
-    let mut row_offsets = Vec::with_capacity(context.rows.len());
-    for row in &context.rows {
-        let start = text.chars().count();
-        text.push_str(&row.text);
-        let end = text.chars().count();
-        row_offsets.push((row.row, start, end));
-        clicked_row_present |= row.row == context.clicked_row;
-    }
-
-    if !clicked_row_present || context.clicked_character >= text.chars().count() {
-        return None;
-    }
-    let span = terminal_target_span_at_cell(&text, context.clicked_character)?;
-    let total_characters = text.chars().count();
-    if (context.starts_mid_logical_line && span.start == 0)
-        || (context.ends_mid_logical_line && span.end == total_characters)
+    if !context
+        .rows
+        .iter()
+        .any(|row| row.row == context.clicked_row)
     {
         return None;
     }
-
-    let mut segments = Vec::new();
-    for (row, row_start, row_end) in row_offsets {
-        let segment_start = span.start.max(row_start).saturating_sub(row_start);
-        let segment_end = span.end.min(row_end).saturating_sub(row_start);
-        if segment_start < segment_end {
-            segments.push(TerminalTargetSegment {
-                row,
-                start: segment_start,
-                end: segment_end,
-            });
-        }
-    }
+    let text = logical_line_text(context);
+    let span = terminal_target_span_at_cell(&text, context.clicked_character)?;
+    let segments = target_segments(context, span.start, span.end, text.chars().count())?;
     (!segments.is_empty()).then_some(TerminalTargetMatch {
         target: span.target,
         segments,
     })
 }
 
+fn logical_line_text(context: &TerminalTargetContext) -> String {
+    context.rows.iter().map(|row| row.text.as_str()).collect()
+}
+
+fn target_segments(
+    context: &TerminalTargetContext,
+    start: usize,
+    end: usize,
+    total_characters: usize,
+) -> Option<Vec<TerminalTargetSegment>> {
+    if (context.starts_mid_logical_line && start == 0)
+        || (context.ends_mid_logical_line && end == total_characters)
+    {
+        return None;
+    }
+    let mut offset = 0;
+    Some(
+        context
+            .rows
+            .iter()
+            .filter_map(|line| {
+                let row_start = offset;
+                offset += line.text.chars().count();
+                let start = start.max(row_start) - row_start;
+                let end = end.min(offset).saturating_sub(row_start);
+                (start < end).then_some(TerminalTargetSegment {
+                    row: line.row,
+                    start,
+                    end,
+                })
+            })
+            .collect(),
+    )
+}
+
+#[cfg(feature = "egui-preview")]
+pub(super) fn terminal_urls(
+    context: &TerminalTargetContext,
+) -> Vec<(String, Vec<TerminalTargetSegment>)> {
+    let text = logical_line_text(context);
+    let length = text.chars().count();
+    if length > MAX_TARGET_LINE_CHARS || text.chars().any(char::is_control) {
+        return Vec::new();
+    }
+    url_candidates(&text)
+        .filter_map(|(candidate, start, end)| {
+            let url = browser_url(candidate)?;
+            Some((url, target_segments(context, start, end, length)?))
+        })
+        .collect()
+}
+
+#[cfg(feature = "egui-preview")]
+pub(super) fn browser_url(candidate: &str) -> Option<String> {
+    let (scheme, authority) = candidate.split_once("://")?;
+    if !(scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https"))
+        || authority.starts_with('/')
+        || candidate.contains('\\')
+        || candidate
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control())
+    {
+        return None;
+    }
+    let url = Url::parse(candidate).ok()?;
+    (url.host().is_some() && url.username().is_empty() && url.password().is_none())
+        .then(|| url.into())
+}
+
+#[cfg(any(feature = "slint-ui", test))]
 fn token_bounds(characters: &[char], column: usize) -> Option<(usize, usize)> {
     if is_token_boundary(characters[column]) {
         return None;
@@ -139,6 +183,7 @@ fn token_bounds(characters: &[char], column: usize) -> Option<(usize, usize)> {
     Some((start, end))
 }
 
+#[cfg(any(feature = "slint-ui", test))]
 fn is_token_boundary(character: char) -> bool {
     character.is_whitespace()
         || matches!(
@@ -147,14 +192,23 @@ fn is_token_boundary(character: char) -> bool {
         )
 }
 
+fn url_candidates(text: &str) -> impl Iterator<Item = (&str, usize, usize)> {
+    URL_RULES
+        .iter()
+        .flat_map(|rules| rules.find_iter(text))
+        .filter_map(|matched| {
+            let candidate = trim_url_candidate(matched.as_str());
+            let candidate_chars = candidate.chars().count();
+            let start = text[..matched.start()].chars().count();
+            let end = start + candidate_chars;
+            (candidate_chars <= MAX_TARGET_CHARS).then_some((candidate, start, end))
+        })
+}
+
+#[cfg(any(feature = "slint-ui", test))]
 fn find_url_target(text: &str, column: usize) -> Option<TerminalTargetSpan> {
-    let rules = URL_RULES.as_ref()?;
-    for matched in rules.find_iter(text) {
-        let candidate = trim_url_candidate(matched.as_str());
-        let candidate_chars = candidate.chars().count();
-        let start = text[..matched.start()].chars().count();
-        let end = start + candidate_chars;
-        if candidate_chars > MAX_TARGET_CHARS || !(start..end).contains(&column) {
+    for (candidate, start, end) in url_candidates(text) {
+        if !(start..end).contains(&column) {
             continue;
         }
         let Ok(url) = Url::parse(candidate) else {
@@ -188,6 +242,7 @@ fn trim_url_candidate(candidate: &str) -> &str {
     trim_terminal_punctuation(candidate)
 }
 
+#[cfg(any(feature = "slint-ui", test))]
 fn find_remote_path_target(
     token: &str,
     token_start: usize,
@@ -224,11 +279,13 @@ fn find_remote_path_target(
     })
 }
 
+#[cfg(any(feature = "slint-ui", test))]
 fn matches_remote_path(candidate: &str) -> bool {
     (candidate.starts_with('/') || candidate.starts_with("./") || candidate.starts_with("../"))
         && !candidate.chars().any(char::is_control)
 }
 
+#[cfg(any(feature = "slint-ui", test))]
 fn trim_location_suffix(candidate: &str) -> &str {
     let Some((before_column, column)) = candidate.rsplit_once(':') else {
         return candidate;
@@ -242,6 +299,7 @@ fn trim_location_suffix(candidate: &str) -> &str {
     }
 }
 
+#[cfg(any(feature = "slint-ui", test))]
 fn is_decimal(value: &str) -> bool {
     !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit())
 }
@@ -452,11 +510,11 @@ mod tests {
     fn joins_soft_wrapped_url_and_maps_each_physical_row() {
         let context = TerminalTargetContext {
             rows: vec![
-                ax_ssh::terminal::TerminalTargetRow {
+                axssh_terminal::terminal::TerminalTargetRow {
                     row: 0,
                     text: "https://example.test/very-long/".to_owned(),
                 },
-                ax_ssh::terminal::TerminalTargetRow {
+                axssh_terminal::terminal::TerminalTargetRow {
                     row: 1,
                     text: "path?q=1".to_owned(),
                 },
@@ -492,7 +550,7 @@ mod tests {
     #[test]
     fn refuses_target_truncated_by_viewport_edge() {
         let context = TerminalTargetContext {
-            rows: vec![ax_ssh::terminal::TerminalTargetRow {
+            rows: vec![axssh_terminal::terminal::TerminalTargetRow {
                 row: 0,
                 text: "https://example.test/partial".to_owned(),
             }],

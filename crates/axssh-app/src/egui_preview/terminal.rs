@@ -255,6 +255,7 @@ impl TerminalView {
         let text_area = rect.shrink2(egui::vec2(8.0, 5.0));
         let grid = Grid {
             origin: text_area.min,
+            bounds: text_area,
             width,
             height,
         };
@@ -297,6 +298,18 @@ impl TerminalView {
             grid,
             &font,
         );
+        if let Some(link) = self.mouse.link_hover.and_then(|cell| frame.links.at(cell)) {
+            let link_painter = painter.with_clip_rect(text_area);
+            let stroke = Stroke::new(1.0, to_color(renderer.foreground()));
+            for (row, columns) in &link.spans {
+                let area = grid.cell(*row, columns.start, columns.len());
+                link_painter.hline(area.x_range(), area.bottom() - 1.0, stroke);
+            }
+            let response = response
+                .clone()
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            response.on_hover_text_at_pointer(&link.url);
+        }
         if frame.terminal.cursor_visible && !frame.exited {
             let should_blink =
                 self.focused && settings.terminal_cursor_blink && frame.terminal.cursor_blinking;
@@ -448,6 +461,7 @@ impl TerminalView {
             None
         };
         if was_open || menu.is_some() {
+            self.mouse.link_hover = None;
             if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
                 response.request_focus();
             }
@@ -691,6 +705,7 @@ fn image_uv(span: &TerminalImageSpan) -> Rect {
 #[derive(Clone, Copy)]
 struct Grid {
     origin: Pos2,
+    bounds: Rect,
     width: f32,
     height: f32,
 }
@@ -873,6 +888,7 @@ mod tests {
         let frame = |revision, terminal: &mut TerminalModel| Frame {
             revision,
             terminal: terminal.snapshot(),
+            links: Default::default(),
             exited: false,
             notice: None,
             title: None,

@@ -13,6 +13,7 @@ use tokio::time::{Instant, sleep_until};
 use backend::{Backend, Event};
 
 mod backend;
+pub(super) mod links;
 pub(super) mod ssh;
 
 pub(super) type Cell = (usize, usize);
@@ -51,11 +52,16 @@ pub(super) enum Intent {
         selection: Selection,
         reply: oneshot::Sender<String>,
     },
+    OpenWebLink {
+        revision: u64,
+        cell: Cell,
+    },
 }
 
 pub(super) struct Frame {
     pub(super) revision: u64,
     pub(super) terminal: TerminalSnapshot,
+    pub(super) links: links::WebLinks,
     pub(super) exited: bool,
     pub(super) notice: Option<String>,
     pub(super) title: Option<Arc<str>>,
@@ -197,6 +203,7 @@ async fn run_session(
                 frames.send_replace(Some(Arc::new(Frame {
                     revision: 1,
                     terminal: terminal.snapshot(),
+                    links: links::WebLinks::default(),
                     exited: true,
                     notice: Some(notice),
                     title: None,
@@ -214,6 +221,7 @@ async fn run_session(
     let mut title = None;
     let mut history_dirty = false;
     let mut next_history = Instant::now() + Duration::from_secs(2);
+    let mut browser: Option<tokio::task::JoinHandle<()>> = None;
 
     loop {
         let sync_remaining = terminal.synchronized_output_remaining();
@@ -242,9 +250,12 @@ async fn run_session(
                         (!value.is_empty()).then(|| Arc::<str>::from(value))
                     });
                 }
+                let snapshot = terminal.snapshot();
+                let links = links::WebLinks::from_terminal(&terminal, &snapshot);
                 let previous = frames.send_replace(Some(Arc::new(Frame {
                     revision,
-                    terminal: terminal.snapshot(),
+                    terminal: snapshot,
+                    links,
                     exited,
                     notice: notice.clone(),
                     title: title.clone(),
@@ -303,6 +314,26 @@ async fn run_session(
                             let _receiver_closed = reply.send(terminal.selection_text(row, col, end_row, end_col));
                         }
                         wake_ui();
+                    }
+                    Intent::OpenWebLink { revision: visible_revision, cell } => {
+                        if visible_revision == revision
+                            && browser.as_ref().is_none_or(tokio::task::JoinHandle::is_finished)
+                        {
+                            let frame = frames.borrow().clone();
+                            if let Some(link) = frame.as_ref().and_then(|frame| frame.links.at(cell))
+                                && (!changed_since_frame || {
+                                    let snapshot = terminal.snapshot();
+                                    links::WebLinks::from_terminal(&terminal, &snapshot).at(cell) == Some(link)
+                                })
+                            {
+                                let url = link.url.clone();
+                                browser = Some(tokio::task::spawn_blocking(move || {
+                                    if open::that_detached(url).is_err() {
+                                        tracing::warn!("Could not open a terminal link in the default browser");
+                                    }
+                                }));
+                            }
+                        }
                     }
                     intent => match apply_intent(&shell, &mut terminal, intent) {
                         Ok(changed) => changed_since_frame |= changed,
@@ -378,7 +409,9 @@ fn apply_intent(
             }
             return Ok(false);
         }
-        Intent::Copy { .. } | Intent::Select { .. } => return Ok(false),
+        Intent::Copy { .. } | Intent::Select { .. } | Intent::OpenWebLink { .. } => {
+            return Ok(false);
+        }
     };
     if let Some(bytes) = bytes {
         shell.send(bytes)?;

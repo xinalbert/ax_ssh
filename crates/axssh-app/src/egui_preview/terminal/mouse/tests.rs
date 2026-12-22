@@ -5,34 +5,37 @@ use egui::{Context, MouseWheelUnit, RawInput, Rect, TouchPhase, pos2, vec2};
 
 const LEFT: Pos2 = pos2(30.0, 40.0);
 const RIGHT: Pos2 = pos2(430.0, 80.0);
+const LINK: Pos2 = pos2(20.0, 12.0);
+const LINK_MODIFIER: Modifiers = if cfg!(target_os = "macos") {
+    Modifiers::MAC_CMD
+} else {
+    Modifiers::CTRL
+};
 
 struct Fixture {
     ctx: Context,
     settings: AppearanceSettings,
     panes: [(TerminalView, mpsc::Receiver<Intent>); 2],
+    frames: [tokio::sync::watch::Sender<Option<std::sync::Arc<Frame>>>; 2],
     time: f64,
 }
 
 impl Fixture {
     fn new(mode: &[u8]) -> Self {
+        let [
+            (left, left_intents, left_frame),
+            (right, right_intents, right_frame),
+        ] = std::array::from_fn(|index| {
+            let (session, frames, intents) = Session::fixture(terminal_frame(1, mode));
+            let mut view = TerminalView::new(index as u64, None, "Terminal".into(), session, None);
+            view.focus_on_show = index == 0;
+            (view, intents, frames)
+        });
         let mut fixture = Self {
             ctx: Context::default(),
             settings: AppearanceSettings::default(),
-            panes: std::array::from_fn(|index| {
-                let mut terminal = TerminalModel::new(40, 16, 100);
-                terminal.process(mode);
-                let (session, _, intents) = Session::fixture(Frame {
-                    revision: 1,
-                    terminal: terminal.snapshot(),
-                    exited: false,
-                    notice: None,
-                    title: None,
-                });
-                let mut view =
-                    TerminalView::new(index as u64, None, "Terminal".into(), session, None);
-                view.focus_on_show = index == 0;
-                (view, intents)
-            }),
+            panes: [(left, left_intents), (right, right_intents)],
+            frames: [left_frame, right_frame],
             time: 0.0,
         };
         fixture.run(true, vec![Event::PointerMoved(LEFT)]);
@@ -42,7 +45,12 @@ impl Fixture {
     }
 
     fn run(&mut self, focused: bool, events: Vec<Event>) {
+        self.run_with_modifiers(focused, Modifiers::NONE, events);
+    }
+
+    fn run_with_modifiers(&mut self, focused: bool, modifiers: Modifiers, mut events: Vec<Event>) {
         self.time += 0.05;
+        events.insert(0, Event::ModifiersChanged(modifiers));
         let palette = self.settings.theme.dark_palette();
         let mut output = self.ctx.run_ui(
             RawInput {
@@ -78,6 +86,163 @@ impl Fixture {
             .input_id
             .and_then(|id| self.ctx.read_response(id))
             .is_some_and(|response| response.context_menu_opened())
+    }
+}
+
+fn terminal_frame(revision: u64, output: &[u8]) -> Frame {
+    let mut terminal = TerminalModel::new(40, 16, 100);
+    terminal.process(output);
+    let snapshot = terminal.snapshot();
+    let links = crate::egui_preview::session::links::WebLinks::from_terminal(&terminal, &snapshot);
+    Frame {
+        revision,
+        terminal: snapshot,
+        links,
+        exited: false,
+        notice: None,
+        title: None,
+    }
+}
+
+#[test]
+fn unrelated_output_between_press_and_release_keeps_the_link_click() {
+    let button = PointerButton::Primary;
+    for (update, accepted) in [
+        (b"https://example.test/\r\nmore output".as_slice(), true),
+        (b"https://changed.test/\r\nmore output".as_slice(), false),
+    ] {
+        let mut fixture = Fixture::new(b"https://example.test/");
+        fixture.run(true, vec![Event::PointerMoved(LINK)]);
+        fixture.run_with_modifiers(
+            true,
+            LINK_MODIFIER,
+            vec![click(button, LINK, true, LINK_MODIFIER)],
+        );
+        fixture.frames[0].send_replace(Some(std::sync::Arc::new(terminal_frame(2, update))));
+        fixture.run_with_modifiers(
+            true,
+            LINK_MODIFIER,
+            vec![click(button, LINK, false, LINK_MODIFIER)],
+        );
+        let intents = fixture.drain(0);
+        if accepted {
+            assert!(matches!(
+                intents.as_slice(),
+                [Intent::OpenWebLink { revision: 2, .. }]
+            ));
+        } else {
+            assert!(intents.is_empty());
+        }
+    }
+}
+
+#[test]
+fn link_hover_and_activation_take_priority_only_with_the_platform_modifier() {
+    let mut fixture = Fixture::new(b"\x1b[?1002h\x1b[?1006hhttps://example.test/");
+    fixture.run(true, vec![Event::PointerMoved(LINK)]);
+    assert!(fixture.panes[0].0.mouse.link_hover.is_none());
+    fixture.run_with_modifiers(true, LINK_MODIFIER, vec![]);
+    assert!(fixture.panes[0].0.mouse.link_hover.is_some());
+    assert!(fixture.panes[1].0.mouse.link_hover.is_none());
+    let button = PointerButton::Primary;
+    fixture.run_with_modifiers(
+        true,
+        LINK_MODIFIER,
+        vec![click(button, LINK, true, LINK_MODIFIER)],
+    );
+    fixture.run_with_modifiers(
+        true,
+        LINK_MODIFIER,
+        vec![click(button, LINK, false, LINK_MODIFIER)],
+    );
+    assert!(matches!(
+        fixture.drain(0).as_slice(),
+        [Intent::OpenWebLink {
+            revision: 1,
+            cell: (0, _)
+        }]
+    ));
+    assert!(fixture.drain(1).is_empty());
+
+    fixture.run(true, vec![click(button, LINK, true, Modifiers::NONE)]);
+    fixture.run(true, vec![click(button, LINK, false, Modifiers::NONE)]);
+    assert!(fixture.panes[0].0.mouse.link_hover.is_none());
+    assert!(matches!(
+        fixture.drain(0).as_slice(),
+        [
+            Intent::Mouse {
+                event: TerminalMouseEvent {
+                    kind: Kind::Press,
+                    ..
+                },
+                ..
+            },
+            Intent::Mouse {
+                event: TerminalMouseEvent {
+                    kind: Kind::Release,
+                    ..
+                },
+                ..
+            },
+        ]
+    ));
+}
+
+#[test]
+fn link_press_cancels_after_drag_or_modifier_release() {
+    let mut fixture = Fixture::new(b"\x1b[?1002hhttps://example.test/");
+    let button = PointerButton::Primary;
+    fixture.run(true, vec![Event::PointerMoved(LINK)]);
+    fixture.run_with_modifiers(
+        true,
+        LINK_MODIFIER,
+        vec![click(button, LINK, true, LINK_MODIFIER)],
+    );
+    fixture.run_with_modifiers(
+        true,
+        LINK_MODIFIER,
+        vec![Event::PointerMoved(RIGHT), Event::PointerMoved(LINK)],
+    );
+    fixture.run_with_modifiers(
+        true,
+        LINK_MODIFIER,
+        vec![click(button, LINK, false, LINK_MODIFIER)],
+    );
+    assert!(fixture.drain(0).is_empty());
+    assert!(fixture.drain(1).is_empty());
+
+    fixture.run_with_modifiers(
+        true,
+        LINK_MODIFIER,
+        vec![click(button, LINK, true, LINK_MODIFIER)],
+    );
+    fixture.run(true, vec![]);
+    fixture.run_with_modifiers(
+        true,
+        LINK_MODIFIER,
+        vec![click(button, LINK, false, LINK_MODIFIER)],
+    );
+    assert!(fixture.drain(0).is_empty());
+}
+
+#[test]
+fn shift_and_alt_keep_the_existing_terminal_mouse_routes_over_links() {
+    let mut fixture = Fixture::new(b"\x1b[?1002hhttps://example.test/");
+    fixture.settings.terminal_mouse_local_selection_priority = true;
+    let button = PointerButton::Primary;
+    for (extra, expected) in [(Modifiers::SHIFT, 0), (Modifiers::ALT, 2)] {
+        let mods = LINK_MODIFIER | extra;
+        fixture.run_with_modifiers(true, mods, vec![Event::PointerMoved(LINK)]);
+        assert!(fixture.panes[0].0.mouse.link_hover.is_none());
+        fixture.run_with_modifiers(true, mods, vec![click(button, LINK, true, mods)]);
+        fixture.run_with_modifiers(true, mods, vec![click(button, LINK, false, mods)]);
+        let intents = fixture.drain(0);
+        assert_eq!(intents.len(), expected);
+        assert!(
+            intents
+                .iter()
+                .all(|intent| matches!(intent, Intent::Mouse { .. }))
+        );
     }
 }
 

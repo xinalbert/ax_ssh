@@ -31,7 +31,7 @@ Settings 标签支持分类导航、跨分类搜索及后台保存。General、A
 ### E2 终端输入与呈现
 
 - 迁移 TUI 鼠标与滚轮路由、终端右键菜单和快捷操作，补齐 Kitty/CSI-u 的按下、重复、释放与修饰键接线。继续核对选区、文本剪贴板、焦点与 IME。
-- 接入 Ctrl/Cmd 点击链接、Shell 集成、动态标题和铃声提示。终端文件和目录链接接入 E4 的 SFTP 路由。
+- 预览版已接入 HTTP(S) 纯文本与 OSC 8 网页链接。macOS 按住 Cmd，Windows/Linux 按住 Ctrl，可悬停预览和点击打开。继续补齐 Shell 集成及铃声提示。终端文件和目录链接接入 E4 的 SFTP 路由。
 - 用共享终端快照绘制 Sixel、OSC 1337 图像，核对主屏、备用屏及滚动历史。分批补齐 DEC 行变换、固定列横向滚动、Bidi 光标与选区映射、现有字体与字形回退。
 
 验收时在本地和 SSH 终端检查 tmux、vim、IME、CJK 和组合字素、窗口缩放与选区。用字节样本或真实客户端核对键鼠路由、图像位置与清除。相关协议范围沿用 [终端图像说明](../usage.zh.md#终端图像) 和 [P1 计划](../project-implementation-tracker/notes/p1/plan.md)。

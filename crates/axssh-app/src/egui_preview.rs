@@ -49,6 +49,7 @@ fn application_icon() -> Result<Arc<egui::IconData>> {
 
 pub fn run(log_directory: PathBuf, version: &'static str, revision: &'static str) -> Result<()> {
     super::terminal_render::prepare_semantic_highlighting();
+    super::terminal_targets::prepare();
     let config = ConfigStore::new(ConfigStore::default_path()?);
     let store = config.load()?;
     let checkpoint_config = workspace::checkpoint_config(&config);

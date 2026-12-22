@@ -39,6 +39,8 @@ In a running local or SSH terminal, scroll to browse history, drag to select tex
 
 When a program such as tmux or Vim enables mouse reporting, it receives mouse clicks, motion, and wheel input according to the mode it requests. Hold **Shift** to scroll history, select text, or open the AxSSH menu. If **Terminal mouse local selection priority** is enabled, hold **Alt/Option** to pass mouse buttons to the program. Wheels still follow the terminal's requested mode.
 
+Hold **Cmd** on macOS or **Ctrl** on Windows/Linux and hover over a terminal link to underline it and see its destination. Click it with the key held to open the local default browser. The preview recognizes printed HTTP(S) URLs, including soft-wrapped URLs, and HTTP(S) destinations attached to text by OSC 8. File and directory links are available in the Slint release.
+
 The system input method places its candidate window near the cursor in the focused terminal pane. Composition appears inline, and the session receives the text once you confirm it.
 
 The egui terminal draws Sixel and OSC 1337 images with Painter and ignores Kitty Graphics commands. Programs that only emit Kitty Graphics will lose inline images. Local shells receive `TERM_PROGRAM=AxSSH`. SSH requests the same value, subject to server policy.

@@ -111,6 +111,17 @@ impl TerminalModel {
         Some((link.uri().to_owned(), span.start, span.end))
     }
 
+    /// The OSC 8 identity, URI, and contiguous logical columns at a visible cell.
+    pub fn hyperlink_run_at_cell(
+        &self,
+        row: usize,
+        column: usize,
+    ) -> Option<(String, String, Range<usize>)> {
+        let (link, column) = self.cell_hyperlink(row, column)?;
+        let columns = self.hyperlink_span(row, column, &link);
+        Some((link.id().to_owned(), link.uri().to_owned(), columns))
+    }
+
     /// Resolve explicit OSC 8 metadata before considering the visible label as plain text.
     pub fn explicit_hyperlink_at_cell(
         &self,

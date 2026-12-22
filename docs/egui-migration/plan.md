@@ -31,7 +31,7 @@ Fluent covers Settings, saved session forms, and SSH prompts in all 12 bundled l
 ### E2 Terminal Input and Presentation
 
 - Migrate TUI mouse and wheel routing, the terminal context menu, and shortcut actions. Connect Kitty/CSI-u press, repeat, release, and modifier events. Check selection, the text clipboard, focus, and IME.
-- Add Ctrl/Cmd-click activation, shell integration, dynamic titles, and bell feedback. Terminal file and directory links use the SFTP routing in E4.
+- The preview underlines visible HTTP(S) links from plain text and OSC 8 while Cmd (macOS) or Ctrl (Windows/Linux) is held, and opens them on click. Continue shell integration and bell feedback. Terminal file and directory links use the SFTP routing in E4.
 - Draw Sixel and OSC 1337 images from shared terminal snapshots. Cover the primary screen, alternate screen, and scrollback. Migrate DEC line transforms, fixed-column horizontal scrolling, bidirectional cursor and selection mapping, and existing font and glyph fallback in focused batches.
 
 **Acceptance** covers tmux, vim, IME, CJK and combining characters, window resizing, and selection in local and SSH terminals. Check key and mouse routing, image placement, and clearing with byte fixtures or real clients. Use the existing scope in the [terminal graphics guide](../usage.md#terminal-graphics) and [P1 plan](../project-implementation-tracker/notes/p1/plan.md).
