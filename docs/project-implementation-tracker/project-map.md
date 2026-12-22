@@ -7,7 +7,7 @@
 - `crates/axssh-app/src/egui_preview/menu.rs` 定义工作区菜单命令和启用条件。Mac 系统菜单由 `crates/axssh-app/src/egui_preview/menu/macos.rs` 接入，窗口内菜单共用命令。
 - `crates/axssh-app/src/egui_preview/shortcuts.rs` 负责快捷键解析、终端控制键还原和粘贴焦点校验，`egui_preview/shortcuts/editor.rs` 提供快捷键字段映射和冲突检查。
 - `crates/axssh-app/src/egui_preview/settings.rs` 与 `egui_preview/settings/` 负责设置标签、分类导航、搜索、草稿和后台保存。应用层合并已编辑字段，通过 `ConfigStore` 写原有配置。
-- `crates/axssh-app/src/egui_preview/i18n.rs` 内嵌 `translations/<locale>/egui.ftl`，为设置页和设置标签提供 Fluent 文案。配置层的 `UiLanguage` 解析 locale。保存成功后，工作区应用语言，设置搜索匹配当前语言和英文。
+- `crates/axssh-app/src/egui_preview/i18n.rs` 内嵌 `translations/<locale>/egui.ftl`，为设置、菜单、标签、侧栏、会话表单、SSH 提示、终端右键菜单和 SFTP 控件提供 Fluent 文案。配置层的 `UiLanguage` 解析 locale。保存成功后，工作区更新 egui 语言资源及 macOS 原生菜单，设置搜索匹配当前语言和英文。
 
 - 2026-12-15：`axssh-app` 的 `state/sftp.rs` 在目录替换时核对选区，追加时合并有序条目。`view/sftp.rs` 与状态共享目录快照，单独勾选只修改选中状态。保留本地完整目录和远端原有加载方式。`window_router.rs` 从工作区快照复用标签 ID。第二轮共享选区快照，通过路径索引更新勾选，缓存 Unicode 排序键，自动保存空闲采样间隔为一秒。
 
