@@ -5,8 +5,12 @@
 - `egui` 分支的 `egui-preview` feature 提供本地 PTY、已保存 SSH 会话和独立 SFTP 标签。`crates/axssh-app/src/egui_preview.rs` 负责工作区布局和主题，`egui_preview/session.rs` 负责有界终端会话和快照发布，`egui_preview/session/ssh.rs` 与 `egui_preview/ssh_prompt.rs` 接线终端和 SFTP 的临时主机信任、认证和弹窗。`egui_preview/sftp.rs` 接入 SFTP 标签并分派交互，`egui_preview/sftp/{browser,split,transfer_panel}.rs` 负责双栏、分隔线和传输面板，`egui_preview/sftp/{directory,worker}.rs` 负责有界列表、目录请求和 SFTP worker 生命周期，`egui_preview/sftp/transfers.rs` 负责批次入队、进度、控制和有界结果历史，`egui_preview/sftp/preview.rs` 负责本地打开与远端限长临时副本，`file_open.rs` 负责共享的系统打开检查，`egui_preview/sftp/drag.rs` 负责双栏命中与系统拖入确认。`crates/axssh-app/src/credential_reads.rs` 为两个前端提供同一后台凭据读取入口。默认入口与发布流程走 Slint。
 
 - `crates/axssh-app/src/egui_preview/menu.rs` 定义工作区菜单命令和启用条件。Mac 系统菜单由 `crates/axssh-app/src/egui_preview/menu/macos.rs` 接入，窗口内菜单共用命令。
+- `crates/axssh-app/src/egui_preview/tab_bar.rs` 负责窗口空白区拖动、标签排序、拖出手势与分离和返回按钮。macOS 的 `egui_preview/macos_window.rs` 将标签手势交给 egui，并补回内容区外的释放位置。`egui_preview/detached.rs` 负责独立 viewport、输入分派、worker 唤醒、归还标签与原生窗口焦点。
+- `crates/axssh-app/src/egui_preview/workspace.rs` 与 `egui_preview/workspace/files.rs` 管理 egui 检查点、显式工作区文件操作和恢复。复用配置层的快照版本、校验和原子写入，恢复连接沿用常规 SSH 认证。
+- `crates/axssh-app/src/egui_preview/panes.rs` 管理单个终端标签的窗格树、比例、焦点和子窗格关闭。标签栏与 Pane 菜单发送分屏意图，工作区为新增窗格创建有界的独立会话。
 - `crates/axssh-app/src/egui_preview/shortcuts.rs` 负责快捷键解析、终端控制键还原和粘贴焦点校验，`egui_preview/shortcuts/editor.rs` 提供快捷键字段映射和冲突检查。
 - `crates/axssh-app/src/egui_preview/settings.rs` 与 `egui_preview/settings/` 负责设置标签、分类导航、搜索、草稿和后台保存。应用层合并已编辑字段，通过 `ConfigStore` 写原有配置。
+- `crates/axssh-app/src/egui_preview.rs` 将内置 AxSSH 图标交给 eframe。`egui_preview/settings/about.rs` 复用图像并管理构建信息、后台支持动作和诊断剪贴板；macOS 应用菜单与窗口内帮助菜单进入同一设置页。
 - `crates/axssh-app/src/egui_preview/i18n.rs` 内嵌 `translations/<locale>/egui.ftl`，为设置、菜单、标签、侧栏、会话表单、SSH 提示、终端右键菜单和 SFTP 控件提供 Fluent 文案。配置层的 `UiLanguage` 解析 locale。保存成功后，工作区更新 egui 语言资源及 macOS 原生菜单，设置搜索匹配当前语言和英文。
 
 - 2026-12-15：`axssh-app` 的 `state/sftp.rs` 在目录替换时核对选区，追加时合并有序条目。`view/sftp.rs` 与状态共享目录快照，单独勾选只修改选中状态。保留本地完整目录和远端原有加载方式。`window_router.rs` 从工作区快照复用标签 ID。第二轮共享选区快照，通过路径索引更新勾选，缓存 Unicode 排序键，自动保存空闲采样间隔为一秒。

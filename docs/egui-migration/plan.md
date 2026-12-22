@@ -40,8 +40,12 @@ Fluent covers Settings, saved session forms, and SSH prompts in all 12 bundled l
 
 The Pane menu switches between SSH and SFTP tabs for the same saved profile. It opens the companion if there is room for a new tab.
 
-- Migrate tab reorder, horizontal and vertical splits, and detach and return. Stable tab and pane IDs preserve identity, active focus, and worker ownership.
-- Use the existing workspace format for autosave, open, Save As, and recent workspaces. Restore windows, layouts, bounded terminal history, and SFTP paths. Restored connections use normal authentication and shutdown.
+The egui tab bar supports drag reordering and moving a live session into a detached window. Closing the window returns the session to the main workspace. Both moves retain the original tab ID and worker.
+
+Terminal tabs support nested right and down splits in both windows. Pane IDs, proportions, and workers survive tab switches and detached-window round trips. Each added pane can close independently.
+
+The preview uses the existing workspace format for autosave, file open, Save As, and recent workspaces. It restores windows, layout, visible terminal text, and SFTP paths. Restored connections use the normal authentication and shutdown flow. Native window placement and detached multi-tab groups still need parity.
+
 - Add bounded automatic reconnect and manual recovery. Then connect Telnet and Serial to the editor and terminal adapter, preserving protocol-specific parameters, serial device selection, and cancellation.
 
 **Acceptance** covers terminal, transfer, and focus state through pane and window moves. Verify restoration from a valid Slint workspace and handling of damaged or stale entries. Use loopback sessions and native devices to verify disconnect, reconnect, cancellation, and close. An explicit disconnect suppresses automatic reconnect.

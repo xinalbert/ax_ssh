@@ -145,7 +145,13 @@ Settings options; adding a locale requires no language-specific Rust/Slint edits
 
 ## egui workspace preview
 
-Use the egui-only command from the repository root when developing or evaluating the frontend on the `egui` branch.
+On macOS, run the preview launcher from a terminal in your desktop login session. It builds `ax_ssh_egui`, creates `target/AxSSH egui Preview.app` with its own bundle identifier, and opens a new instance through Launch Services. Run it with `--build-only` to assemble the bundle without opening it. You can also open the bundle from Finder.
+
+```bash
+sh scripts/run-egui-macos.sh
+```
+
+On Windows and Linux, run the binary through Cargo from the repository root. This command is also available on macOS for debugging with console logs.
 
 ```bash
 cargo run --locked --no-default-features --features egui-preview --bin ax_ssh_egui
@@ -153,7 +159,7 @@ cargo run --locked --no-default-features --features egui-preview --bin ax_ssh_eg
 
 The default `cargo run` command and current release packaging use the existing Slint executable through `slint-ui`. Follow the [repository instructions](../AGENTS.md#frontend-development-on-the-egui-branch) for egui-only dependency and lint checks when changing the frontend or shared code.
 
-The preview opens a real local shell and can connect to a saved SSH profile from the sidebar. It provides tabs, window resize, scrollback, drag selection, copy/paste, and an IME input path. Close an SSH tab to disconnect. The preview uses bundled JetBrains Mono with Maple Mono and Nerd Font fallback. The SFTP button beside a saved server opens remote and local directory panes, with navigation, remote pagination, multi-selection, and batch upload and download of files or directory trees. The transfer panel provides batch progress, pause, resume, cancel, and conflict decisions. Drag between file lists for upload or download, or drop local files from the system file manager and confirm the destination to upload. External drag-out, file editing, and transfer recovery remain in Slint. The macOS system menu and the in-window menu on Windows and Linux expose the available session and workspace commands. Telnet, Serial, and split terminals are pending. Compare focus, IME, and grid rendering against Slint in a native window.
+The preview opens a real local shell and can connect to a saved SSH profile from the sidebar. It provides tabs, window resize, scrollback, drag selection, copy/paste, and an IME input path. Close an SSH tab to disconnect. The preview uses bundled JetBrains Mono with Maple Mono and Nerd Font fallback. The SFTP button beside a saved server opens remote and local directory panes, with navigation, remote pagination, multi-selection, and batch upload and download of files or directory trees. The transfer panel provides batch progress, pause, resume, cancel, and conflict decisions. Drag between file lists for upload or download, or drop local files from the system file manager and confirm the destination to upload. External drag-out, file editing, and transfer recovery remain in Slint. The macOS system menu and the in-window menu on Windows and Linux expose the available session and workspace commands. Terminal splits, separate windows and workspace checkpointing are available in the preview. Telnet and Serial are pending. Compare focus, IME, and grid rendering against Slint in a native window.
 
 ## Renderer selection
 
