@@ -35,6 +35,8 @@ Choose **AxSSH > About AxSSH** on macOS, **Help > About AxSSH** on Windows and L
 
 **Help > Keyboard Shortcuts** opens **Settings > Shortcuts** to view fixed shortcuts and change the bindings for opening Settings, new SSH servers, the sidebar, SSH/SFTP switching, and terminal copy and paste. Terminal copy and paste default to `Cmd+C` and `Cmd+V` on macOS, and `Ctrl+Shift+C` and `Ctrl+Shift+V` on Windows and Linux. Text fields use the standard system editing shortcuts. With the default terminal bindings, `Ctrl+C` sends an interrupt even when text is selected. On Windows and Linux, plain `Ctrl+V` also goes to the shell. When the clipboard is empty, release `V` while holding `Ctrl`.
 
+Hover over an SSH or SFTP tab or the status dot in a detached window to see the SSH round-trip time and last update. The status dot changes colour with latency, and the tooltip reports when a reading is pending, timed out, expired, or unavailable. The focused connection in the foreground window is sampled every 10 seconds, and other connections every 30 seconds. Split tabs show the root session's reading.
+
 In a running local or SSH terminal, scroll to browse history, drag to select text, double-click to select a word, and triple-click to select a logical line. Right-click for copy, paste, or **Select visible text**.
 
 When a program such as tmux or Vim enables mouse reporting, it receives mouse clicks, motion, and wheel input according to the mode it requests. Hold **Shift** to scroll history, select text, or open the AxSSH menu. If **Terminal mouse local selection priority** is enabled, hold **Alt/Option** to pass mouse buttons to the program. Wheels still follow the terminal's requested mode.

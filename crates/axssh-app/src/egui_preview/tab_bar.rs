@@ -11,6 +11,8 @@ use eframe::egui::{
 };
 use uuid::Uuid;
 
+use crate::connection_latency::ConnectionLatencySnapshot;
+
 use super::{
     color,
     i18n::Localizer,
@@ -89,6 +91,7 @@ pub(super) struct Entry<'a> {
     pub(super) icon: Option<&'static str>,
     pub(super) system_release: Option<&'a str>,
     pub(super) state: Option<State>,
+    pub(super) latency: Option<ConnectionLatencySnapshot>,
     pub(super) sftp: bool,
     pub(super) detachable: bool,
 }
@@ -264,7 +267,21 @@ impl TabBar {
             let selected = Some(index) == active;
             if let Some(body) = &body {
                 body.widget_info(|| {
-                    WidgetInfo::selected(WidgetType::Button, true, selected, entry.title())
+                    let label = entry
+                        .latency
+                        .as_ref()
+                        .filter(|_| matches!(entry.state, Some(State::Connected)))
+                        .map_or_else(
+                            || Cow::Borrowed(entry.title()),
+                            |latency| {
+                                Cow::Owned(format!(
+                                    "{}\n{}",
+                                    entry.title(),
+                                    latency_text(&locale, latency)
+                                ))
+                            },
+                        );
+                    WidgetInfo::selected(WidgetType::Button, true, selected, label)
                 });
                 if self.drag.is_none() {
                     tab_tooltip(body, entry);
@@ -395,6 +412,7 @@ pub(super) fn detached_title_bar(
     palette: &ThemePalette,
     title: &str,
     icon: &DetachedIcon,
+    latency: Option<&ConnectionLatencySnapshot>,
     split: Option<bool>,
     can_return: bool,
 ) -> Option<DetachedAction> {
@@ -420,10 +438,21 @@ pub(super) fn detached_title_bar(
                     0.0
                 };
             if cfg!(target_os = "macos") {
-                paint_detached_title(ui, bar, &colors, title, icon, controls_width);
+                paint_detached_title(ui, bar, &colors, title, icon, latency, controls_width);
             } else {
                 ui.painter()
                     .hline(bar.x_range(), bar.bottom() - 0.5, colors.divider);
+                if let Some(latency) = latency {
+                    let slot = Rect::from_min_size(bar.min, vec2(24.0, HEIGHT));
+                    ui.painter().circle_filled(
+                        slot.center(),
+                        3.5,
+                        colors.status_dot(Some(latency)),
+                    );
+                    let locale = Localizer::current(ui.ctx());
+                    ui.interact(slot, ui.id().with("connection_latency"), Sense::hover())
+                        .on_hover_text(latency_text(&locale, latency));
+                }
             }
             let return_rect = Rect::from_center_size(
                 pos2(bar.right() - SPLIT_BUTTON_WIDTH / 2.0, bar.center().y),
@@ -456,6 +485,7 @@ fn paint_detached_title(
     colors: &Colors,
     title: &str,
     icon: &DetachedIcon,
+    latency: Option<&ConnectionLatencySnapshot>,
     controls_width: f32,
 ) {
     let icon_slot = Rect::from_center_size(
@@ -467,17 +497,28 @@ fn paint_detached_title(
     } else {
         paint_default_icon(ui.painter(), icon_slot, colors.text);
     }
-    ui.interact(icon_slot, ui.id().with("connection_icon"), Sense::hover())
+    let info_slot = if let Some(latency) = latency {
+        let center = pos2(icon_slot.right() + 6.0, icon_slot.top() + 2.0);
+        ui.painter()
+            .circle_filled(center, 3.5, colors.status_dot(Some(latency)));
+        icon_slot.with_max_x(center.x + 4.0)
+    } else {
+        icon_slot
+    };
+    ui.interact(info_slot, ui.id().with("connection_icon"), Sense::hover())
         .on_hover_ui(|ui| {
             ui.set_max_width(340.0);
             ui.label(title);
             if let Some(release) = &icon.system_release {
                 ui.label(release);
             }
+            if let Some(latency) = latency {
+                ui.weak(latency_text(&Localizer::current(ui.ctx()), latency));
+            }
         });
 
     let grip = bar
-        .with_min_x(icon_slot.right() + 8.0)
+        .with_min_x(info_slot.right() + 8.0)
         .with_max_x(bar.right() - controls_width);
     let inset = (grip.left() - bar.left()).max(controls_width) + 8.0;
     paint_text(
@@ -598,6 +639,9 @@ struct Colors {
     accent_border: Stroke,
     divider: Stroke,
     success: Color32,
+    danger: Color32,
+    latency_moderate: Color32,
+    latency_high: Color32,
 }
 
 impl Colors {
@@ -616,6 +660,19 @@ impl Colors {
             accent_border: Stroke::new(1.0, accent.gamma_multiply(if dark { 0.82 } else { 0.72 })),
             divider: Stroke::new(1.0, color(&palette.border).gamma_multiply(0.46)),
             success: color(&palette.success),
+            danger: color(&palette.danger),
+            latency_moderate: color(if dark { "#e5c07b" } else { "#9a6700" }),
+            latency_high: color(if dark { "#e98b4a" } else { "#b45309" }),
+        }
+    }
+
+    fn status_dot(&self, latency: Option<&ConnectionLatencySnapshot>) -> Color32 {
+        match latency.map(|value| value.state) {
+            None | Some("good") => self.success,
+            Some("moderate") => self.latency_moderate,
+            Some("high") => self.latency_high,
+            Some("poor" | "timeout") => self.danger,
+            Some(_) => self.muted,
         }
     }
 }
@@ -722,7 +779,7 @@ impl TabRect {
             painter.circle_filled(
                 pos2(self.body.right() - 7.5, self.body.top() + 7.5),
                 3.5,
-                colors.success,
+                colors.status_dot(tab.latency.as_ref()),
             );
         }
     }
@@ -751,9 +808,30 @@ fn tab_tooltip(response: &Response, entry: &Entry<'_>) {
             ui.label(release);
         }
         if let Some(state) = entry.state {
-            ui.weak(Localizer::current(ui.ctx()).text(state.message()));
+            let locale = Localizer::current(ui.ctx());
+            if let (State::Connected, Some(latency)) = (state, entry.latency.as_ref()) {
+                ui.weak(latency_text(&locale, latency));
+            } else {
+                ui.weak(locale.text(state.message()));
+            }
         }
     });
+}
+
+fn latency_text<'a>(locale: &'a Localizer, latency: &'a ConnectionLatencySnapshot) -> Cow<'a, str> {
+    match latency.state {
+        "measuring" => locale.text("tab-latency-measuring"),
+        "timeout" => locale.text("tab-latency-timeout"),
+        "stale" => locale.text("tab-latency-stale"),
+        "unavailable" => locale.text("tab-latency-unavailable"),
+        _ => locale.with(
+            "tab-latency-measured",
+            [
+                ("ms", latency.milliseconds.into()),
+                ("updated", latency.updated_at.as_str().into()),
+            ],
+        ),
+    }
 }
 
 pub(super) fn button(ui: &Ui, rect: Rect, id: egui::Id, label: &str, enabled: bool) -> Response {

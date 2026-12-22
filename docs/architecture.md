@@ -1988,7 +1988,7 @@ Authenticated connections follow this lifecycle:
   `Connected`, and uses a coalesced foreground watch for 10/30-second cadence.
   A 90-second expiry produces a bounded stale event. It does not own disconnect,
   trust, authentication, profile mutation, or the existing liveness policy;
-- application-only `state/latency.rs` retains bounded, volatile samples, a 20%
+- shared application code in `connection_latency.rs` retains bounded, volatile samples, a 20%
   EWMA and two-sample colour transitions. Attempt-guarded monitor events reject
   old routes and reset on reconnect. A coalesced Tab-only refresh uses router
   summaries without terminal/SFTP snapshots; Slint receives only quality,
@@ -2000,6 +2000,11 @@ Authenticated connections follow this lifecycle:
   states replace the numeric reading; disconnected Tabs omit connection data.
   Close/window actions keep their own pointer regions, and dragging disables
   summary tooltips, including the preview;
+- the egui terminal and SFTP adapters publish the same summaries through a
+  separate watch channel. RTT updates repaint the owning viewport without
+  rebuilding a terminal or directory frame. The focused pane in the native
+  foreground window uses the faster probe cadence. A split tab displays its
+  root connection, including when the tab is moved to a detached window;
 - the SFTP-only worker observes a closed SSH transport, while the browser
   observes SFTP subsystem channel closure, even without UI commands. A browser
   channel close on a live SSH transport is first recovered by reopening the

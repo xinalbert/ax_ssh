@@ -179,6 +179,12 @@ sidebar-no-results = 没有匹配的连接
 tab-local-shell = 本地终端 { $number }
 tab-connecting = 正在连接
 tab-connected = 已连接
+tab-latency-measuring = 已连接 · 正在测量 SSH 延迟
+tab-latency-measured = 已连接 · SSH 往返延迟：{ $ms } ms
+    更新时间：{ $updated }
+tab-latency-timeout = 已连接 · SSH 延迟探测超时
+tab-latency-stale = 已连接 · SSH 延迟数据已过期
+tab-latency-unavailable = 已连接 · 无法获取 SSH 延迟
 tab-disconnected = 已断开
 tab-disconnect = 断开连接并关闭标签页
 tab-disconnect-sftp = 断开连接并关闭 SFTP 标签页

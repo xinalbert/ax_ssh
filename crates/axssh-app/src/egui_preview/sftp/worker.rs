@@ -14,6 +14,10 @@ use super::directory::{
 };
 use super::transfers::{Batch, History, Request, View};
 use crate::egui_preview::session::ssh::{self, Target};
+use crate::{
+    connection_latency::Observation,
+    egui_preview::session::latency::{Latency, Publisher},
+};
 
 pub(super) enum Intent {
     Open(Side, String),
@@ -48,6 +52,7 @@ pub(in crate::egui_preview) struct Options {
 pub(in crate::egui_preview) struct Session {
     pub(super) intents: mpsc::Sender<Intent>,
     pub(super) frames: watch::Receiver<Option<Frame>>,
+    pub(super) latency: Latency,
 }
 
 impl Session {
@@ -60,11 +65,16 @@ impl Session {
     ) -> Self {
         let (intents, commands) = mpsc::channel(8);
         let (updates, frames) = watch::channel(None);
+        let (latency, publisher) = Latency::channel();
         runtime.spawn(async move {
             let _permit = permit;
-            run(job, options, commands, updates, &wake_ui).await;
+            run(job, options, commands, updates, publisher, &wake_ui).await;
         });
-        Self { intents, frames }
+        Self {
+            intents,
+            frames,
+            latency,
+        }
     }
 }
 
@@ -75,6 +85,7 @@ async fn run(
     options: Options,
     mut commands: mpsc::Receiver<Intent>,
     updates: watch::Sender<Option<Frame>>,
+    mut latency: Publisher,
     wake_ui: &impl Fn(),
 ) {
     let mut frame = Frame::default();
@@ -93,6 +104,8 @@ async fn run(
             return;
         }
     };
+    worker.set_latency_foreground(latency.foreground());
+    latency.connected(wake_ui);
 
     let mut opener = super::preview::Opener::default();
     let mut reads = LocalReads::new();
@@ -115,6 +128,10 @@ async fn run(
     let reason = loop {
         tokio::select! {
             _ = updates.closed() => break None,
+            foreground = latency.foreground_changed() => {
+                worker.set_latency_foreground(foreground);
+                continue;
+            }
             Some(result) = opener.tasks.join_next(), if !opener.tasks.is_empty() => {
                 frame.open_message = Some(opener.finish(result.map_err(anyhow::Error::from).and_then(|r| r)));
             }
@@ -157,7 +174,12 @@ async fn run(
                 }
                 Some(SshSessionEvent::Failed(reason)) => break Some(reason),
                 Some(SshSessionEvent::Disconnected) | None => break Some("SFTP disconnected.".into()),
-                _ => continue,
+                Some(event) => {
+                    if let Some(sample) = Observation::from_event(&event) {
+                        latency.observe(sample, wake_ui);
+                    }
+                    continue;
+                }
             },
             command = commands.recv() => match command {
                 Some(Intent::ClearHistory) => frame.history.clear(),
@@ -230,7 +252,9 @@ async fn run(
         frame.remote.pending = None;
         frame.batch = None;
         frame.error = Some(reason);
-        publish(&updates, wake_ui, &frame);
+        updates.send_replace(Some(frame));
+        latency.disconnected();
+        wake_ui();
     }
     if let Some(batch) = &mut batch {
         batch.stop_feed();

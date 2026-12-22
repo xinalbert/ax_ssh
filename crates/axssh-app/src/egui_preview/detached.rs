@@ -259,7 +259,16 @@ impl State {
         if !ui.input(|input| input.viewport().title.as_deref() == Some(title.as_ref())) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.to_string()));
         }
-        match tab_bar::detached_title_bar(ui, &palette, &title, icon, split, tab.can_detach()) {
+        let latency = tab.latency();
+        match tab_bar::detached_title_bar(
+            ui,
+            &palette,
+            &title,
+            icon,
+            latency.as_ref(),
+            split,
+            tab.can_detach(),
+        ) {
             Some(tab_bar::DetachedAction::Return) => {
                 self.return_requested = true;
                 ctx.request_repaint_of(ViewportId::ROOT);

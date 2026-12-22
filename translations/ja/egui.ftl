@@ -179,6 +179,12 @@ sidebar-no-results = 一致する接続はありません
 tab-local-shell = ローカルシェル { $number }
 tab-connecting = 接続中
 tab-connected = 接続済み
+tab-latency-measuring = 接続済み・SSH遅延を計測中
+tab-latency-measured = 接続済み・SSH往復遅延：{ $ms } ms
+    更新：{ $updated }
+tab-latency-timeout = 接続済み・SSH遅延計測がタイムアウト
+tab-latency-stale = 接続済み・SSH遅延データが期限切れ
+tab-latency-unavailable = 接続済み・SSH遅延を取得できません
 tab-disconnected = 切断済み
 tab-disconnect = 切断してタブを閉じる
 tab-disconnect-sftp = 切断して SFTP タブを閉じる

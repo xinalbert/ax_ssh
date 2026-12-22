@@ -13,6 +13,7 @@ use tokio::time::{Instant, sleep_until};
 use backend::{Backend, Event};
 
 mod backend;
+pub(super) mod latency;
 pub(super) mod links;
 pub(super) mod ssh;
 
@@ -72,6 +73,13 @@ pub(super) struct Session {
     pub(super) frames: watch::Receiver<Option<Arc<Frame>>>,
     visible: watch::Sender<bool>,
     pub(super) workspace_text: watch::Receiver<Arc<str>>,
+    pub(super) latency: latency::Latency,
+}
+
+struct Updates {
+    frames: watch::Sender<Option<Arc<Frame>>>,
+    history: watch::Sender<Arc<str>>,
+    latency: latency::Publisher,
 }
 
 impl Session {
@@ -92,6 +100,7 @@ impl Session {
                 frames,
                 visible,
                 workspace_text: watch::channel(Arc::<str>::from("")).1,
+                latency: latency::Latency::channel().0,
             },
             updates,
             input,
@@ -110,9 +119,19 @@ impl Session {
         let (frame_tx, frames) = watch::channel(None);
         let (visible, visibility) = watch::channel(true);
         let (history, workspace_text) = watch::channel(Arc::<str>::from(restored_text));
+        let (latency, publisher) = latency::Latency::channel();
         runtime.spawn(async move {
             run_session(
-                options, launch, &wake_ui, intent_rx, frame_tx, visibility, history,
+                options,
+                launch,
+                &wake_ui,
+                intent_rx,
+                visibility,
+                Updates {
+                    frames: frame_tx,
+                    history,
+                    latency: publisher,
+                },
             )
             .await;
             drop(permit);
@@ -123,6 +142,7 @@ impl Session {
             frames,
             visible,
             workspace_text,
+            latency,
         }
     }
 
@@ -134,6 +154,7 @@ impl Session {
         // The worker owns shutdown. Dropping this receive end signals it without
         // waiting on the UI thread, including during trust or authentication.
         self.frames = watch::channel(None).1;
+        self.latency = latency::Latency::channel().0;
     }
 }
 
@@ -165,9 +186,12 @@ async fn run_session(
     launch: Launch,
     wake_ui: &impl Fn(),
     mut intents: mpsc::Receiver<Intent>,
-    frames: watch::Sender<Option<Arc<Frame>>>,
     mut visibility: watch::Receiver<bool>,
-    history: watch::Sender<Arc<str>>,
+    Updates {
+        frames,
+        history,
+        mut latency,
+    }: Updates,
 ) {
     let size = TerminalSize::model(
         options.settings.default_columns.into(),
@@ -198,7 +222,13 @@ async fn run_session(
             .connect(ssh::Target::Terminal(size), &frames, wake_ui)
             .await
         {
-            Ok(connection) => Backend::Ssh(connection.worker, connection.events),
+            Ok(connection) => {
+                connection
+                    .worker
+                    .set_latency_foreground(latency.foreground());
+                latency.connected(wake_ui);
+                Backend::Ssh(connection.worker, connection.events)
+            }
             Err(notice) => {
                 frames.send_replace(Some(Arc::new(Frame {
                     revision: 1,
@@ -260,6 +290,7 @@ async fn run_session(
                     notice: notice.clone(),
                     title: title.clone(),
                 })));
+                if exited { latency.disconnected(); }
                 let visible = *visibility.borrow();
                 // The tab bar displays title and connection changes for hidden sessions.
                 if visible || exited || previous.is_none_or(|frame| frame.title != title) { wake_ui(); }
@@ -267,8 +298,10 @@ async fn run_session(
                 next_frame = Instant::now() + if visible { options.focused } else { options.hidden };
                 if exited { break; }
             }
+            foreground = latency.foreground_changed(), if !exited => {
+                shell.set_latency_foreground(foreground);
+            }
             event = shell.next(), if !exited => {
-                changed_since_frame = true;
                 match event {
                     Some(Event::Output(chunk)) => {
                         history_dirty = true;
@@ -277,6 +310,10 @@ async fn run_session(
                                 notice = Some("The terminal input queue could not accept a reply.".into());
                             }
                         }
+                    }
+                    Some(Event::Latency(event)) => {
+                        latency.observe(event, wake_ui);
+                        continue;
                     }
                     Some(Event::Finished(reason)) => {
                         notice = Some(reason);
@@ -287,6 +324,7 @@ async fn run_session(
                         exited = true;
                     }
                 }
+                changed_since_frame = true;
             }
             intent = intents.recv(), if !exited => {
                 let Some(intent) = intent else { break; };

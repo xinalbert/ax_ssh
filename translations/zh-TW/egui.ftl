@@ -179,6 +179,12 @@ sidebar-no-results = 沒有符合的連線
 tab-local-shell = 本機終端機 { $number }
 tab-connecting = 正在連線
 tab-connected = 已連線
+tab-latency-measuring = 已連線 · 正在測量 SSH 延遲
+tab-latency-measured = 已連線 · SSH 往返延遲：{ $ms } ms
+    更新時間：{ $updated }
+tab-latency-timeout = 已連線 · SSH 延遲探測超時
+tab-latency-stale = 已連線 · SSH 延遲資料已過期
+tab-latency-unavailable = 已連線 · 無法獲取 SSH 延遲
 tab-disconnected = 已中斷
 tab-disconnect = 中斷連線並關閉分頁
 tab-disconnect-sftp = 中斷連線並關閉 SFTP 分頁

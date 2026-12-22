@@ -220,8 +220,17 @@ impl Tab {
                     .map(|system| system.release())
             }),
             state,
+            latency: self.latency(),
             sftp,
             detachable: self.can_detach(),
+        }
+    }
+
+    fn latency(&self) -> Option<crate::connection_latency::ConnectionLatencySnapshot> {
+        match &self.view {
+            TabView::Terminal(view) => view.root().latency(),
+            TabView::Sftp(view) => view.latency(),
+            TabView::Settings(_) => None,
         }
     }
 

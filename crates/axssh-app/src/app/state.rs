@@ -23,10 +23,9 @@ use ax_ssh::terminal::{
 };
 
 use super::local_files::{LocalDirectoryEntry, default_local_directory};
+use crate::connection_latency::{ConnectionLatency, ConnectionLatencySnapshot};
 
 mod editor;
-mod latency;
-use latency::{ConnectionLatency, ConnectionLatencySnapshot};
 mod sftp;
 mod system_detection;
 mod tabs;

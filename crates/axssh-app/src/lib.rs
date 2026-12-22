@@ -17,6 +17,8 @@ pub(crate) use axssh_transport::{local_shell, serial, sftp, ssh, telnet, x_serve
 #[cfg(feature = "slint-ui")]
 mod app;
 #[cfg(any(feature = "slint-ui", feature = "egui-preview"))]
+mod connection_latency;
+#[cfg(any(feature = "slint-ui", feature = "egui-preview"))]
 mod credential_reads;
 #[cfg(any(feature = "slint-ui", feature = "egui-preview"))]
 mod credential_tasks;

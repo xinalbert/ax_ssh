@@ -2,6 +2,8 @@
 
 use std::time::{Duration, Instant, SystemTime};
 
+use axssh_transport::ssh::SshSessionEvent;
+
 const SAMPLE_LIFETIME: Duration = Duration::from_secs(90);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -43,7 +45,7 @@ impl Quality {
 }
 
 #[derive(Default)]
-pub(in crate::app) struct ConnectionLatency {
+pub(crate) struct ConnectionLatency {
     phase: Phase,
     smoothed_micros: Option<u64>,
     quality: Option<Quality>,
@@ -54,14 +56,47 @@ pub(in crate::app) struct ConnectionLatency {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(in crate::app) struct ConnectionLatencySnapshot {
-    pub(in crate::app) state: &'static str,
-    pub(in crate::app) milliseconds: i32,
-    pub(in crate::app) updated_at: String,
+pub(crate) struct ConnectionLatencySnapshot {
+    pub(crate) state: &'static str,
+    pub(crate) milliseconds: i32,
+    pub(crate) updated_at: String,
+}
+
+pub(crate) enum Observation {
+    Measured(Duration, Instant),
+    TimedOut,
+    Expired,
+    Unavailable,
+}
+
+impl Observation {
+    pub(crate) fn from_event(event: &SshSessionEvent) -> Option<Self> {
+        Some(match *event {
+            SshSessionEvent::LatencyMeasured {
+                round_trip,
+                measured_at,
+            } => Self::Measured(round_trip, measured_at),
+            SshSessionEvent::LatencyTimedOut => Self::TimedOut,
+            SshSessionEvent::LatencyExpired => Self::Expired,
+            SshSessionEvent::LatencyUnavailable => Self::Unavailable,
+            _ => return None,
+        })
+    }
 }
 
 impl ConnectionLatency {
-    pub(in crate::app) fn record_sample(&mut self, sample: Duration, measured_at: Instant) {
+    pub(crate) fn observe(&mut self, event: Observation) {
+        match event {
+            Observation::Measured(round_trip, measured_at) => {
+                self.record_sample(round_trip, measured_at);
+            }
+            Observation::TimedOut => self.record_timeout(),
+            Observation::Expired => self.expire(),
+            Observation::Unavailable => self.unavailable(),
+        }
+    }
+
+    pub(crate) fn record_sample(&mut self, sample: Duration, measured_at: Instant) {
         let now = Instant::now();
         if self
             .measured_at
@@ -105,20 +140,20 @@ impl ConnectionLatency {
             .unwrap_or_default();
     }
 
-    pub(in crate::app) fn record_timeout(&mut self) {
+    pub(crate) fn record_timeout(&mut self) {
         self.phase = Phase::TimedOut;
         self.observed_at = Some(Instant::now());
         self.candidate = None;
     }
 
-    pub(in crate::app) fn expire(&mut self) {
+    fn expire(&mut self) {
         self.phase = Phase::Stale;
     }
-    pub(in crate::app) fn unavailable(&mut self) {
+    fn unavailable(&mut self) {
         self.phase = Phase::Unavailable;
     }
 
-    pub(in crate::app) fn snapshot(&self, now: Instant) -> ConnectionLatencySnapshot {
+    pub(crate) fn snapshot(&self, now: Instant) -> ConnectionLatencySnapshot {
         let expired = matches!(self.phase, Phase::Measured | Phase::TimedOut)
             && self
                 .observed_at

@@ -179,6 +179,12 @@ sidebar-no-results = Немає відповідних з’єднань
 tab-local-shell = Локальна оболонка { $number }
 tab-connecting = Підключення
 tab-connected = Під’єднано
+tab-latency-measuring = Під’єднано · Вимірювання затримки SSH
+tab-latency-measured = Під’єднано · SSH RTT: { $ms } ms
+    Оновлено: { $updated }
+tab-latency-timeout = Під’єднано · Час перевірки затримки SSH вичерпано
+tab-latency-stale = Під’єднано · Дані про затримку SSH застаріли
+tab-latency-unavailable = Під’єднано · Затримка SSH недоступна
 tab-disconnected = Відключено
 tab-disconnect = Відключитися й закрити вкладку
 tab-disconnect-sftp = Відключитися й закрити вкладку SFTP

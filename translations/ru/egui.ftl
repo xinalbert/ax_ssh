@@ -179,6 +179,12 @@ sidebar-no-results = Нет подходящих подключений
 tab-local-shell = Локальная оболочка { $number }
 tab-connecting = Подключение
 tab-connected = Подключено
+tab-latency-measuring = Подключено · Измерение задержки SSH
+tab-latency-measured = Подключено · SSH RTT: { $ms } ms
+    Обновлено: { $updated }
+tab-latency-timeout = Подключено · Истекло время проверки задержки SSH
+tab-latency-stale = Подключено · Данные о задержке SSH устарели
+tab-latency-unavailable = Подключено · Задержка SSH недоступна
 tab-disconnected = Отключено
 tab-disconnect = Отключиться и закрыть вкладку
 tab-disconnect-sftp = Отключиться и закрыть вкладку SFTP

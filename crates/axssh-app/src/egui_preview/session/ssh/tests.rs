@@ -214,7 +214,21 @@ async fn saved_ssh_profile_uses_a_real_shell_and_joins_on_close() {
     .await
     .expect("SSH terminal round trip");
 
+    let latency = timeout(Duration::from_secs(5), async {
+        loop {
+            if let Some(latency) = session.latency.snapshot()
+                && latency.milliseconds > 0
+            {
+                break latency;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("authenticated SSH worker should publish RTT to the tab");
+    assert!(!latency.updated_at.is_empty());
     session.disconnect();
+    assert!(session.latency.snapshot().is_none());
     let _permit = timeout(Duration::from_secs(5), workers.acquire())
         .await
         .unwrap()

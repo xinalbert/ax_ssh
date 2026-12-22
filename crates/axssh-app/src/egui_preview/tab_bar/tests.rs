@@ -5,6 +5,41 @@ use super::*;
 
 const TAB_WIDTH: u16 = 172;
 
+#[test]
+fn rtt_status_uses_the_slint_bands_and_stale_text_replaces_the_reading() {
+    let preview = Preview::new(&SessionStore::default());
+    let colors = Colors::new(&preview.palette, egui::Theme::Dark);
+    let mut latency = ConnectionLatencySnapshot {
+        state: "good",
+        milliseconds: 42,
+        updated_at: "15:30:10".into(),
+    };
+    let locale = Localizer::new("en").unwrap();
+    assert_eq!(
+        latency_text(&locale, &latency),
+        "Connected · SSH RTT: 42 ms\nUpdated: 15:30:10"
+    );
+    for (state, color) in [
+        ("good", colors.success),
+        ("moderate", colors.latency_moderate),
+        ("high", colors.latency_high),
+        ("poor", colors.danger),
+        ("timeout", colors.danger),
+        ("measuring", colors.muted),
+        ("stale", colors.muted),
+        ("unavailable", colors.muted),
+    ] {
+        latency.state = state;
+        assert_eq!(colors.status_dot(Some(&latency)), color);
+    }
+    latency.state = "stale";
+    assert_eq!(
+        latency_text(&locale, &latency),
+        "Connected · SSH latency data expired"
+    );
+    assert_eq!(colors.status_dot(None), colors.success);
+}
+
 fn tabs(count: u64) -> Vec<Entry<'static>> {
     (1..=count)
         .map(|id| Entry {
@@ -15,6 +50,7 @@ fn tabs(count: u64) -> Vec<Entry<'static>> {
             icon: None,
             system_release: None,
             state: Some(State::Connected),
+            latency: None,
             sftp: false,
             detachable: true,
         })
@@ -113,7 +149,7 @@ fn detached_title_bar_keeps_controls_outside_the_window_drag_region() {
                 ..Default::default()
             },
             |ui| {
-                action = detached_title_bar(ui, &preview.palette, &title, &icon, split, true);
+                action = detached_title_bar(ui, &preview.palette, &title, &icon, None, split, true);
                 assert_eq!(ui.available_rect_before_wrap().top(), HEIGHT);
             },
         );

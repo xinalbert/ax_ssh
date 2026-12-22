@@ -5,6 +5,8 @@ use axssh_transport::{
 };
 use tokio::sync::mpsc;
 
+use crate::connection_latency::Observation;
+
 pub(super) enum Backend {
     Local(LocalShellHandle, mpsc::Receiver<LocalShellEvent>),
     Ssh(SshSessionHandle, mpsc::Receiver<SshSessionEvent>),
@@ -13,6 +15,7 @@ pub(super) enum Backend {
 pub(super) enum Event {
     Output(TerminalOutputChunk),
     Finished(String),
+    Latency(Observation),
 }
 
 impl Backend {
@@ -44,9 +47,19 @@ impl Backend {
                     }
                     SshSessionEvent::Disconnected => return None,
                     SshSessionEvent::Failed(reason) => return Some(Event::Finished(reason)),
-                    _ => {}
+                    event => {
+                        if let Some(sample) = Observation::from_event(&event) {
+                            return Some(Event::Latency(sample));
+                        }
+                    }
                 },
             }
+        }
+    }
+
+    pub(super) fn set_latency_foreground(&self, foreground: bool) {
+        if let Self::Ssh(worker, _) = self {
+            worker.set_latency_foreground(foreground);
         }
     }
 

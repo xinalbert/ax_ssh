@@ -179,6 +179,12 @@ sidebar-no-results = 일치하는 연결 없음
 tab-local-shell = 로컬 셸 { $number }
 tab-connecting = 연결 중
 tab-connected = 연결됨
+tab-latency-measuring = 연결됨 · SSH 지연 시간 측정 중
+tab-latency-measured = 연결됨 · SSH RTT: { $ms }ms
+    업데이트: { $updated }
+tab-latency-timeout = 연결됨 · SSH 지연 시간 측정 시간 초과
+tab-latency-stale = 연결됨 · SSH 지연 시간 데이터 만료
+tab-latency-unavailable = 연결됨 · SSH 지연 시간 사용 불가
 tab-disconnected = 연결 해제됨
 tab-disconnect = 연결을 해제하고 탭 닫기
 tab-disconnect-sftp = 연결을 해제하고 SFTP 탭 닫기

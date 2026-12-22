@@ -1220,13 +1220,16 @@ cookie 只能证明持有此转发连接的授权，不能证明远端 UID/PID�
   Terminal/SFTP worker 一同释放，只在 `Connected` 后开始，合并的前后台 watch 选择
   10/30 秒节奏，90 秒过期产生有界 stale 事件。探测不负责断开、信任、认证、profile 保存或
   既有存活判定；
-- 应用层 `state/latency.rs` 保存有界临时样本、20% EWMA 和连续两次样本的颜色切换缓冲。
+- 共享应用层 `connection_latency.rs` 保存有界临时样本、20% EWMA 和连续两次样本的颜色切换缓冲。
   monitor 的 attempt guard 拒绝旧路由事件，重连清空数据；Tab-only 刷新共用现有合并门控，
   router 只构造摘要，不重建终端/SFTP snapshot。Slint 只接收档位、毫秒和有界本地更新时间。
   Local/Telnet/Serial 没有 SSH 测量，分屏可见 Tab 表示根会话。
   标准 Slint `Tooltip` 覆盖 Tab 的图标、序号、标题和状态点，即使标题未截断，也显示完整标题、
   已知系统版本、SSH RTT 和更新时间；测量中、超时、过期及不可用状态替代数值，断开后不显示
   连接数据。关闭/窗口操作保留独立指针区域，拖动期间（包括预览）禁用摘要提示；
+- egui 终端和 SFTP 适配器通过独立的 watch 通道发布同一套摘要。RTT 更新唤醒会话所在窗口，
+  终端和目录快照按各自的事件更新。前台原生窗口里聚焦的窗格使用更快的采样节奏。
+  分屏标签和移出的独立窗口显示根会话的 RTT；
 - SFTP-only worker 观察 SSH transport，浏览器观察 SFTP subsystem channel；即使没有界面命令，
   浏览器 channel 在 SSH transport 仍存活时会先在同一条已认证连接上重新打开 `sftp` subsystem，
   并恢复最后成功显示的远端目录，独立的传输 channel 继续运行。最多连续重开两次，分别退避 1/2 秒；

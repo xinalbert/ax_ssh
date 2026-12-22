@@ -23,6 +23,8 @@ fn every_registered_locale_formats_the_full_catalog() {
         ("count", 2.into()),
         ("selected", 1.into()),
         ("path", "/tmp/test".into()),
+        ("ms", 42.into()),
+        ("updated", "15:30:10".into()),
     ]
     .into_iter()
     .collect();

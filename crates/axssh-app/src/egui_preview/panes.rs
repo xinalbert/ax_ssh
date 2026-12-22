@@ -336,6 +336,10 @@ impl TerminalPanes {
             self.close(id);
             ui.ctx().request_repaint();
         }
+        let window_focused = ui.input(|input| input.focused);
+        for view in &self.views {
+            view.set_latency_foreground(window_focused && view.id() == self.focused);
+        }
     }
 }
 

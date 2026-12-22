@@ -212,16 +212,11 @@ pub(super) fn spawn_session_monitor(
                 | SshSessionEvent::LatencyTimedOut
                 | SshSessionEvent::LatencyExpired
                 | SshSessionEvent::LatencyUnavailable => {
-                    if mutate_terminal_attempt(&state, tab_id, profile.id, attempt_id, |terminal| {
-                        match event {
-                            SshSessionEvent::LatencyMeasured { round_trip, measured_at } =>
-                                terminal.connection_latency.record_sample(round_trip, measured_at),
-                            SshSessionEvent::LatencyTimedOut => terminal.connection_latency.record_timeout(),
-                            SshSessionEvent::LatencyExpired => terminal.connection_latency.expire(),
-                            SshSessionEvent::LatencyUnavailable => terminal.connection_latency.unavailable(),
-                            _ => (),
-                        }
-                    }).is_some() {
+                    if let Some(sample) = crate::connection_latency::Observation::from_event(&event)
+                        && mutate_terminal_attempt(&state, tab_id, profile.id, attempt_id, |terminal| {
+                            terminal.connection_latency.observe(sample);
+                        }).is_some()
+                    {
                         view::refresh_workspace_tabs(&ui, &state);
                     }
                 }

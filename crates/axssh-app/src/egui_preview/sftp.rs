@@ -2,6 +2,8 @@ use axssh_config::config::ThemePalette;
 use eframe::egui;
 use uuid::Uuid;
 
+use crate::connection_latency::ConnectionLatencySnapshot;
+
 use super::{color, sidebar::State, ssh_prompt::ConnectionPrompt};
 use browser::Pane;
 use directory::Side;
@@ -110,7 +112,14 @@ impl SftpView {
         }
     }
 
+    pub(super) fn latency(&self) -> Option<ConnectionLatencySnapshot> {
+        self.session.as_ref()?.latency.snapshot()
+    }
+
     pub(super) fn blur(&mut self) {
+        if let Some(session) = &self.session {
+            session.latency.set_foreground(false);
+        }
         self.prompt.reset();
         self.dropped_upload = None;
         self.drop_notice = None;
@@ -151,6 +160,9 @@ impl SftpView {
         let Some(session) = self.session.as_mut() else {
             return;
         };
+        session
+            .latency
+            .set_foreground(ui.input(|input| input.focused));
         let frame = session.frames.borrow_and_update().clone();
         let Some(frame) = frame else {
             self.prompt.show(

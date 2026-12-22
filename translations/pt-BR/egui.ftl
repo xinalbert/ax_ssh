@@ -179,6 +179,12 @@ sidebar-no-results = Nenhuma conexão correspondente
 tab-local-shell = Shell local { $number }
 tab-connecting = Conectando
 tab-connected = Conectado
+tab-latency-measuring = Conectado · Medindo latência SSH
+tab-latency-measured = Conectado · RTT SSH: { $ms } ms
+    Atualizado: { $updated }
+tab-latency-timeout = Conectado · Tempo limite da medição de latência SSH excedido
+tab-latency-stale = Conectado · Dados de latência SSH expirados
+tab-latency-unavailable = Conectado · Latência SSH indisponível
 tab-disconnected = Desconectado
 tab-disconnect = Desconectar e fechar a aba
 tab-disconnect-sftp = Desconectar e fechar a aba SFTP

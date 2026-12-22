@@ -125,6 +125,14 @@ impl TerminalView {
         self.session.set_visible(visible);
     }
 
+    pub(super) fn latency(&self) -> Option<crate::connection_latency::ConnectionLatencySnapshot> {
+        self.session.latency.snapshot()
+    }
+
+    pub(super) fn set_latency_foreground(&self, foreground: bool) {
+        self.session.latency.set_foreground(foreground);
+    }
+
     pub(super) fn menu_target(&self, focus: Option<egui::Id>) -> bool {
         focus.is_some() && self.input_id == focus
     }
@@ -166,6 +174,7 @@ impl TerminalView {
         self.cancel_mouse();
         self.selection_reply = None;
         self.session.set_visible(false);
+        self.set_latency_foreground(false);
         self.focus_on_show = false;
         self.preedit.clear();
         self.clipboard = None;
