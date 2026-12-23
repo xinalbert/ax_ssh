@@ -1,5 +1,7 @@
 use anyhow::{Context, Result, ensure};
-use axssh_config::config::{AppSettings, ConfigStore, WorkspaceSettings, WorkspaceSettingsInput};
+use axssh_config::config::{
+    AppSettings, ConfigStore, WorkspaceSettings, WorkspaceSettingsInput, X11Settings,
+};
 
 use super::super::{Sidebar, shortcuts::editor};
 
@@ -22,6 +24,16 @@ pub(super) fn save(
             session_mask_character: &draft.workspace.session_mask_character,
             collapsed_group_label_chars: draft.workspace.collapsed_group_label_chars.into(),
         });
+    }
+    if draft.x11 != original.x11 {
+        draft.x11 = X11Settings::normalized(
+            draft.x11.provider.as_setting(),
+            &draft.x11.app_path,
+            &draft.x11.windows_app_path,
+            &draft.x11.xlaunch_config_path,
+            draft.x11.launch_on_connect,
+            draft.x11.allow_no_auth,
+        );
     }
     macro_rules! merge_fields {
         ($($first:ident $(.$field:ident)*),+ $(,)?) => {
@@ -56,6 +68,12 @@ pub(super) fn save(
         sftp_transfers.per_tab_transfers,
         sftp_transfers.global_uploads,
         sftp_transfers.rate_limit_mib_per_second,
+        x11.provider,
+        x11.app_path,
+        x11.windows_app_path,
+        x11.xlaunch_config_path,
+        x11.launch_on_connect,
+        x11.allow_no_auth,
     );
     if current.appearance.theme != original.appearance.theme {
         current.set_theme(current.appearance.theme.clone());
@@ -169,5 +187,36 @@ mod tests {
         draft.terminal.default_columns = 142;
         assert!(save(&config, &original, draft).is_err());
         assert_eq!(config.load().unwrap().settings, updated);
+
+        let mut draft = updated.clone();
+        draft.shortcuts.export_selected = "Ctrl+Alt+F8".to_owned();
+        let saved = save(&config, &updated, draft).unwrap();
+        assert_eq!(saved.settings.shortcuts.export_selected, "Ctrl+Alt+F8");
+        assert_eq!(config.load().unwrap().settings, saved.settings);
+    }
+
+    #[test]
+    fn saves_x11_preferences_and_preserves_untouched_platform_paths() {
+        use axssh_config::config::X11ServerProvider;
+
+        let temp = tempfile::tempdir().unwrap();
+        let config = ConfigStore::new(temp.path().join("sessions.json"));
+        let mut store = config.load().unwrap();
+        let original = store.settings.clone();
+        store.settings.x11.windows_app_path = "C:\\XServer\\vcxsrv.exe".into();
+        config.save(&store).unwrap();
+
+        let mut draft = original.clone();
+        draft.x11.provider = X11ServerProvider::Custom;
+        draft.x11.app_path = "  /usr/local/bin/X11  ".into();
+        draft.x11.launch_on_connect = false;
+        draft.x11.allow_no_auth = true;
+        let saved = save(&config, &original, draft).unwrap().settings.x11;
+        assert_eq!(saved.provider, X11ServerProvider::Custom);
+        assert_eq!(saved.app_path, "/usr/local/bin/X11");
+        assert_eq!(saved.windows_app_path, store.settings.x11.windows_app_path);
+        assert!(!saved.launch_on_connect);
+        assert!(saved.allow_no_auth);
+        assert_eq!(config.load().unwrap().settings.x11, saved);
     }
 }

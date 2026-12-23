@@ -1,18 +1,11 @@
 use super::*;
 use crate::app::state::PersistenceCoordinator;
 use crate::session_transfer::{
-    MAX_SESSION_TRANSFER_BYTES, SessionTransferKind, duplicate_group, duplicate_group_name,
-    duplicate_profile, export_session_group, normalized_transfer_group_name,
-    parse_session_transfer, sanitize_transferred_profile, validate_transferred_profile,
+    MAX_SESSION_TRANSFER_BYTES, SessionImportMode, duplicate_group, duplicate_profile,
+    export_session_group, import_session_transfer_into_store, normalized_transfer_group_name,
+    unique_imported_session_name,
 };
 use ax_ssh::config::{ForwardingPreset, ForwardingPresetMode};
-
-#[derive(Clone, Copy)]
-pub(super) enum SessionImportMode {
-    SingleServer,
-    IntoGroup,
-    Automatic,
-}
 
 pub(in crate::app) fn wire_session_management(
     ui: &AppWindow,
@@ -126,17 +119,15 @@ pub(in crate::app) fn wire_session_management(
                     }
                 };
                 let mode = match action {
-                    "import-server" => SessionImportMode::SingleServer,
-                    "import-group" => SessionImportMode::IntoGroup,
+                    "import-server" => SessionImportMode::SingleServer(target.to_string()),
+                    "import-group" => SessionImportMode::IntoGroup(target.to_string()),
                     _ => SessionImportMode::Automatic,
                 };
                 let ui = ui_for_transfer.clone();
                 let state = state_for_transfer.clone();
                 let persistence = persistence_for_transfer.clone();
                 runtime_for_transfer.spawn(async move {
-                    match import_session_transfer(&state, &persistence, &clipboard, mode, &target)
-                        .await
-                    {
+                    match import_session_transfer(&state, &persistence, &clipboard, mode).await {
                         Ok(message) => {
                             refresh_session_models(&ui, &state);
                             refresh_workspace(&ui, &state);
@@ -401,53 +392,8 @@ pub(in crate::app) async fn save_forwarding_rule(
     original: Option<ForwardingPreset>,
     replacement: Option<ForwardingPreset>,
 ) -> Result<()> {
-    let parsed = replacement
-        .as_ref()
-        .map(super::super::ssh_tools::parse_forwarding_preset)
-        .transpose()?;
     update_session_store(state, persistence, move |candidate| {
-        let history = &mut candidate
-            .sessions
-            .iter_mut()
-            .find(|profile| profile.id == profile_id)
-            .and_then(SessionProfile::ssh_mut)
-            .context("saved SSH server not found")?
-            .forwarding_history;
-        let existing = original
-            .as_ref()
-            .map(|original| {
-                history
-                    .iter()
-                    .position(|preset| preset == original)
-                    .context("forwarding rule changed; reopen the rule and try again")
-            })
-            .transpose()?;
-        if let Some(replacement) = replacement {
-            anyhow::ensure!(
-                !history.iter().enumerate().any(|(index, preset)| {
-                    Some(index) != existing
-                        && (preset.same_endpoints(&replacement)
-                            || super::super::ssh_tools::parse_forwarding_preset(preset)
-                                .ok()
-                                .as_ref()
-                                == parsed.as_ref())
-                }),
-                "this server already has the same forwarding rule"
-            );
-            if let Some(index) = existing {
-                history[index] = replacement;
-            } else {
-                let capacity = ax_ssh::config::MAX_FORWARDING_HISTORY;
-                anyhow::ensure!(
-                    history.len() < capacity,
-                    "this server already has {capacity} saved forwarding rules"
-                );
-                history.push(replacement);
-            }
-        } else if let Some(index) = existing {
-            history.remove(index);
-        }
-        Ok(())
+        crate::forwarding_rules::save(candidate, profile_id, original.as_ref(), replacement)
     })
     .await
 }
@@ -474,16 +420,14 @@ async fn import_session_transfer(
     persistence: &PersistenceCoordinator,
     text: &str,
     mode: SessionImportMode,
-    target_group: &str,
 ) -> Result<String> {
     if text.len() > MAX_SESSION_TRANSFER_BYTES {
         anyhow::bail!("session import exceeds the {MAX_SESSION_TRANSFER_BYTES} byte limit");
     }
     let text = text.to_owned();
-    let target_group = target_group.to_owned();
     let (message, profile_count) = update_session_store(state, persistence, move |candidate| {
         let (profile_count, imported_group) =
-            import_session_transfer_into_store(candidate, &text, mode, &target_group)?;
+            import_session_transfer_into_store(candidate, &text, mode)?;
         let message = if profile_count == 0 {
             format!(
                 "Group {} imported",
@@ -499,118 +443,6 @@ async fn import_session_transfer(
     .await?;
     info!(profile_count, "session configuration imported");
     Ok(message)
-}
-
-pub(super) fn import_session_transfer_into_store(
-    sessions: &mut SessionStore,
-    text: &str,
-    mode: SessionImportMode,
-    target_group: &str,
-) -> Result<(usize, Option<String>)> {
-    let envelope = parse_session_transfer(text)?;
-    let target_group = normalize_group_name(target_group);
-    let imported_group = match mode {
-        SessionImportMode::SingleServer => {
-            if envelope.kind != SessionTransferKind::Server {
-                anyhow::bail!("Import Server requires a single-server export");
-            }
-            if !target_group.is_empty() {
-                ensure_session_group(sessions, &target_group)?;
-            }
-            Some(target_group)
-        }
-        SessionImportMode::IntoGroup => {
-            let target_group = normalized_transfer_group_name(&target_group)?;
-            if envelope.profiles.is_empty() {
-                anyhow::bail!("clipboard export contains no servers");
-            }
-            ensure_session_group(sessions, &target_group)?;
-            Some(target_group)
-        }
-        SessionImportMode::Automatic => match envelope.kind {
-            SessionTransferKind::Group => {
-                let source_group = envelope
-                    .group_name
-                    .as_deref()
-                    .context("group export is missing its group name")?;
-                let group = unique_imported_group_name(sessions, source_group)?;
-                sessions.add_group(&group)?;
-                Some(group)
-            }
-            SessionTransferKind::Server => None,
-        },
-    };
-
-    let profile_count = envelope.profiles.len();
-    for mut profile in envelope.profiles {
-        let destination_group = imported_group
-            .clone()
-            .unwrap_or_else(|| normalize_group_name(&profile.group_name));
-        if !destination_group.is_empty() {
-            ensure_session_group(sessions, &destination_group)?;
-        }
-        profile.id = Uuid::new_v4();
-        profile.group_name = destination_group;
-        profile.name = unique_imported_session_name(sessions, &profile.name)?;
-        sanitize_imported_profile(&mut profile);
-        validate_transferred_profile(&profile)?;
-        sessions.upsert(profile);
-    }
-    Ok((
-        profile_count,
-        imported_group.filter(|group| !group.is_empty()),
-    ))
-}
-
-fn sanitize_imported_profile(profile: &mut SessionProfile) {
-    let id = profile.id;
-    let group_name = profile.group_name.clone();
-    sanitize_transferred_profile(profile);
-    profile.id = id;
-    profile.group_name = group_name;
-}
-
-fn ensure_session_group(sessions: &mut SessionStore, group_name: &str) -> Result<()> {
-    if group_name.is_empty() || sessions.groups.iter().any(|group| group == group_name) {
-        return Ok(());
-    }
-    sessions.add_group(group_name)?;
-    Ok(())
-}
-
-fn unique_imported_group_name(sessions: &SessionStore, name: &str) -> Result<String> {
-    let name = normalized_transfer_group_name(name)?;
-    if !sessions.groups.iter().any(|group| group == &name) {
-        return Ok(name);
-    }
-    duplicate_group_name(sessions, &name)
-}
-
-fn unique_imported_session_name(sessions: &SessionStore, name: &str) -> Result<String> {
-    if !sessions.sessions.iter().any(|profile| profile.name == name) {
-        return Ok(name.to_owned());
-    }
-    let mut copy_number = 1u32;
-    loop {
-        let suffix = if copy_number == 1 {
-            " Copy".to_owned()
-        } else {
-            format!(" Copy {copy_number}")
-        };
-        let stem_limit = MAX_SESSION_NAME_CHARS.saturating_sub(suffix.chars().count());
-        let stem = name.chars().take(stem_limit).collect::<String>();
-        let candidate = format!("{}{suffix}", stem.trim_end());
-        if !sessions
-            .sessions
-            .iter()
-            .any(|profile| profile.name == candidate)
-        {
-            return Ok(candidate);
-        }
-        copy_number = copy_number
-            .checked_add(1)
-            .context("too many imported session name conflicts")?;
-    }
 }
 
 pub(super) async fn update_session_group(

@@ -221,6 +221,27 @@ impl TerminalPanes {
             .find(|view| view.menu_target(Some(focus)))
     }
 
+    pub(super) fn remote_command_target(&self, focus: Option<Id>) -> Option<&TerminalView> {
+        match focus {
+            Some(_) => self.target(focus),
+            None => Some(self.focused_view()),
+        }
+        .filter(|view| view.can_run_remote_command())
+    }
+
+    pub(super) fn open_ssh_tool(&mut self, focus: Option<Id>, forwarding: bool) {
+        if let Some(target) = self.remote_command_target(focus).map(TerminalView::id)
+            && let Some(view) = self.views.iter_mut().find(|view| view.id() == target)
+        {
+            self.focused = target;
+            if forwarding {
+                view.open_forwarding();
+            } else {
+                view.open_remote_command();
+            }
+        }
+    }
+
     pub(super) fn blur(&mut self) {
         for view in &mut self.views {
             view.blur();
@@ -335,6 +356,9 @@ impl TerminalPanes {
         if let Some(id) = close_pane {
             self.close(id);
             ui.ctx().request_repaint();
+        }
+        if let Some(view) = self.views.iter_mut().find(|view| Some(view.id()) == prompt) {
+            view.show_remote_command(ui, palette);
         }
         let window_focused = ui.input(|input| input.focused);
         for view in &self.views {

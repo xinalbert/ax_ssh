@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use axssh_config::config::{AppearanceSettings, ShortcutSettings, ThemePalette, WindowPlacement};
 use eframe::egui::{self, Context, Pos2, RawInput, Ui, ViewportId};
 
-use super::menu::{self, Availability, Command};
+use super::menu::{self, Availability, Command, MenuAction};
 use super::{
     Tab, TabView, Workspace, color, i18n::Localizer, panes::Direction, settings::Page, shortcuts,
     tab_bar,
@@ -57,13 +57,19 @@ pub(super) struct Window {
 struct State {
     tab: Option<Tab>,
     focus_on_open: bool,
-    return_requested: bool,
+    exit_requested: Option<Exit>,
     input: shortcuts::ViewportInput,
     focused: bool,
     native_command: Option<Command>,
     split_request: Option<Direction>,
     settings_requested: Option<Command>,
     placement: Option<WindowPlacement>,
+}
+
+#[derive(Clone, Copy)]
+enum Exit {
+    Return,
+    Close,
 }
 
 impl Window {
@@ -87,7 +93,7 @@ impl Window {
             state: Arc::new(Mutex::new(State {
                 tab: Some(tab),
                 focus_on_open: activate,
-                return_requested: false,
+                exit_requested: None,
                 input: shortcuts::ViewportInput::default(),
                 focused: false,
                 native_command: None,
@@ -200,6 +206,9 @@ impl State {
         ui.input(|input| {
             super::workspace::observe_placement(&mut self.placement, input.viewport())
         });
+        if self.exit_requested.is_some() {
+            return;
+        }
         let Some(tab) = self.tab.as_mut() else { return };
         let focused = ui.input(|input| input.focused);
         let focus = ui.memory(|memory| memory.focused());
@@ -217,14 +226,19 @@ impl State {
         } else {
             None
         };
-        if ui.input(|input| input.viewport().close_requested())
-            || command == Some(Command::CloseTab) && availability.allows(Command::CloseTab)
-        {
-            self.return_requested = true;
+        let command = command.filter(|&command| availability.allows(command));
+        self.exit_requested = match command {
+            Some(Command::CloseTab) => Some(Exit::Close),
+            Some(Command::ReturnTab) => Some(Exit::Return),
+            _ => ui
+                .input(|input| input.viewport().close_requested())
+                .then_some(Exit::Return),
+        };
+        if self.exit_requested.is_some() {
             ctx.request_repaint_of(ViewportId::ROOT);
             return;
         }
-        if let Some(command) = command.filter(|&command| availability.allows(command)) {
+        if let Some(command) = command {
             match command {
                 Command::Copy | Command::Paste | Command::SelectAll => {
                     if let Some(focus) = focus {
@@ -235,11 +249,14 @@ impl State {
                     !ctx.input(|input| input.viewport().fullscreen.unwrap_or_default()),
                 )),
                 Command::Minimize => ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true)),
+                Command::OpenRemoteCommandPanel | Command::PortForwarding => {
+                    menu::open_ssh_tool(Some(tab), focus, command);
+                }
                 Command::SplitRight | Command::SplitDown => {
                     self.split_request = command.split_direction();
                     ctx.request_repaint_of(ViewportId::ROOT);
                 }
-                Command::Settings | Command::About => {
+                Command::Settings | Command::About | Command::ForwardingManager => {
                     self.settings_requested = Some(command);
                     ctx.request_repaint_of(ViewportId::ROOT);
                 }
@@ -270,7 +287,7 @@ impl State {
             tab.can_detach(),
         ) {
             Some(tab_bar::DetachedAction::Return) => {
-                self.return_requested = true;
+                self.exit_requested = Some(Exit::Return);
                 ctx.request_repaint_of(ViewportId::ROOT);
                 return;
             }
@@ -307,6 +324,7 @@ fn title<'a>(tab: &'a Tab, locale: &'a Localizer) -> Cow<'a, str> {
         }
         TabView::Sftp(view) => view.title().into(),
         TabView::Settings(_) => locale.text("settings"),
+        TabView::Forwarding(_) => locale.text("forward-manager"),
     }
 }
 
@@ -314,7 +332,7 @@ fn show_tab(tab: &mut Tab, ui: &mut Ui, appearance: &AppearanceSettings, palette
     match &mut tab.view {
         TabView::Terminal(view) => view.show(ui, appearance, palette),
         TabView::Sftp(view) => view.show(ui, palette),
-        TabView::Settings(_) => {}
+        TabView::Settings(_) | TabView::Forwarding(_) => {}
     }
 }
 
@@ -385,7 +403,11 @@ impl Workspace {
             } else {
                 Page::General
             };
-            self.open_settings(ctx, page);
+            if command == Command::ForwardingManager {
+                self.open_forwarding_manager(ctx);
+            } else {
+                self.open_settings(ctx, page);
+            }
             ctx.send_viewport_cmd_to(ViewportId::ROOT, egui::ViewportCommand::Minimized(false));
             ctx.send_viewport_cmd_to(ViewportId::ROOT, egui::ViewportCommand::Focus);
         }
@@ -403,14 +425,21 @@ impl Workspace {
                     .get(&window.id)
                     .is_some_and(egui::ViewportInfo::close_requested)
             });
-            if !state.return_requested && !native_close {
+            let Some(exit) = state
+                .exit_requested
+                .or(native_close.then_some(Exit::Return))
+            else {
                 index += 1;
                 continue;
-            }
+            };
             let tab = state.tab.take();
             drop(state);
             let window = self.detached.remove(index);
             if let Some(mut tab) = tab {
+                if matches!(exit, Exit::Close) {
+                    tab.disconnect();
+                    continue;
+                }
                 tab.blur();
                 if let Some(repaint) = &tab.repaint {
                     repaint.detached.store(false, Ordering::Relaxed);
@@ -444,18 +473,22 @@ impl Workspace {
     pub(super) fn route_native_menu(&mut self, ctx: &Context) {
         if let Some(window) = self.focused_detached(ctx) {
             let mut state = window.state();
-            self.menu
-                .update_native(state.input.availability, &self.settings.shortcuts);
+            self.menu.update_native(
+                state.input.availability,
+                &self.settings.shortcuts,
+                self.workspace_files.recent_paths(),
+            );
             if state.native_command.is_none()
-                && let Some(command) = self.menu.take_native_command()
+                && let Some(MenuAction::Command(command)) = self.menu.take_native_action()
             {
                 state.native_command = Some(command);
                 ctx.request_repaint_of(window.id);
             }
-        } else if let Some(command) = self.menu.take_native_command() {
+        } else if let Some(action) = self.menu.take_native_action() {
             ctx.request_repaint_of(ViewportId::ROOT);
-            if command == Command::About || ctx.input(|input| input.raw.focused) {
-                self.activate_menu_command(ctx, self.menu.focus(ctx), command);
+            if action == MenuAction::Command(Command::About) || ctx.input(|input| input.raw.focused)
+            {
+                self.activate_menu_action(ctx, self.menu.focus(ctx), action);
             }
         }
     }
@@ -465,7 +498,10 @@ impl Workspace {
             || self.menu_availability(ctx, self.menu.focus(ctx)),
             |window| window.state().input.availability,
         );
-        self.menu
-            .update_native(availability, &self.settings.shortcuts);
+        self.menu.update_native(
+            availability,
+            &self.settings.shortcuts,
+            self.workspace_files.recent_paths(),
+        );
     }
 }

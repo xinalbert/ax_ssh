@@ -1,4 +1,4 @@
-//! Shared clipboard format and saved-profile duplication.
+//! Shared clipboard format, import, and saved-profile duplication.
 
 use anyhow::{Context, Result};
 use axssh_config::config::{
@@ -84,7 +84,6 @@ pub(super) fn serialize_session_transfer(envelope: SessionTransferEnvelope) -> R
     Ok(text)
 }
 
-#[cfg(feature = "slint-ui")]
 pub(super) fn parse_session_transfer(text: &str) -> Result<SessionTransferEnvelope> {
     if text.trim().is_empty() {
         anyhow::bail!("clipboard is empty");
@@ -92,13 +91,125 @@ pub(super) fn parse_session_transfer(text: &str) -> Result<SessionTransferEnvelo
     if text.len() > MAX_SESSION_TRANSFER_BYTES {
         anyhow::bail!("clipboard data exceeds the 256 KiB import limit");
     }
-    let mut envelope: SessionTransferEnvelope =
-        serde_json::from_str(text).context("clipboard does not contain AxSSH session JSON")?;
+    let mut envelope: SessionTransferEnvelope = serde_json::from_str(text)
+        .map_err(|_| anyhow::anyhow!("clipboard does not contain AxSSH session JSON"))?;
     for profile in &mut envelope.profiles {
         sanitize_transferred_profile(profile);
     }
     validate_session_transfer(&envelope)?;
     Ok(envelope)
+}
+
+pub(super) enum SessionImportMode {
+    #[cfg(feature = "slint-ui")]
+    SingleServer(String),
+    #[cfg(feature = "slint-ui")]
+    IntoGroup(String),
+    Automatic,
+}
+
+pub(super) fn import_session_transfer_into_store(
+    sessions: &mut SessionStore,
+    text: &str,
+    mode: SessionImportMode,
+) -> Result<(usize, Option<String>)> {
+    let envelope = parse_session_transfer(text)?;
+    let imported_group = match mode {
+        #[cfg(feature = "slint-ui")]
+        SessionImportMode::SingleServer(target_group) => {
+            let target_group = normalize_group_name(&target_group);
+            if envelope.kind != SessionTransferKind::Server {
+                anyhow::bail!("Import Server requires a single-server export");
+            }
+            if !target_group.is_empty() {
+                ensure_session_group(sessions, &target_group)?;
+            }
+            Some(target_group)
+        }
+        #[cfg(feature = "slint-ui")]
+        SessionImportMode::IntoGroup(target_group) => {
+            let target_group = normalized_transfer_group_name(&target_group)?;
+            if envelope.profiles.is_empty() {
+                anyhow::bail!("clipboard export contains no servers");
+            }
+            ensure_session_group(sessions, &target_group)?;
+            Some(target_group)
+        }
+        SessionImportMode::Automatic => match envelope.kind {
+            SessionTransferKind::Group => {
+                let source_group = envelope
+                    .group_name
+                    .as_deref()
+                    .context("group export is missing its group name")?;
+                let group = unique_imported_group_name(sessions, source_group)?;
+                sessions.add_group(&group)?;
+                Some(group)
+            }
+            SessionTransferKind::Server => None,
+        },
+    };
+
+    let profile_count = envelope.profiles.len();
+    for mut profile in envelope.profiles {
+        let destination_group = imported_group
+            .clone()
+            .unwrap_or_else(|| normalize_group_name(&profile.group_name));
+        if !destination_group.is_empty() {
+            ensure_session_group(sessions, &destination_group)?;
+        }
+        profile.id = Uuid::new_v4();
+        profile.group_name = destination_group;
+        profile.name = unique_imported_session_name(sessions, &profile.name)?;
+        validate_transferred_profile(&profile)?;
+        sessions.upsert(profile);
+    }
+    Ok((
+        profile_count,
+        imported_group.filter(|group| !group.is_empty()),
+    ))
+}
+
+fn ensure_session_group(sessions: &mut SessionStore, group_name: &str) -> Result<()> {
+    if group_name.is_empty() || sessions.groups.iter().any(|group| group == group_name) {
+        return Ok(());
+    }
+    sessions.add_group(group_name)?;
+    Ok(())
+}
+
+fn unique_imported_group_name(sessions: &SessionStore, name: &str) -> Result<String> {
+    let name = normalized_transfer_group_name(name)?;
+    if !sessions.groups.iter().any(|group| group == &name) {
+        return Ok(name);
+    }
+    duplicate_group_name(sessions, &name)
+}
+
+pub(super) fn unique_imported_session_name(sessions: &SessionStore, name: &str) -> Result<String> {
+    if !sessions.sessions.iter().any(|profile| profile.name == name) {
+        return Ok(name.to_owned());
+    }
+    let mut copy_number = 1u32;
+    loop {
+        let suffix = if copy_number == 1 {
+            " Copy".to_owned()
+        } else {
+            format!(" Copy {copy_number}")
+        };
+        let stem_limit = MAX_SESSION_NAME_CHARS.saturating_sub(suffix.chars().count());
+        let stem = name.chars().take(stem_limit).collect::<String>();
+        let candidate = format!("{}{suffix}", stem.trim_end());
+        if !sessions
+            .sessions
+            .iter()
+            .any(|profile| profile.name == candidate)
+        {
+            return Ok(candidate);
+        }
+        copy_number = copy_number
+            .checked_add(1)
+            .context("too many imported session name conflicts")?;
+    }
 }
 
 fn validate_session_transfer(envelope: &SessionTransferEnvelope) -> Result<()> {
@@ -131,7 +242,7 @@ fn validate_session_transfer(envelope: &SessionTransferEnvelope) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn validate_transferred_profile(profile: &SessionProfile) -> Result<()> {
+fn validate_transferred_profile(profile: &SessionProfile) -> Result<()> {
     profile.validate()?;
     validate_transfer_text("session name", &profile.name, MAX_SESSION_NAME_CHARS)?;
     match &profile.connection {
@@ -169,7 +280,7 @@ fn validate_transfer_text(label: &str, value: &str, max_chars: usize) -> Result<
     Ok(())
 }
 
-pub(super) fn sanitize_transferred_profile(profile: &mut SessionProfile) {
+fn sanitize_transferred_profile(profile: &mut SessionProfile) {
     profile.id = Uuid::nil();
     profile.detected_system = None;
     profile.group_name = normalize_group_name(&profile.group_name);
@@ -189,7 +300,7 @@ pub(super) fn normalized_transfer_group_name(group_name: &str) -> Result<String>
     Ok(group_name)
 }
 
-pub(super) fn duplicate_group_name(sessions: &SessionStore, name: &str) -> Result<String> {
+fn duplicate_group_name(sessions: &SessionStore, name: &str) -> Result<String> {
     let name = normalized_transfer_group_name(name)?;
     let mut copy_number = 1u32;
     loop {

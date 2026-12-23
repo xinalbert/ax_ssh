@@ -1,11 +1,16 @@
 use axssh_core::{TerminalOutputChunk, terminal_dimensions::TerminalSize};
 use axssh_transport::{
     local_shell::{LocalShellEvent, LocalShellHandle},
-    ssh::{SshSessionEvent, SshSessionHandle},
+    ssh::{SshSessionEvent, SshSessionHandle, SshTool, SshToolResult},
 };
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
+use tokio::task::JoinSet;
 
 use crate::connection_latency::Observation;
+
+use super::super::remote_command::{Failure, Outcome, Request};
+use super::X11Status;
+use crate::egui_preview::forwarding;
 
 pub(super) enum Backend {
     Local(LocalShellHandle, mpsc::Receiver<LocalShellEvent>),
@@ -16,9 +21,142 @@ pub(super) enum Event {
     Output(TerminalOutputChunk),
     Finished(String),
     Latency(Observation),
+    X11(X11Status),
+    AgentUnavailable,
 }
 
+pub(super) struct RemoteCommand {
+    worker_reply: oneshot::Receiver<anyhow::Result<SshToolResult>>,
+    reply: oneshot::Sender<Outcome>,
+}
+
+impl RemoteCommand {
+    pub(super) async fn outcome(&mut self) -> Outcome {
+        match (&mut self.worker_reply).await {
+            Ok(Ok(SshToolResult::Command {
+                stdout,
+                stderr,
+                exit_status,
+                exit_signal,
+                truncated,
+            })) => Outcome::Finished {
+                stdout: String::from_utf8_lossy(&stdout).into_owned(),
+                stderr: String::from_utf8_lossy(&stderr).into_owned(),
+                exit_status,
+                exit_signal,
+                truncated,
+            },
+            Ok(Ok(SshToolResult::CommandCancelled)) => Outcome::Cancelled,
+            Ok(Err(error)) if error.is::<tokio::time::error::Elapsed>() => Outcome::TimedOut,
+            Err(_) => Outcome::Failed(Failure::Disconnected),
+            _ => Outcome::Failed(Failure::Execution),
+        }
+    }
+
+    pub(super) fn finish(self, outcome: Outcome) {
+        let _dialog_closed = self.reply.send(outcome);
+    }
+}
+
+pub(super) type Forwarding = JoinSet<(Option<forwarding::Reply>, forwarding::Result)>;
+
 impl Backend {
+    pub(super) fn forward(
+        &self,
+        request: forwarding::Request,
+        reply: Option<forwarding::Reply>,
+        pending: &mut Forwarding,
+    ) {
+        use forwarding::{Failure, Request, Status};
+
+        let Self::Ssh(worker, _) = self else {
+            if let Some(reply) = reply {
+                let _view_closed = reply.send(Err(Failure::Disconnected));
+            }
+            return;
+        };
+        // Leave space for a stop and a status request while saved rules start.
+        if pending.len() >= axssh_config::config::MAX_FORWARDING_HISTORY + 4 {
+            if let Some(reply) = reply {
+                let _view_closed = reply.send(Err(Failure::Busy));
+            }
+            return;
+        }
+        let stopping = matches!(&request, Request::Stop(_));
+        let request = match request {
+            Request::Start(rule) => SshTool::EnsureForward(rule),
+            Request::Stop(rule) => SshTool::StopForwardRule(rule),
+            Request::List => SshTool::ForwardStatus,
+            Request::Status(rule) => SshTool::ForwardRuleStatus(rule),
+        };
+        let response = worker.request_tool(request);
+        pending.spawn(async move {
+            let outcome = match response {
+                Ok(response) => match response.await {
+                    Ok(Ok(_)) if stopping => Ok(Status::Stopped),
+                    Ok(Ok(SshToolResult::Forward(rule))) => Ok(Status::Active(vec![rule])),
+                    Ok(Ok(SshToolResult::Forwarding(rules))) => Ok(Status::Active(rules)),
+                    Ok(Ok(SshToolResult::ForwardStarting)) => Ok(Status::Starting),
+                    Ok(Ok(SshToolResult::ForwardStopped)) => Ok(Status::Stopped),
+                    Ok(Err(error))
+                        if error
+                            .downcast_ref::<std::io::Error>()
+                            .is_some_and(|source| {
+                                source.kind() == std::io::ErrorKind::AddrInUse
+                            }) =>
+                    {
+                        Err(Failure::AddressInUse)
+                    }
+                    Err(_) => Err(Failure::Disconnected),
+                    _ => Err(Failure::Rejected),
+                },
+                Err(_) => Err(Failure::Busy),
+            };
+            (reply, outcome)
+        });
+    }
+
+    pub(super) fn remote_command(&self, request: Request, pending: &mut Option<RemoteCommand>) {
+        let worker = match self {
+            Self::Ssh(worker, _) => Ok(worker),
+            _ => Err(Failure::Disconnected),
+        };
+        match request {
+            Request::Run { command, reply } => {
+                let submitted = worker.and_then(|worker| {
+                    if pending.is_some() {
+                        return Err(Failure::Busy);
+                    }
+                    worker
+                        .request_tool(SshTool::Execute { command })
+                        .map_err(|_| Failure::Busy)
+                });
+                match submitted {
+                    Ok(worker_reply) => {
+                        *pending = Some(RemoteCommand {
+                            worker_reply,
+                            reply,
+                        })
+                    }
+                    Err(error) => {
+                        let _dialog_closed = reply.send(Outcome::Failed(error));
+                    }
+                }
+            }
+            Request::Cancel { reply } => {
+                let result = worker.and_then(|worker| {
+                    if pending.is_some() {
+                        worker
+                            .request_tool(SshTool::CancelCommand)
+                            .map_err(|_| Failure::Busy)?;
+                    }
+                    Ok(())
+                });
+                let _dialog_closed = reply.send(result);
+            }
+        }
+    }
+
     pub(super) fn local(shell: String, size: TerminalSize) -> Self {
         let (worker, events) = LocalShellHandle::spawn_with_program(
             shell,
@@ -47,6 +185,15 @@ impl Backend {
                     }
                     SshSessionEvent::Disconnected => return None,
                     SshSessionEvent::Failed(reason) => return Some(Event::Finished(reason)),
+                    SshSessionEvent::X11ForwardingEnabled => {
+                        return Some(Event::X11(X11Status::Enabled));
+                    }
+                    SshSessionEvent::X11ForwardingUnavailable(reason) => {
+                        return Some(Event::X11(X11Status::Unavailable(reason.into())));
+                    }
+                    SshSessionEvent::AgentForwardingUnavailable => {
+                        return Some(Event::AgentUnavailable);
+                    }
                     event => {
                         if let Some(sample) = Observation::from_event(&event) {
                             return Some(Event::Latency(sample));

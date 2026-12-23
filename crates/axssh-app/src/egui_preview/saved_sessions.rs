@@ -1,9 +1,11 @@
 //! Sidebar commands for saved profiles and groups.
 
-use std::sync::Arc;
+use std::{path::PathBuf, sync::Arc};
 
 use anyhow::{Context, Result, ensure};
-use axssh_config::config::{ConfigStore, SessionProfile, SessionStore};
+use axssh_config::config::{
+    ConfigStore, OpenSshImport, SessionProfile, SessionStore, read_openssh_import,
+};
 use axssh_config::credentials::CredentialStore;
 use eframe::egui;
 use tokio::runtime::Handle;
@@ -14,18 +16,23 @@ use super::controls::{self, DialogAction};
 use super::sidebar::{Management, Sidebar};
 use crate::credential_tasks::remove_password;
 use crate::session_transfer::{
-    duplicate_group, duplicate_profile, export_session_group, export_session_profile,
+    MAX_SESSION_TRANSFER_BYTES, SessionImportMode, duplicate_group, duplicate_profile,
+    export_session_group, export_session_profile, import_session_transfer_into_store,
+    unique_imported_session_name,
 };
 
 mod editor;
+mod openssh;
 
 use editor::ProfileEditor;
 
 pub(super) struct SavedSessions {
     config: ConfigStore,
     dialog: Option<Dialog>,
+    openssh: Option<openssh::Dialog>,
     error: Option<String>,
     pending: Option<oneshot::Receiver<Result<Outcome>>>,
+    importing_clipboard: bool,
     focus_name: bool,
 }
 
@@ -54,11 +61,18 @@ enum Operation {
     RemoveServer(Box<SessionProfile>),
     CopyGroup(String),
     CopyServer(Uuid),
+    ImportClipboard(String),
+    PreviewOpenSsh(PathBuf),
+    ImportOpenSsh(Arc<OpenSshImport>),
+    SaveForwarding(super::forwarding::Change),
 }
 
 enum Outcome {
     Updated(Box<Sidebar>),
     Clipboard(String),
+    InvalidImport,
+    OpenSshPreview(OpenSshImport),
+    OpenSshImported { sidebar: Box<Sidebar>, count: usize },
 }
 
 impl SavedSessions {
@@ -66,14 +80,100 @@ impl SavedSessions {
         Self {
             config,
             dialog: None,
+            openssh: None,
             error: None,
             pending: None,
+            importing_clipboard: false,
             focus_name: false,
         }
     }
 
     pub(super) fn dialog_open(&self) -> bool {
-        self.dialog.is_some() || self.pending.is_some() || self.error.is_some()
+        self.dialog.is_some()
+            || self.openssh.is_some()
+            || self.pending.is_some()
+            || self.importing_clipboard
+            || self.error.is_some()
+    }
+
+    pub(super) fn request_import(&mut self, ctx: &egui::Context) {
+        if ctx.input(|input| input.viewport().visible() == Some(false)) {
+            return;
+        }
+        self.importing_clipboard = true;
+        ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+        ctx.request_repaint();
+    }
+
+    pub(super) fn open_openssh_import(&mut self, ctx: &egui::Context) {
+        if !self.dialog_open() {
+            self.openssh = Some(openssh::Dialog::new());
+            ctx.request_repaint();
+        }
+    }
+
+    pub(super) fn receive_openssh_drop(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        let Some(dialog) = &mut self.openssh else {
+            return;
+        };
+        if input.dropped_files.is_empty() {
+            return;
+        }
+        let files = std::mem::take(&mut input.dropped_files);
+        if self.pending.is_none()
+            && let openssh::Dialog::Select(selection) = dialog
+        {
+            if let [file] = files.as_slice() {
+                selection.select_file(file.path().to_owned());
+                self.error = None;
+            } else {
+                self.error = Some(
+                    super::i18n::Localizer::current(ctx)
+                        .text("openssh-drop-one")
+                        .into_owned(),
+                );
+            }
+        }
+    }
+
+    pub(super) fn receive_import_paste(
+        &mut self,
+        input: &mut egui::RawInput,
+        ctx: &egui::Context,
+        runtime: &Handle,
+        credential_access: &Arc<Semaphore>,
+    ) {
+        if !std::mem::take(&mut self.importing_clipboard) {
+            return;
+        }
+        // eframe puts the requested paste in the next batch for this viewport.
+        // Take it before terminal and text-field input routing.
+        let paste = input
+            .events
+            .extract_if(.., |event| matches!(event, egui::Event::Paste(_)))
+            .next();
+        match paste {
+            Some(egui::Event::Paste(text)) if text.len() <= MAX_SESSION_TRANSFER_BYTES => {
+                self.submit(
+                    Operation::ImportClipboard(text),
+                    ctx,
+                    runtime,
+                    credential_access,
+                );
+            }
+            paste => {
+                let message = if paste.is_some() {
+                    "saved-import-too-large"
+                } else {
+                    "saved-import-empty"
+                };
+                self.error = Some(
+                    super::i18n::Localizer::current(ctx)
+                        .text(message)
+                        .into_owned(),
+                );
+            }
+        }
     }
 
     pub(super) fn activate(
@@ -84,7 +184,7 @@ impl SavedSessions {
         runtime: &Handle,
         credential_access: &Arc<Semaphore>,
     ) {
-        if self.pending.is_some() {
+        if self.pending.is_some() || self.openssh.is_some() {
             return;
         }
         self.error = None;
@@ -133,6 +233,23 @@ impl SavedSessions {
             }
         });
         self.focus_name = true;
+    }
+
+    pub(super) fn save_forwarding(
+        &mut self,
+        change: super::forwarding::Change,
+        ctx: &egui::Context,
+        runtime: &Handle,
+        credential_access: &Arc<Semaphore>,
+    ) {
+        if !self.dialog_open() {
+            self.submit(
+                Operation::SaveForwarding(change),
+                ctx,
+                runtime,
+                credential_access,
+            );
+        }
     }
 
     fn submit(
@@ -190,12 +307,33 @@ impl SavedSessions {
         };
         self.pending = None;
         match result {
-            Ok(outcome) => {
-                self.dialog = None;
-                match outcome {
-                    Outcome::Clipboard(text) => ctx.copy_text(text),
-                    Outcome::Updated(updated) => sidebar.replace_profiles(*updated, ctx),
+            Ok(Outcome::OpenSshPreview(preview)) => {
+                if let Some(openssh::Dialog::Select(selection)) = &mut self.openssh {
+                    selection.preview = Some(Arc::new(preview));
                 }
+            }
+            Ok(Outcome::OpenSshImported {
+                sidebar: updated,
+                count,
+            }) => {
+                sidebar.replace_profiles(*updated, ctx);
+                self.openssh = Some(openssh::Dialog::Imported(count));
+            }
+            Ok(Outcome::Clipboard(text)) => {
+                self.dialog = None;
+                ctx.copy_text(text);
+            }
+            Ok(Outcome::Updated(updated)) => {
+                self.dialog = None;
+                sidebar.replace_profiles(*updated, ctx);
+            }
+            Ok(Outcome::InvalidImport) => {
+                self.dialog = None;
+                self.error = Some(
+                    super::i18n::Localizer::current(ctx)
+                        .text("saved-import-invalid")
+                        .into_owned(),
+                );
             }
             Err(error) => self.error = Some(format!("{error:#}")),
         }
@@ -215,12 +353,46 @@ impl SavedSessions {
             if ctx.input(|input| input.viewport().close_requested()) {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             }
-            controls::dialog(ctx, id, locale.text("saved-sessions"), backdrop, |ui| {
+            let (title, message) = match &self.openssh {
+                Some(openssh::Dialog::Select(selection)) => (
+                    "openssh-title",
+                    if selection.preview.is_some() {
+                        "saved-applying"
+                    } else {
+                        "openssh-reading"
+                    },
+                ),
+                _ => ("saved-sessions", "saved-applying"),
+            };
+            controls::dialog(ctx, id, locale.text(title), backdrop, |ui| {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label(locale.text("saved-applying"));
+                    ui.label(locale.text(message));
                 });
             });
+            return;
+        }
+        if let Some(dialog) = &mut self.openssh {
+            match dialog.show(ctx, &mut self.error, backdrop) {
+                Some(openssh::Action::Preview(path)) => {
+                    self.submit(
+                        Operation::PreviewOpenSsh(path),
+                        ctx,
+                        runtime,
+                        credential_access,
+                    );
+                }
+                Some(openssh::Action::Import(preview)) => {
+                    self.submit(
+                        Operation::ImportOpenSsh(preview),
+                        ctx,
+                        runtime,
+                        credential_access,
+                    );
+                }
+                Some(openssh::Action::Close) => self.cancel(),
+                None => {}
+            }
             return;
         }
         if self.dialog.is_none() {
@@ -270,6 +442,7 @@ impl SavedSessions {
 
     fn cancel(&mut self) {
         self.dialog = None;
+        self.openssh = None;
         self.error = None;
     }
 }
@@ -360,6 +533,9 @@ impl Operation {
     }
 
     fn execute(self, config: &ConfigStore) -> Result<Outcome> {
+        if let Self::PreviewOpenSsh(path) = &self {
+            return Ok(Outcome::OpenSshPreview(read_openssh_import(path)?));
+        }
         let mut store = config.load().context("could not read saved sessions")?;
         let remove_credential = self.credential_to_remove().and_then(|profile| {
             let ssh = profile.ssh()?;
@@ -378,7 +554,12 @@ impl Operation {
             }
             _ => {}
         }
-        self.modify(&mut store)?;
+        if let Err(error) = self.modify(&mut store) {
+            if matches!(self, Self::ImportClipboard(_)) {
+                return Ok(Outcome::InvalidImport);
+            }
+            return Err(error);
+        }
         let rollback = remove_credential
             .map(|(id, storage, generated_key)| {
                 remove_password(CredentialStore::platform()?, id, storage, generated_key)
@@ -404,7 +585,14 @@ impl Operation {
         }
         let mut sidebar = Sidebar::new(&store);
         sidebar.load_icons();
-        Ok(Outcome::Updated(Box::new(sidebar)))
+        let sidebar = Box::new(sidebar);
+        Ok(match self {
+            Self::ImportOpenSsh(preview) => Outcome::OpenSshImported {
+                sidebar,
+                count: preview.profiles.len(),
+            },
+            _ => Outcome::Updated(sidebar),
+        })
     }
 
     fn modify(&self, store: &mut SessionStore) -> Result<()> {
@@ -451,8 +639,34 @@ impl Operation {
                 );
                 store.remove(expected.id);
             }
-            Self::CopyGroup(_) | Self::CopyServer(_) => {
-                anyhow::bail!("copying a saved session does not modify the store");
+            Self::ImportClipboard(text) => {
+                import_session_transfer_into_store(store, text, SessionImportMode::Automatic)?;
+            }
+            Self::ImportOpenSsh(preview) => {
+                ensure!(
+                    !preview.profiles.is_empty(),
+                    "no OpenSSH profiles to import"
+                );
+                for mut profile in preview.profiles.iter().cloned() {
+                    if let Some(existing) = find_profile(store, profile.id) {
+                        // A failed directory sync can be reported after the atomic replace.
+                        // Keep the existing name if this exact preview batch is retried.
+                        profile.name.clone_from(&existing.name);
+                        ensure!(existing == &profile, "imported server changed before retry");
+                        continue;
+                    }
+                    profile.name = unique_imported_session_name(store, &profile.name)?;
+                    store.upsert(profile);
+                }
+            }
+            Self::SaveForwarding(change) => crate::forwarding_rules::save(
+                store,
+                change.profile,
+                change.original.as_ref(),
+                change.replacement.clone(),
+            )?,
+            Self::CopyGroup(_) | Self::CopyServer(_) | Self::PreviewOpenSsh(_) => {
+                anyhow::bail!("read-only operation does not modify the store");
             }
         }
         Ok(())

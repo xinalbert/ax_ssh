@@ -6,12 +6,18 @@ use super::super::menu::{Command, EDITABLE_COMMANDS, commands};
 
 pub(in crate::egui_preview) fn editable_fields(
     settings: &mut ShortcutSettings,
-) -> [(Command, &mut String); 6] {
+) -> [(Command, &mut String); 9] {
     [
         (Command::Settings, &mut settings.open_settings),
         (Command::NewServer, &mut settings.new_session),
+        (Command::ImportSessions, &mut settings.import_sessions),
+        (Command::ExportSelected, &mut settings.export_selected),
         (Command::ToggleSidebar, &mut settings.toggle_sidebar),
         (Command::SwitchSftp, &mut settings.open_sftp),
+        (
+            Command::ForwardingManager,
+            &mut settings.open_forwarding_manager,
+        ),
         (Command::Copy, &mut settings.copy_selection),
         (Command::Paste, &mut settings.paste),
     ]
@@ -20,6 +26,13 @@ pub(in crate::egui_preview) fn editable_fields(
 pub(in crate::egui_preview) fn validate(settings: &ShortcutSettings) -> Result<()> {
     settings.validate()?;
     for &command in EDITABLE_COMMANDS {
+        if command == Command::ForwardingManager
+            && command
+                .setting(settings)
+                .is_some_and(|value| value.trim().is_empty())
+        {
+            continue;
+        }
         let binding = command.shortcut(settings).with_context(|| {
             format!(
                 "{} has an unsupported key combination on this platform.",

@@ -6,6 +6,95 @@ use super::*;
 use crate::egui_preview::Workspace;
 
 #[test]
+fn ssh_tool_dialogs_stay_with_their_pane_when_focus_changes() {
+    for forwarding in [false, true] {
+        check_ssh_tool_dialog_routing(forwarding);
+    }
+}
+
+fn check_ssh_tool_dialog_routing(forwarding: bool) {
+    use std::sync::Arc;
+
+    use axssh_config::config::SessionProfile;
+    use axssh_terminal::terminal::TerminalModel;
+    use tokio::sync::Semaphore;
+
+    use super::super::{session, ssh_prompt::ConnectionPrompt};
+
+    let context = Context::default();
+    let appearance = AppSettings::default().appearance;
+    let palette = appearance.theme.dark_palette();
+    let profile = SessionProfile::new("Fixture", "example.invalid", "fixture");
+    let (job, prompt) = session::ssh::prepare(profile, Arc::new(Semaphore::new(1))).unwrap();
+    let frame = || session::Frame {
+        revision: 1,
+        terminal: TerminalModel::new(80, 24, 0).snapshot(),
+        links: Default::default(),
+        exited: false,
+        notice: None,
+        forwarding: Default::default(),
+        title: None,
+    };
+    let (local, _, mut local_intents) = session::Session::fixture(frame());
+    let (ssh, _, mut ssh_intents) = session::Session::fixture(frame());
+    let mut panes = TerminalPanes::new(TerminalView::new(1, None, "Local".into(), local, None));
+    assert!(panes.remote_command_target(None).is_none());
+    panes.split(
+        TerminalView::new(
+            2,
+            Some(job.profile_id()),
+            "Remote".into(),
+            ssh,
+            Some(ConnectionPrompt::new(prompt)),
+        ),
+        Direction::Right,
+    );
+    let draw = |panes: &mut TerminalPanes| {
+        let mut output = context.run_ui(RawInput::default(), |ui| {
+            panes.show(ui, &appearance, &palette)
+        });
+        output.textures_delta.clear();
+    };
+    draw(&mut panes);
+    let ssh_focus = context.memory(|memory| memory.focused());
+    assert!(ssh_focus.is_some());
+    assert_eq!(
+        panes.remote_command_target(ssh_focus).map(TerminalView::id),
+        Some(2)
+    );
+    panes.open_ssh_tool(ssh_focus, forwarding);
+    assert!(panes.views[1].dialog_open());
+    draw(&mut panes);
+    let dialog_focus = context.memory(|memory| memory.focused());
+    assert_ne!(dialog_focus, ssh_focus);
+    assert!(panes.remote_command_target(dialog_focus).is_none());
+    assert!(!panes.root().dialog_open());
+    panes.close(2);
+    assert!(!panes.dialog_open());
+    assert!(panes.remote_command_target(None).is_none());
+    while let Ok(intent) = local_intents.try_recv() {
+        assert!(!matches!(
+            intent,
+            session::Intent::RemoteCommand(_) | session::Intent::Forwarding(_, _)
+        ));
+    }
+    let mut listed = false;
+    while let Ok(intent) = ssh_intents.try_recv() {
+        match intent {
+            session::Intent::Forwarding(super::super::forwarding::Request::List, _) => {
+                assert!(forwarding && !listed);
+                listed = true;
+            }
+            session::Intent::RemoteCommand(_) | session::Intent::Forwarding(_, _) => {
+                panic!("opening a tool must not change the connection");
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(listed, forwarding);
+}
+
+#[test]
 fn nested_split_resizes_and_collapses_without_replacing_other_panes() {
     let context = Context::default();
     let palette = AppSettings::default().appearance.theme.dark_palette();
@@ -144,7 +233,7 @@ async fn splitting_and_closing_a_pane_keeps_the_original_terminal_tab() {
     assert_eq!(permits.available_permits(), MAX_TABS as usize - 2);
 
     let mut output = context.run_ui(RawInput::default(), |ui| {
-        workspace.detach(ui.ctx(), 1, None);
+        workspace.activate_menu_command(ui.ctx(), None, Command::DetachTab);
         workspace.show_detached(ui.ctx());
     });
     output.textures_delta.clear();
@@ -283,6 +372,70 @@ async fn splitting_and_closing_a_pane_keeps_the_original_terminal_tab() {
 
 #[cfg(unix)]
 #[tokio::test]
+async fn close_tab_shortcut_disconnects_a_detached_tab() {
+    use std::time::Duration;
+
+    use axssh_config::config::ConfigStore;
+
+    use super::super::{MAX_TABS, menu::Command};
+
+    let temp = tempfile::tempdir().unwrap();
+    let context = Context::default();
+    let config = ConfigStore::new(temp.path().join("sessions.json"));
+    let (mut workspace, writer) = workspace_fixture(&context, config);
+    let permits = workspace.permits.clone();
+    workspace.open_local(&context);
+    let mut output = context.run_ui(RawInput::default(), |ui| {
+        workspace.activate_menu_command(ui.ctx(), None, Command::DetachTab);
+        workspace.show_detached(ui.ctx());
+    });
+    output.textures_delta.clear();
+    let child = workspace.detached[0].id;
+    let draw_child = output.viewport_output[&child]
+        .viewport_ui_cb
+        .clone()
+        .unwrap();
+    let shortcut = Command::CloseTab
+        .shortcut(&workspace.settings.shortcuts)
+        .unwrap();
+    let mut input = RawInput {
+        viewport_id: child,
+        events: vec![Event::Key {
+            key: shortcut.logical_key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: shortcut.modifiers,
+        }],
+        ..Default::default()
+    };
+    input.viewports.insert(
+        child,
+        egui::ViewportInfo {
+            parent: Some(egui::ViewportId::ROOT),
+            focused: Some(true),
+            ..Default::default()
+        },
+    );
+    let mut output = context.run_ui(input, |ui| draw_child(ui));
+    output.textures_delta.clear();
+    workspace.restore_detached_tabs(&context);
+    assert!(workspace.detached.is_empty());
+    assert!(workspace.views.is_empty());
+    assert_eq!(workspace.active, None);
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while permits.available_permits() != MAX_TABS as usize {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("closing the detached tab should release its worker permit");
+    drop(workspace);
+    writer.await.unwrap().unwrap();
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn checkpoint_reopens_ordered_tabs_and_detached_windows_with_saved_pane_focus() {
     use axssh_config::config::{ConfigStore, PaneNodeSnapshot, WindowPlacement};
 
@@ -308,6 +461,15 @@ async fn checkpoint_reopens_ordered_tabs_and_detached_windows_with_saved_pane_fo
     workspace.open_local(&context);
     workspace.detach(&context, workspace.active.unwrap(), None);
     workspace.select(active);
+    workspace.open_forwarding_manager(&context);
+    let manager = workspace.active.unwrap();
+    assert!(matches!(
+        workspace.active_tab().unwrap().view,
+        TabView::Forwarding(_)
+    ));
+    workspace.open_forwarding_manager(&context);
+    assert_eq!(workspace.active, Some(manager));
+    assert_eq!(workspace.views.len(), 3);
     drop(workspace);
     writer.await.unwrap().unwrap();
 

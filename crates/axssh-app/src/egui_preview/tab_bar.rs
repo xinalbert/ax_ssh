@@ -92,6 +92,7 @@ pub(super) struct Entry<'a> {
     pub(super) system_release: Option<&'a str>,
     pub(super) state: Option<State>,
     pub(super) latency: Option<ConnectionLatencySnapshot>,
+    pub(super) x11_forwarding_enabled: bool,
     pub(super) sftp: bool,
     pub(super) detachable: bool,
 }
@@ -813,6 +814,9 @@ fn tab_tooltip(response: &Response, entry: &Entry<'_>) {
                 ui.weak(latency_text(&locale, latency));
             } else {
                 ui.weak(locale.text(state.message()));
+            }
+            if entry.x11_forwarding_enabled {
+                ui.weak(locale.text("ssh-x11-enabled"));
             }
         }
     });

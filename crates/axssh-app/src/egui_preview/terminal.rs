@@ -16,9 +16,10 @@ use super::super::terminal_render::{
     TerminalRenderer,
 };
 use super::color;
-use super::session::{Cell, Frame, Intent, Selection, Session};
+use super::session::{Cell, Frame, Intent, Selection, Session, X11Status};
 use super::sidebar::State;
 use super::ssh_prompt::ConnectionPrompt;
+use super::{forwarding, remote_command};
 
 mod mouse;
 
@@ -28,6 +29,8 @@ pub(super) struct TerminalView {
     title: String,
     session: Session,
     connection: Option<ConnectionPrompt>,
+    remote_command: Option<remote_command::Dialog>,
+    forwarding: Option<forwarding::Dialog>,
     rows: Vec<(Arc<TerminalStyledLine>, RenderedTerminalLine)>,
     textures: Textures,
     last_frame: u64,
@@ -57,6 +60,8 @@ impl TerminalView {
             title,
             session,
             connection,
+            remote_command: None,
+            forwarding: None,
             rows: Vec::new(),
             textures: Textures::default(),
             last_frame: 0,
@@ -93,6 +98,14 @@ impl TerminalView {
         self.session.frames.borrow().as_ref()?.title.clone()
     }
 
+    pub(super) fn x11_forwarding_enabled(&self) -> bool {
+        self.session
+            .frames
+            .borrow()
+            .as_ref()
+            .is_some_and(|frame| !frame.exited && frame.forwarding.x11 == Some(X11Status::Enabled))
+    }
+
     pub(super) fn connection_state(&self) -> State {
         match self.session.frames.borrow().as_deref() {
             None => State::Connecting,
@@ -110,6 +123,8 @@ impl TerminalView {
     }
 
     pub(super) fn disconnect(&mut self) {
+        self.forwarding = None;
+        self.remote_command = None;
         self.session.disconnect();
         if let Some(connection) = self.connection.as_mut() {
             connection.reset();
@@ -138,9 +153,64 @@ impl TerminalView {
     }
 
     pub(super) fn dialog_open(&self) -> bool {
-        self.connection
-            .as_ref()
-            .is_some_and(ConnectionPrompt::is_waiting_for_decision)
+        self.remote_command.is_some()
+            || self.forwarding.is_some()
+            || self
+                .connection
+                .as_ref()
+                .is_some_and(ConnectionPrompt::is_waiting_for_decision)
+    }
+
+    pub(super) fn can_run_remote_command(&self) -> bool {
+        self.connection.is_some() && self.menu_editable()
+    }
+
+    pub(super) fn open_remote_command(&mut self) {
+        if self.can_run_remote_command() && !self.dialog_open() {
+            self.remote_command = Some(remote_command::Dialog::default());
+        }
+    }
+
+    pub(super) fn forwarding_connection(&self) -> Option<forwarding::Connection> {
+        self.can_run_remote_command()
+            .then(|| self.session.intents.clone())
+    }
+
+    pub(super) fn open_forwarding(&mut self) {
+        if self.can_run_remote_command() && !self.dialog_open() {
+            self.forwarding = Some(forwarding::Dialog::default());
+        }
+    }
+
+    pub(super) fn show_remote_command(&mut self, ui: &egui::Ui, palette: &ThemePalette) {
+        let connected = self.can_run_remote_command();
+        if let (Some(dialog), Some(connection)) = (&mut self.forwarding, &self.connection)
+            && dialog.show(
+                ui.ctx(),
+                self.id,
+                connection.endpoint(),
+                connected.then_some(&self.session.intents),
+                palette,
+            )
+        {
+            self.forwarding = None;
+            self.request_focus();
+            ui.ctx().request_repaint();
+        }
+        if let (Some(dialog), Some(connection)) = (&mut self.remote_command, &self.connection)
+            && dialog.show(
+                ui.ctx(),
+                self.id,
+                connection.endpoint(),
+                connected,
+                &self.session.intents,
+                color(&palette.overlay),
+            )
+        {
+            self.remote_command = None;
+            self.request_focus();
+            ui.ctx().request_repaint();
+        }
     }
 
     pub(super) fn menu_editable(&self) -> bool {
@@ -371,12 +441,26 @@ impl TerminalView {
                 );
             }
         }
-        let notice = frame.notice.as_deref().map(str::to_owned).or_else(|| {
-            self.input_busy.then(|| {
-                super::i18n::Localizer::current(ui.ctx())
-                    .text("terminal-input-busy")
-                    .into_owned()
-            })
+        let notice = frame.notice.clone().or_else(|| {
+            let locale = super::i18n::Localizer::current(ui.ctx());
+            let x11 = match &frame.forwarding.x11 {
+                Some(X11Status::Unavailable(reason)) => {
+                    Some(locale.with("ssh-x11-unavailable", [("reason", reason.as_ref().into())]))
+                }
+                _ => None,
+            };
+            let agent = frame
+                .forwarding
+                .agent_unavailable
+                .then(|| locale.text("ssh-agent-forwarding-unavailable"));
+            match (x11, agent) {
+                (Some(x11), Some(agent)) => Some(format!("{x11}\n{agent}")),
+                (Some(warning), None) | (None, Some(warning)) => Some(warning.into_owned()),
+                (None, None) if self.input_busy => {
+                    Some(locale.text("terminal-input-busy").into_owned())
+                }
+                _ => None,
+            }
         });
         if let Some(notice) = notice {
             let notice = painter.layout(
@@ -464,6 +548,19 @@ impl TerminalView {
                     self.selection =
                         visible_selection(frame.terminal.lines.len(), frame.terminal.max_columns);
                     ui.close();
+                }
+                if self.can_run_remote_command() {
+                    ui.separator();
+                    if ui.button(locale.text("forward-title")).clicked() {
+                        self.open_forwarding();
+                        ui.ctx().request_repaint();
+                        ui.close();
+                    }
+                    if ui.button(locale.text("remote-command")).clicked() {
+                        self.open_remote_command();
+                        ui.ctx().request_repaint();
+                        ui.close();
+                    }
                 }
             })
         } else {
@@ -900,6 +997,7 @@ mod tests {
             links: Default::default(),
             exited: false,
             notice: None,
+            forwarding: Default::default(),
             title: None,
         };
         let (session, updates, mut intents) = Session::fixture(frame(1, &mut terminal));

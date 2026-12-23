@@ -3,7 +3,7 @@
 use axssh_config::config::ShortcutSettings;
 use eframe::egui::{self, Id, Key, KeyboardShortcut, Modifiers};
 
-use super::{i18n::Localizer, panes::Direction, settings::Page, shortcuts};
+use super::{i18n::Localizer, panes::Direction, settings::Page, shortcuts, sidebar::Management};
 
 #[cfg(target_os = "macos")]
 mod macos;
@@ -12,6 +12,9 @@ mod macos;
 pub(super) enum Command {
     NewServer,
     NewGroup,
+    ImportSessions,
+    ImportOpenSsh,
+    ExportSelected,
     WorkspaceOpen,
     WorkspaceRecent,
     WorkspaceSave,
@@ -27,8 +30,13 @@ pub(super) enum Command {
     SwitchSftp,
     SplitRight,
     SplitDown,
+    OpenRemoteCommandPanel,
+    PortForwarding,
+    ForwardingManager,
     PreviousTab,
     NextTab,
+    DetachTab,
+    ReturnTab,
     CloseTab,
     Minimize,
     Settings,
@@ -38,27 +46,52 @@ pub(super) enum Command {
 
 use Command::*;
 
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum MenuAction {
+    Command(Command),
+    OpenRecent(String),
+}
+
 const SECTIONS: &[(&str, &[Command])] = &[
     (
         "menu-file",
         &[
             NewServer,
             NewGroup,
+            ImportSessions,
+            ImportOpenSsh,
+            ExportSelected,
             WorkspaceOpen,
             WorkspaceRecent,
             WorkspaceSave,
             WorkspaceSaveAs,
-            WorkspaceClearRecent,
-            Settings,
         ],
     ),
-    ("menu-edit", &[Copy, Paste, SelectAll]),
+    ("menu-edit", &[Copy, Paste, SelectAll, Settings]),
     ("menu-view", &[ToggleSidebar, FindConnections, Fullscreen]),
     (
         "menu-pane",
-        &[LocalShell, SplitRight, SplitDown, SwitchSftp],
+        &[
+            LocalShell,
+            SplitRight,
+            SplitDown,
+            SwitchSftp,
+            OpenRemoteCommandPanel,
+            PortForwarding,
+            ForwardingManager,
+        ],
     ),
-    ("menu-window", &[PreviousTab, NextTab, CloseTab, Minimize]),
+    (
+        "menu-window",
+        &[
+            PreviousTab,
+            NextTab,
+            DetachTab,
+            ReturnTab,
+            CloseTab,
+            Minimize,
+        ],
+    ),
     ("menu-help", &[Shortcuts, About]),
 ];
 
@@ -67,6 +100,9 @@ impl Command {
         match self {
             NewServer => "shortcut-new-server",
             NewGroup => "shortcut-new-group",
+            ImportSessions => "shortcut-import-sessions",
+            ImportOpenSsh => "openssh-title",
+            ExportSelected => "shortcut-export-selected",
             WorkspaceOpen => "workspace-open",
             WorkspaceRecent => "workspace-recent",
             WorkspaceSave => "workspace-save",
@@ -82,8 +118,13 @@ impl Command {
             SwitchSftp => "shortcut-switch-sftp",
             SplitRight => "terminal-split-right",
             SplitDown => "terminal-split-down",
+            OpenRemoteCommandPanel => "remote-command",
+            PortForwarding => "forward-title",
+            ForwardingManager => "forward-manager",
             PreviousTab => "shortcut-previous-tab",
             NextTab => "shortcut-next-tab",
+            DetachTab => "tab-detach",
+            ReturnTab => "tab-return",
             CloseTab => "shortcut-close-tab",
             Minimize => "shortcut-minimize",
             Settings => "settings",
@@ -96,6 +137,9 @@ impl Command {
         match self {
             NewServer => "New SSH Server",
             NewGroup => "New Group",
+            ImportSessions => "Import from Clipboard",
+            ImportOpenSsh => "Import OpenSSH Configuration",
+            ExportSelected => "Export Selected to Clipboard",
             WorkspaceOpen => "Open Workspace",
             WorkspaceRecent => "Open Recent Workspace",
             WorkspaceSave => "Save Workspace",
@@ -111,8 +155,13 @@ impl Command {
             SwitchSftp => "Switch SSH/SFTP Tab",
             SplitRight => "Split Right",
             SplitDown => "Split Down",
+            OpenRemoteCommandPanel => "Run Remote Command",
+            PortForwarding => "Port Forwarding",
+            ForwardingManager => "Forwarding Manager",
             PreviousTab => "Previous Tab",
             NextTab => "Next Tab",
+            DetachTab => "Move Tab to New Window",
+            ReturnTab => "Return Tab to Main Window",
             CloseTab => "Close Current Tab",
             Minimize => "Minimize",
             Settings => "Settings",
@@ -167,11 +216,14 @@ impl Command {
         })
     }
 
-    fn setting(self, settings: &ShortcutSettings) -> Option<&str> {
+    pub(super) fn setting(self, settings: &ShortcutSettings) -> Option<&str> {
         Some(match self {
             NewServer => &settings.new_session,
+            ImportSessions => &settings.import_sessions,
+            ExportSelected => &settings.export_selected,
             ToggleSidebar => &settings.toggle_sidebar,
             SwitchSftp => &settings.open_sftp,
+            ForwardingManager => &settings.open_forwarding_manager,
             Copy => &settings.copy_selection,
             Paste => &settings.paste,
             Settings => &settings.open_settings,
@@ -192,10 +244,20 @@ pub(super) fn commands() -> impl Iterator<Item = Command> {
     SECTIONS
         .iter()
         .flat_map(|(_, commands)| commands.iter().copied())
+        .chain([WorkspaceClearRecent])
 }
 
-pub(super) const EDITABLE_COMMANDS: &[Command] =
-    &[Settings, NewServer, ToggleSidebar, SwitchSftp, Copy, Paste];
+pub(super) const EDITABLE_COMMANDS: &[Command] = &[
+    Settings,
+    NewServer,
+    ImportSessions,
+    ExportSelected,
+    ToggleSidebar,
+    SwitchSftp,
+    ForwardingManager,
+    Copy,
+    Paste,
+];
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct Availability {
@@ -207,11 +269,14 @@ pub(super) struct Availability {
     saving_settings: bool,
     can_switch_sftp: bool,
     can_split: bool,
+    can_run_remote_command: bool,
+    can_detach: bool,
     editable: bool,
     text_edit: bool,
     can_copy: bool,
     terminal_focused: bool,
     has_recent_workspaces: bool,
+    can_export_selection: bool,
 }
 
 impl Availability {
@@ -229,23 +294,31 @@ impl Availability {
                     command,
                     Copy | Paste
                         | SelectAll
+                        | ReturnTab
                         | CloseTab
                         | Fullscreen
                         | Minimize
                         | SplitRight
                         | SplitDown
+                        | OpenRemoteCommandPanel
+                        | PortForwarding
+                        | ForwardingManager
                         | Settings
                         | About
                 ))
             && match command {
                 LocalShell => self.can_open,
-                NewServer | NewGroup => !self.saving_settings,
+                NewServer | NewGroup | ImportSessions | ImportOpenSsh => !self.saving_settings,
+                ExportSelected => self.can_export_selection && !self.saving_settings,
                 WorkspaceOpen | WorkspaceSave | WorkspaceSaveAs => !self.saving_settings,
                 WorkspaceRecent | WorkspaceClearRecent => {
                     self.has_recent_workspaces && !self.saving_settings
                 }
                 SwitchSftp => self.can_switch_sftp,
                 SplitRight | SplitDown => self.can_split,
+                OpenRemoteCommandPanel | PortForwarding => self.can_run_remote_command,
+                DetachTab => self.can_detach,
+                ReturnTab => self.detached && self.has_tab,
                 CloseTab => self.has_tab,
                 PreviousTab | NextTab => self.multiple_tabs,
                 Copy => self.can_copy,
@@ -281,6 +354,7 @@ impl Availability {
                 || match view {
                     Some(super::TabView::Terminal(view)) => view.dialog_open(),
                     Some(super::TabView::Sftp(view)) => view.dialog_open(),
+                    Some(super::TabView::Forwarding(view)) => view.dialog_open(),
                     _ => false,
                 },
             has_tab: view.is_some(),
@@ -288,6 +362,10 @@ impl Availability {
             text_edit,
             can_copy: text_edit || terminal.is_some_and(|view| view.can_copy()),
             terminal_focused: terminal.is_some(),
+            can_run_remote_command: matches!(
+                view,
+                Some(super::TabView::Terminal(panes)) if panes.remote_command_target(focus).is_some()
+            ),
             ..Self::default()
         }
     }
@@ -375,20 +453,25 @@ impl Menu {
         false
     }
 
-    pub(super) fn take_native_command(&self) -> Option<Command> {
+    pub(super) fn take_native_action(&self) -> Option<MenuAction> {
         #[cfg(target_os = "macos")]
         return self.native.as_ref()?.receive();
         #[cfg(not(target_os = "macos"))]
         None
     }
 
-    pub(super) fn update_native(&self, availability: Availability, settings: &ShortcutSettings) {
+    pub(super) fn update_native(
+        &self,
+        availability: Availability,
+        settings: &ShortcutSettings,
+        recent: &[String],
+    ) {
         #[cfg(target_os = "macos")]
         if let Some(native) = &self.native {
-            native.update(availability, settings);
+            native.update(availability, settings, recent);
         }
         #[cfg(not(target_os = "macos"))]
-        let _ = (availability, settings);
+        let _ = (availability, settings, recent);
     }
 
     pub(super) fn focus(&self, ctx: &egui::Context) -> Option<Id> {
@@ -416,7 +499,8 @@ impl Menu {
         ui: &mut egui::Ui,
         settings: &ShortcutSettings,
         availability: Availability,
-    ) -> Option<Command> {
+        recent: &[String],
+    ) -> Option<MenuAction> {
         self.workspace_focus = self.focus(ui.ctx());
         let locale = Localizer::current(ui.ctx());
         let mut picked = None;
@@ -426,6 +510,14 @@ impl Menu {
                 let (button, popup) = egui::containers::menu::MenuButton::new(locale.text(section))
                     .ui(ui, |ui| {
                         for &command in *commands {
+                            if command == WorkspaceRecent {
+                                if let Some(action) =
+                                    show_recent_menu(ui, &locale, availability, recent)
+                                {
+                                    picked = Some(action);
+                                }
+                                continue;
+                            }
                             let mut button = egui::Button::new(locale.text(command.message()));
                             if let Some(shortcut) = availability.shortcut(command, settings) {
                                 button = button.shortcut_text(ui.ctx().format_shortcut(&shortcut));
@@ -434,7 +526,7 @@ impl Menu {
                                 .add_enabled(availability.allows(command), button)
                                 .clicked()
                             {
-                                picked = Some(command);
+                                picked = Some(MenuAction::Command(command));
                                 ui.close();
                             }
                         }
@@ -447,6 +539,50 @@ impl Menu {
         self.bar_rect = Some(bar.response.rect);
         picked
     }
+}
+
+fn show_recent_menu(
+    ui: &mut egui::Ui,
+    locale: &Localizer,
+    availability: Availability,
+    recent: &[String],
+) -> Option<MenuAction> {
+    let mut picked = None;
+    ui.add_enabled_ui(availability.allows(WorkspaceRecent), |ui| {
+        let (header, popup) = egui::containers::menu::SubMenuButton::new(
+            locale.text(WorkspaceRecent.message()),
+        )
+        .ui(ui, |ui| {
+            ui.set_max_width(360.0);
+            let mut first = None;
+            for path in recent {
+                let response = ui
+                    .add(egui::Button::new(path.as_str()).truncate())
+                    .on_hover_text(path);
+                first.get_or_insert(response.id);
+                if response.clicked() {
+                    picked = Some(MenuAction::OpenRecent(path.clone()));
+                    ui.close();
+                }
+            }
+            ui.separator();
+            if ui
+                .button(locale.text(WorkspaceClearRecent.message()))
+                .clicked()
+            {
+                picked = Some(MenuAction::Command(WorkspaceClearRecent));
+                ui.close();
+            }
+            first
+        });
+        if header.clicked()
+            && !header.clicked_by(egui::PointerButton::Primary)
+            && let Some(first) = popup.and_then(|popup| popup.inner)
+        {
+            ui.memory_mut(|memory| memory.request_focus(first));
+        }
+    });
+    picked
 }
 
 pub(super) fn keyboard_command(
@@ -524,11 +660,16 @@ impl super::Workspace {
                         .inner_margin(egui::Margin::symmetric(8, 2)),
                 )
                 .show(ui, |ui| {
-                    self.menu.show(ui, &self.settings.shortcuts, availability)
+                    self.menu.show(
+                        ui,
+                        &self.settings.shortcuts,
+                        availability,
+                        self.workspace_files.recent_paths(),
+                    )
                 })
                 .inner;
-            if let Some(command) = clicked {
-                self.activate_menu_command(ui.ctx(), focus, command);
+            if let Some(action) = clicked {
+                self.activate_menu_action(ui.ctx(), focus, action);
             }
         }
     }
@@ -543,16 +684,35 @@ impl super::Workspace {
                 || self.settings_dialog_open()
                 || self.saved_sessions.dialog_open()
                 || self.workspace_files.active(),
-            has_recent_workspaces: self.workspace_files.has_recent(),
+            has_recent_workspaces: !self.workspace_files.recent_paths().is_empty(),
+            can_export_selection: self.sidebar.can_export_selection(),
             multiple_tabs: self.views.len() > 1,
             can_open: self.can_open_tab(),
             can_split: active.is_some_and(|tab| self.can_split(tab)),
+            can_detach: active.is_some_and(super::Tab::can_detach) && self.can_detach_tabs(ctx),
             saving_settings: self.settings_save_in_progress(),
             can_switch_sftp: self.other_connection().is_some_and(|(profile, kind)| {
                 self.connection_tab(profile, kind).is_some()
                     || (self.can_open_tab() && self.sidebar.profile(profile).is_some())
             }),
             ..availability
+        }
+    }
+
+    pub(super) fn activate_menu_action(
+        &mut self,
+        ctx: &egui::Context,
+        focus: Option<Id>,
+        action: MenuAction,
+    ) {
+        match action {
+            MenuAction::Command(command) => self.activate_menu_command(ctx, focus, command),
+            MenuAction::OpenRecent(path) => {
+                if self.menu_availability(ctx, focus).allows(WorkspaceRecent) {
+                    self.open_recent_workspace(path);
+                    ctx.request_repaint();
+                }
+            }
         }
     }
 
@@ -566,25 +726,33 @@ impl super::Workspace {
             return;
         }
         match command {
-            WorkspaceOpen | WorkspaceRecent | WorkspaceSave | WorkspaceSaveAs
-            | WorkspaceClearRecent => {
+            WorkspaceRecent => {}
+            WorkspaceOpen | WorkspaceSave | WorkspaceSaveAs | WorkspaceClearRecent => {
                 self.workspace_file_action(ctx, command);
             }
-            NewServer | NewGroup => {
-                let action = if command == NewGroup {
-                    super::sidebar::Management::NewGroup
-                } else {
-                    super::sidebar::Management::NewServer(String::new())
+            NewServer | NewGroup | ExportSelected => {
+                let action = match command {
+                    NewGroup => Some(Management::NewGroup),
+                    ExportSelected => self.sidebar.export_selection(),
+                    _ => Some(Management::NewServer(String::new())),
                 };
-                self.saved_sessions.activate(
-                    action,
-                    &self.sidebar,
-                    ctx,
-                    &self.runtime,
-                    &self.credential_access,
-                );
+                if let Some(action) = action {
+                    self.saved_sessions.activate(
+                        action,
+                        &self.sidebar,
+                        ctx,
+                        &self.runtime,
+                        &self.credential_access,
+                    );
+                }
             }
+            ImportSessions => self.saved_sessions.request_import(ctx),
+            ImportOpenSsh => self.saved_sessions.open_openssh_import(ctx),
             LocalShell => self.open_local(ctx),
+            OpenRemoteCommandPanel | PortForwarding => {
+                open_ssh_tool(self.active_tab_mut(), focus, command);
+            }
+            ForwardingManager => self.open_forwarding_manager(ctx),
             SplitRight | SplitDown => {
                 if let Some(direction) = command.split_direction() {
                     self.split_active(ctx, direction);
@@ -596,6 +764,12 @@ impl super::Workspace {
                 !ctx.input(|input| input.viewport().fullscreen.unwrap_or_default()),
             )),
             Minimize => ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true)),
+            DetachTab => {
+                if let Some(id) = self.active {
+                    self.detach(ctx, id, None);
+                }
+            }
+            ReturnTab => {}
             CloseTab => {
                 if let Some(id) = self.active {
                     self.close(id);
@@ -644,6 +818,12 @@ impl super::Workspace {
     }
 }
 
+pub(super) fn open_ssh_tool(tab: Option<&mut super::Tab>, focus: Option<Id>, command: Command) {
+    if let Some(super::TabView::Terminal(panes)) = tab.map(|tab| &mut tab.view) {
+        panes.open_ssh_tool(focus, command == PortForwarding);
+    }
+}
+
 pub(super) fn edit_from_menu(
     ctx: &egui::Context,
     tab: Option<&mut super::Tab>,
@@ -687,7 +867,7 @@ impl super::Workspace {
         let kind = match tab.view {
             super::TabView::Terminal(_) => super::Kind::Sftp,
             super::TabView::Sftp(_) => super::Kind::Ssh,
-            super::TabView::Settings(_) => return None,
+            super::TabView::Settings(_) | super::TabView::Forwarding(_) => return None,
         };
         Some((tab.profile_id?, kind))
     }

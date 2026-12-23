@@ -8,20 +8,19 @@ use super::*;
 
 #[tokio::test]
 async fn preview_publishes_local_pty_output_and_releases_worker_on_close() {
-    let settings = TerminalSettings {
-        local_shell: "/bin/sh".into(),
-        ..TerminalSettings::default()
+    let settings = AppSettings {
+        terminal: TerminalSettings {
+            local_shell: "/bin/sh".into(),
+            ..TerminalSettings::default()
+        },
+        ..AppSettings::default()
     };
     let workers = Arc::new(Semaphore::new(1));
     let wakes = Arc::new(AtomicUsize::new(0));
     let mut session = Session::start(
         &tokio::runtime::Handle::current(),
         workers.clone().try_acquire_owned().unwrap(),
-        TerminalOptions::new(
-            &settings,
-            TerminalQueryPalette::default(),
-            &AppearanceSettings::default(),
-        ),
+        TerminalOptions::new(&settings, TerminalQueryPalette::default()),
         Launch::Local,
         String::new(),
         {

@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, ensure};
 use axssh_config::config::{
     AuthMethod, MAX_HOST_CHARS, MAX_PRIVATE_KEY_PATH_CHARS, MAX_SESSION_NAME_CHARS,
-    MAX_USERNAME_CHARS, SessionProfile,
+    MAX_USERNAME_CHARS, SessionProfile, X11ForwardingMode,
 };
 use eframe::egui;
 
@@ -25,6 +25,8 @@ struct SshEditor {
     private_key: String,
     has_password: bool,
     clear_password: bool,
+    forward_agent: bool,
+    x11_forwarding: X11ForwardingMode,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -58,6 +60,8 @@ impl ProfileEditor {
                 private_key: String::new(),
                 has_password: false,
                 clear_password: false,
+                forward_agent: false,
+                x11_forwarding: X11ForwardingMode::default(),
             }),
         }
     }
@@ -79,6 +83,8 @@ impl ProfileEditor {
                 private_key,
                 has_password: ssh.credential_storage.is_some(),
                 clear_password: false,
+                forward_agent: ssh.forward_agent,
+                x11_forwarding: ssh.x11_forwarding,
             }
         });
         Self {
@@ -118,19 +124,22 @@ impl ProfileEditor {
                 }
             });
         if let Some(ssh) = &mut self.ssh {
-            field(
+            let host = field(
                 ui,
                 &locale.text("saved-host"),
                 &mut ssh.host,
                 MAX_HOST_CHARS,
             );
-            field(ui, &locale.text("saved-port"), &mut ssh.port, 5);
-            field(
+            let port = field(ui, &locale.text("saved-port"), &mut ssh.port, 5);
+            let username = field(
                 ui,
                 &locale.text("saved-username"),
                 &mut ssh.username,
                 MAX_USERNAME_CHARS,
             );
+            if host.changed() || port.changed() || username.changed() {
+                ssh.forward_agent = false;
+            }
             ui.label(locale.text("saved-authentication"));
             egui::ComboBox::from_id_salt("server-authentication")
                 .selected_text(locale.text(ssh.auth.message()))
@@ -149,6 +158,30 @@ impl ProfileEditor {
             }
             if ssh.has_password {
                 ui.checkbox(&mut ssh.clear_password, locale.text("saved-clear-password"));
+            }
+            let label = ui.label(locale.text("saved-x11-forwarding"));
+            egui::ComboBox::from_id_salt("server-x11-forwarding")
+                .selected_text(locale.text(x11_message(ssh.x11_forwarding)))
+                .show_ui(ui, |ui| {
+                    for mode in [
+                        X11ForwardingMode::Off,
+                        X11ForwardingMode::Untrusted,
+                        X11ForwardingMode::Trusted,
+                    ] {
+                        ui.selectable_value(
+                            &mut ssh.x11_forwarding,
+                            mode,
+                            locale.text(x11_message(mode)),
+                        );
+                    }
+                })
+                .response
+                .labelled_by(label.id);
+            let help = locale.description("saved-forward-agent");
+            ui.checkbox(&mut ssh.forward_agent, locale.text("saved-forward-agent"))
+                .on_hover_text(help.as_ref());
+            if ssh.forward_agent {
+                ui.label(egui::RichText::new(help).small());
             }
         }
     }
@@ -197,12 +230,22 @@ impl ProfileEditor {
             ssh.port = port;
             ssh.username = username.to_owned();
             ssh.auth = auth;
+            ssh.x11_forwarding = editor.x11_forwarding;
+            ssh.forward_agent = editor.forward_agent;
             if endpoint_changed || user_changed {
                 profile.detected_system = None;
             }
         }
         profile.validate()?;
         Ok(profile)
+    }
+}
+
+fn x11_message(mode: X11ForwardingMode) -> &'static str {
+    match mode {
+        X11ForwardingMode::Off => "saved-x11-off",
+        X11ForwardingMode::Untrusted => "saved-x11-untrusted",
+        X11ForwardingMode::Trusted => "saved-x11-trusted",
     }
 }
 
@@ -232,6 +275,8 @@ mod tests {
         let ssh = profile.ssh_mut().unwrap();
         ssh.credential_storage = Some(CredentialStorage::SystemKeyring);
         ssh.host_key_fingerprint = Some("fixture-fingerprint".into());
+        ssh.forward_agent = true;
+        ssh.x11_forwarding = X11ForwardingMode::Trusted;
         let mut editor = ProfileEditor::edit(&profile);
         editor.name = "Reporting".into();
         let renamed = editor.profile().unwrap();

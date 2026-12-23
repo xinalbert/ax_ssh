@@ -51,6 +51,7 @@ fn tabs(count: u64) -> Vec<Entry<'static>> {
             system_release: None,
             state: Some(State::Connected),
             latency: None,
+            x11_forwarding_enabled: false,
             sftp: false,
             detachable: true,
         })

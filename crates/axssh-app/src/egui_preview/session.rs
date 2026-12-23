@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use axssh_config::config::{AppearanceSettings, TerminalSettings};
+use axssh_config::config::{AppSettings, TerminalSettings, X11Settings};
 use axssh_core::terminal_dimensions::{TerminalGridMetrics, TerminalSize};
 use axssh_terminal::terminal::{
     TerminalKey, TerminalModel, TerminalModifiers, TerminalMouseEvent, TerminalQueryPalette,
@@ -11,6 +11,9 @@ use tokio::sync::{OwnedSemaphorePermit, mpsc, oneshot, watch};
 use tokio::time::{Instant, sleep_until};
 
 use backend::{Backend, Event};
+
+use super::forwarding;
+use super::remote_command::{Failure, Outcome, Request};
 
 mod backend;
 pub(super) mod latency;
@@ -57,6 +60,8 @@ pub(super) enum Intent {
         revision: u64,
         cell: Cell,
     },
+    RemoteCommand(Request),
+    Forwarding(forwarding::Request, forwarding::Reply),
 }
 
 pub(super) struct Frame {
@@ -65,7 +70,20 @@ pub(super) struct Frame {
     pub(super) links: links::WebLinks,
     pub(super) exited: bool,
     pub(super) notice: Option<String>,
+    pub(super) forwarding: ForwardingStatus,
     pub(super) title: Option<Arc<str>>,
+}
+
+#[derive(Clone, Default, PartialEq, Eq)]
+pub(super) struct ForwardingStatus {
+    pub(super) x11: Option<X11Status>,
+    pub(super) agent_unavailable: bool,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub(super) enum X11Status {
+    Enabled,
+    Unavailable(Arc<str>),
 }
 
 pub(super) struct Session {
@@ -160,23 +178,21 @@ impl Session {
 
 pub(super) struct TerminalOptions {
     settings: TerminalSettings,
+    x11: X11Settings,
     palette: TerminalQueryPalette,
     focused: Duration,
     hidden: Duration,
 }
 
 impl TerminalOptions {
-    pub(super) fn new(
-        settings: &TerminalSettings,
-        palette: TerminalQueryPalette,
-        appearance: &AppearanceSettings,
-    ) -> Self {
+    pub(super) fn new(settings: &AppSettings, palette: TerminalQueryPalette) -> Self {
         let interval = |fps: u16| Duration::from_secs(1) / u32::from(fps.clamp(1, 60));
         Self {
-            settings: settings.clone(),
+            settings: settings.terminal.clone(),
+            x11: settings.x11.clone(),
             palette,
-            focused: interval(appearance.focused_terminal_refresh_fps),
-            hidden: interval(appearance.unfocused_terminal_refresh_fps),
+            focused: interval(settings.appearance.focused_terminal_refresh_fps),
+            hidden: interval(settings.appearance.unfocused_terminal_refresh_fps),
         }
     }
 }
@@ -216,42 +232,60 @@ async fn run_session(
     };
     terminal.disable_kitty_graphics();
     terminal.set_query_palette(options.palette);
+    let mut forwarding = backend::Forwarding::default();
     let mut shell = match launch {
         Launch::Local => Backend::local(options.settings.local_shell, size),
-        Launch::Ssh(job) => match job
-            .connect(ssh::Target::Terminal(size), &frames, wake_ui)
-            .await
-        {
-            Ok(connection) => {
-                connection
-                    .worker
-                    .set_latency_foreground(latency.foreground());
-                latency.connected(wake_ui);
-                Backend::Ssh(connection.worker, connection.events)
+        Launch::Ssh(job) => {
+            let rules = job.enabled_forwards();
+            match job
+                .connect(
+                    ssh::Target::Terminal {
+                        size,
+                        x11: options.x11,
+                    },
+                    &frames,
+                    wake_ui,
+                )
+                .await
+            {
+                Ok(connection) => {
+                    connection
+                        .worker
+                        .set_latency_foreground(latency.foreground());
+                    latency.connected(wake_ui);
+                    let backend = Backend::Ssh(connection.worker, connection.events);
+                    for rule in rules {
+                        backend.forward(forwarding::Request::Start(rule), None, &mut forwarding);
+                    }
+                    backend
+                }
+                Err(notice) => {
+                    frames.send_replace(Some(Arc::new(Frame {
+                        revision: 1,
+                        terminal: terminal.snapshot(),
+                        links: links::WebLinks::default(),
+                        exited: true,
+                        notice: Some(notice),
+                        forwarding: ForwardingStatus::default(),
+                        title: None,
+                    })));
+                    wake_ui();
+                    return;
+                }
             }
-            Err(notice) => {
-                frames.send_replace(Some(Arc::new(Frame {
-                    revision: 1,
-                    terminal: terminal.snapshot(),
-                    links: links::WebLinks::default(),
-                    exited: true,
-                    notice: Some(notice),
-                    title: None,
-                })));
-                wake_ui();
-                return;
-            }
-        },
+        }
     };
     let mut revision = 0_u64;
     let mut changed_since_frame = true;
     let mut next_frame = Instant::now();
     let mut notice = None;
+    let mut forwarding_status = ForwardingStatus::default();
     let mut exited = false;
     let mut title = None;
     let mut history_dirty = false;
     let mut next_history = Instant::now() + Duration::from_secs(2);
     let mut browser: Option<tokio::task::JoinHandle<()>> = None;
+    let mut command: Option<backend::RemoteCommand> = None;
 
     loop {
         let sync_remaining = terminal.synchronized_output_remaining();
@@ -288,18 +322,46 @@ async fn run_session(
                     links,
                     exited,
                     notice: notice.clone(),
+                    forwarding: forwarding_status.clone(),
                     title: title.clone(),
                 })));
                 if exited { latency.disconnected(); }
                 let visible = *visibility.borrow();
                 // The tab bar displays title and connection changes for hidden sessions.
-                if visible || exited || previous.is_none_or(|frame| frame.title != title) { wake_ui(); }
+                if visible || exited || previous.is_none_or(|frame| {
+                    frame.title != title || frame.forwarding != forwarding_status
+                }) {
+                    wake_ui();
+                }
                 changed_since_frame = false;
                 next_frame = Instant::now() + if visible { options.focused } else { options.hidden };
                 if exited { break; }
             }
             foreground = latency.foreground_changed(), if !exited => {
                 shell.set_latency_foreground(foreground);
+            }
+            outcome = async {
+                match &mut command {
+                    Some(command) => command.outcome().await,
+                    None => std::future::pending().await,
+                }
+            }, if !exited => {
+                if let Some(command) = command.take() {
+                    command.finish(outcome);
+                }
+                wake_ui();
+            }
+            result = forwarding.join_next(), if !forwarding.is_empty() => {
+                match result {
+                    Some(Ok((Some(reply), outcome))) => {
+                        let _view_closed = reply.send(outcome);
+                        wake_ui();
+                    }
+                    Some(Ok((None, Err(_)))) => {
+                        tracing::warn!("could not restore a saved SSH forward");
+                    }
+                    _ => {}
+                }
             }
             event = shell.next(), if !exited => {
                 match event {
@@ -315,6 +377,8 @@ async fn run_session(
                         latency.observe(event, wake_ui);
                         continue;
                     }
+                    Some(Event::X11(status)) => forwarding_status.x11 = Some(status),
+                    Some(Event::AgentUnavailable) => forwarding_status.agent_unavailable = true,
                     Some(Event::Finished(reason)) => {
                         notice = Some(reason);
                         exited = true;
@@ -329,6 +393,14 @@ async fn run_session(
             intent = intents.recv(), if !exited => {
                 let Some(intent) = intent else { break; };
                 match intent {
+                    Intent::Forwarding(request, reply) => {
+                        shell.forward(request, Some(reply), &mut forwarding);
+                        wake_ui();
+                    }
+                    Intent::RemoteCommand(request) => {
+                        shell.remote_command(request, &mut command);
+                        wake_ui();
+                    }
                     Intent::Select { revision: visible_revision, cell: (row, column), line, reply } => {
                         if visible_revision == revision && !changed_since_frame {
                             let range = if line {
@@ -388,6 +460,12 @@ async fn run_session(
     if history_dirty {
         publish_history(&history, &terminal);
     }
+    if let Some(command) = command {
+        command.finish(Outcome::Failed(Failure::Disconnected));
+        wake_ui();
+    }
+    forwarding.shutdown().await;
+    wake_ui();
     drop(history);
     shell.shutdown().await;
 }
@@ -447,7 +525,11 @@ fn apply_intent(
             }
             return Ok(false);
         }
-        Intent::Copy { .. } | Intent::Select { .. } | Intent::OpenWebLink { .. } => {
+        Intent::Copy { .. }
+        | Intent::Select { .. }
+        | Intent::OpenWebLink { .. }
+        | Intent::RemoteCommand(_)
+        | Intent::Forwarding(..) => {
             return Ok(false);
         }
     };

@@ -678,7 +678,7 @@ fn group_export_round_trips_profiles_and_empty_groups_without_security_state() {
 
     let mut imported = SessionStore::default();
     let (count, imported_group) =
-        import_session_transfer_into_store(&mut imported, &text, SessionImportMode::Automatic, "")
+        import_session_transfer_into_store(&mut imported, &text, SessionImportMode::Automatic)
             .expect("group export should import");
     assert_eq!(count, 1);
     assert_eq!(imported_group.as_deref(), Some("Production"));
@@ -727,7 +727,7 @@ fn importing_a_server_rekeys_redacts_and_resolves_name_conflicts() {
     .expect("fixture should serialize");
 
     let (count, imported_group) =
-        import_session_transfer_into_store(&mut sessions, &text, SessionImportMode::Automatic, "")
+        import_session_transfer_into_store(&mut sessions, &text, SessionImportMode::Automatic)
             .expect("profile should import");
 
     assert_eq!(count, 1);
@@ -821,7 +821,7 @@ fn automatic_group_import_normalizes_conflicts_and_preserves_empty_groups() {
     .expect("fixture should serialize");
 
     let (count, imported_group) =
-        import_session_transfer_into_store(&mut sessions, &text, SessionImportMode::Automatic, "")
+        import_session_transfer_into_store(&mut sessions, &text, SessionImportMode::Automatic)
             .expect("empty group should import");
 
     assert_eq!(count, 0);

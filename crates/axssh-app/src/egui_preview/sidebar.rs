@@ -309,12 +309,39 @@ impl Sidebar {
         }
     }
 
+    pub(super) fn profiles(&self) -> impl Iterator<Item = &SessionProfile> {
+        self.groups
+            .iter()
+            .flat_map(|group| &group.servers)
+            .map(|server| &server.profile)
+    }
+
     pub(super) fn profile(&self, id: Uuid) -> Option<&SessionProfile> {
         self.groups
             .iter()
             .flat_map(|group| &group.servers)
             .find(|server| server.profile.id == id)
             .map(|server| &server.profile)
+    }
+
+    pub(super) fn can_export_selection(&self) -> bool {
+        self.export_target().is_some()
+    }
+
+    pub(super) fn export_selection(&self) -> Option<Management> {
+        Some(match self.export_target()? {
+            Selection::Group(name) => Management::CopyGroup(name.clone()),
+            Selection::Server(id) => Management::CopyServer(*id),
+        })
+    }
+
+    fn export_target(&self) -> Option<&Selection> {
+        self.selection.as_ref().filter(|selection| match selection {
+            Selection::Group(name) => {
+                !name.is_empty() && self.groups.iter().any(|group| group.name == *name)
+            }
+            Selection::Server(id) => self.profile(*id).is_some(),
+        })
     }
 
     pub(super) fn tab_icon(&self, profile: Option<Uuid>) -> Option<&'static str> {

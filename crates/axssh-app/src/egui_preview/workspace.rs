@@ -268,7 +268,18 @@ impl Workspace {
         let id = |value| self.checkpoint.id(value);
         let mut main = WorkspaceWindowSnapshot {
             placement: self.checkpoint.placement,
-            active_tab_id: self.active.map(id),
+            active_tab_id: self
+                .views
+                .iter()
+                .filter(|tab| !matches!(tab.view, TabView::Forwarding(_)))
+                .find(|tab| Some(tab.id) == self.active)
+                .or_else(|| {
+                    self.views
+                        .iter()
+                        .rev()
+                        .find(|tab| !matches!(tab.view, TabView::Forwarding(_)))
+                })
+                .map(|tab| id(tab.id)),
             ..Default::default()
         };
         for tab in &self.views {
@@ -340,6 +351,7 @@ impl Workspace {
                         snapshot.kind = "settings".into();
                         snapshot.title = "Settings".into();
                     }
+                    TabView::Forwarding(_) => return,
                     TabView::Terminal(_) => unreachable!(),
                 }
                 window.tab_ids.push(snapshot.id);

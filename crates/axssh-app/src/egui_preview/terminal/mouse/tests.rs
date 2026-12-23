@@ -100,6 +100,7 @@ fn terminal_frame(revision: u64, output: &[u8]) -> Frame {
         links,
         exited: false,
         notice: None,
+        forwarding: Default::default(),
         title: None,
     }
 }

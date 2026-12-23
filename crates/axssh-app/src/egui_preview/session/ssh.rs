@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use axssh_config::config::{
     AuthMethod, CredentialStorage, SessionProfile, SftpTransferPolicy, X11ForwardingMode,
+    X11Settings,
 };
 use axssh_core::terminal_dimensions::TerminalSize;
 use axssh_transport::sftp::SftpBrowserEvent;
@@ -106,9 +107,11 @@ pub(in crate::egui_preview) fn prepare(
     ))
 }
 
-#[derive(Clone, Copy)]
 pub(in crate::egui_preview) enum Target {
-    Terminal(TerminalSize),
+    Terminal {
+        size: TerminalSize,
+        x11: X11Settings,
+    },
     Sftp(SftpTransferPolicy),
 }
 
@@ -121,6 +124,24 @@ pub(in crate::egui_preview) struct Connection {
 impl Job {
     pub(in crate::egui_preview) fn profile_id(&self) -> Uuid {
         self.profile.id
+    }
+
+    pub(super) fn enabled_forwards(&self) -> Vec<axssh_transport::ssh::ForwardRule> {
+        self.profile
+            .ssh()
+            .into_iter()
+            .flat_map(|config| &config.forwarding_history)
+            .filter(|preset| preset.enabled)
+            .filter_map(
+                |preset| match crate::forwarding_rules::parse_forwarding_preset(preset) {
+                    Ok(rule) => Some(rule),
+                    Err(_) => {
+                        tracing::warn!("could not validate a saved SSH forward");
+                        None
+                    }
+                },
+            )
+            .collect()
     }
 
     pub(in crate::egui_preview) async fn connect<T>(
@@ -168,8 +189,10 @@ impl Job {
             // Use the exact confirmed fingerprint in the worker's normal handshake check.
             config.host_key_fingerprint = Some(probe.fingerprint);
         }
-        config.x11_forwarding = X11ForwardingMode::Off;
-        config.forward_agent = false;
+        if matches!(target, Target::Sftp(_)) {
+            config.x11_forwarding = X11ForwardingMode::Off;
+            config.forward_agent = false;
+        }
         let auth = config.auth.clone();
         let storage = config.credential_storage;
         let saved_unlock = config.credential_vault_key_saved;
@@ -188,8 +211,8 @@ impl Job {
             let runtime = tokio::runtime::Handle::current();
             let id = Uuid::new_v4();
             let profile = self.profile.clone();
-            let (worker, mut events) = match target {
-                Target::Terminal(size) => SshSessionHandle::spawn_with_terminal_settings(
+            let (worker, mut events) = match &target {
+                Target::Terminal { size, x11 } => SshSessionHandle::spawn_with_terminal_settings(
                     &runtime,
                     id,
                     profile,
@@ -198,16 +221,17 @@ impl Job {
                     size.rows(),
                     axssh_transport::ssh::SshTerminalSettings {
                         program: axssh_transport::TerminalProgram::AxSsh,
+                        x11: x11.clone(),
                         ..Default::default()
                     },
                 ),
                 Target::Sftp(policy) => {
-                    SshSessionHandle::spawn_sftp(&runtime, id, profile, secret, policy)
+                    SshSessionHandle::spawn_sftp(&runtime, id, profile, secret, *policy)
                 }
             };
             let outcome = tokio::select! {
                 _ = lifetime.closed() => Arrival::Failed("Connection cancelled.".into()),
-                outcome = await_ready(&mut events, target) => outcome,
+                outcome = await_ready(&mut events, &target) => outcome,
             };
             if let Arrival::Connected(initial_directory) = outcome {
                 return Ok(Connection {
@@ -385,7 +409,7 @@ enum Arrival {
     Failed(String),
 }
 
-async fn await_ready(events: &mut mpsc::Receiver<SshSessionEvent>, target: Target) -> Arrival {
+async fn await_ready(events: &mut mpsc::Receiver<SshSessionEvent>, target: &Target) -> Arrival {
     let mut initial_directory = None;
     while let Some(event) = events.recv().await {
         match event {
@@ -414,7 +438,7 @@ async fn await_ready(events: &mut mpsc::Receiver<SshSessionEvent>, target: Targe
         }
     }
     let service = match target {
-        Target::Terminal(_) => "the terminal",
+        Target::Terminal { .. } => "the terminal",
         Target::Sftp(_) => "SFTP",
     };
     Arrival::Failed(format!("SSH disconnected before starting {service}."))

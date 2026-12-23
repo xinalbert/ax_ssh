@@ -27,6 +27,8 @@ mod egui_preview;
 #[cfg(any(feature = "slint-ui", feature = "egui-preview"))]
 mod file_open;
 #[cfg(any(feature = "slint-ui", feature = "egui-preview"))]
+mod forwarding_rules;
+#[cfg(any(feature = "slint-ui", feature = "egui-preview"))]
 mod session_groups;
 #[cfg(any(feature = "slint-ui", feature = "egui-preview"))]
 mod session_transfer;

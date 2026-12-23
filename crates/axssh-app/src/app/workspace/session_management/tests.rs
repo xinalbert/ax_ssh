@@ -237,7 +237,6 @@ async fn imported_profiles_are_persisted_without_credentials_or_host_trust() {
         &fixture.persistence,
         &exported,
         SessionImportMode::Automatic,
-        "",
     )
     .await
     .unwrap();

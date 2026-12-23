@@ -20,11 +20,13 @@ use terminal::{TerminalView, render_settings};
 
 mod controls;
 mod detached;
+mod forwarding;
 mod i18n;
 #[cfg(target_os = "macos")]
 mod macos_window;
 mod menu;
 mod panes;
+mod remote_command;
 mod saved_sessions;
 mod session;
 mod settings;
@@ -172,6 +174,7 @@ enum TabView {
     Terminal(panes::TerminalPanes),
     Sftp(Box<sftp::SftpView>),
     Settings(Box<settings::SettingsView>),
+    Forwarding(Box<forwarding::Manager>),
 }
 
 impl Tab {
@@ -199,6 +202,13 @@ impl Tab {
                 Some(view.connection_state()),
                 None,
             ),
+            TabView::Forwarding(_) => (
+                locale.text("forward-manager"),
+                "tab-close",
+                false,
+                None,
+                None,
+            ),
             TabView::Settings(_) => (
                 locale.text("settings"),
                 "settings-close-tab",
@@ -221,6 +231,7 @@ impl Tab {
             }),
             state,
             latency: self.latency(),
+            x11_forwarding_enabled: matches!(&self.view, TabView::Terminal(view) if view.root().x11_forwarding_enabled()),
             sftp,
             detachable: self.can_detach(),
         }
@@ -230,7 +241,7 @@ impl Tab {
         match &self.view {
             TabView::Terminal(view) => view.root().latency(),
             TabView::Sftp(view) => view.latency(),
-            TabView::Settings(_) => None,
+            TabView::Settings(_) | TabView::Forwarding(_) => None,
         }
     }
 
@@ -242,7 +253,7 @@ impl Tab {
         match &self.view {
             TabView::Terminal(view) => !view.dialog_open(),
             TabView::Sftp(view) => !view.dialog_open(),
-            TabView::Settings(_) => false,
+            TabView::Settings(_) | TabView::Forwarding(_) => false,
         }
     }
 
@@ -260,7 +271,7 @@ impl Tab {
         match &mut self.view {
             TabView::Terminal(view) => view.disconnect(),
             TabView::Sftp(view) => view.disconnect(),
-            TabView::Settings(_) => {}
+            TabView::Settings(_) | TabView::Forwarding(_) => {}
         }
     }
 
@@ -268,7 +279,7 @@ impl Tab {
         match &mut self.view {
             TabView::Terminal(view) => view.blur(),
             TabView::Sftp(view) => view.blur(),
-            TabView::Settings(_) => {}
+            TabView::Settings(_) | TabView::Forwarding(_) => {}
         }
     }
 
@@ -276,7 +287,7 @@ impl Tab {
         match &mut self.view {
             TabView::Terminal(view) => view.request_focus(),
             TabView::Settings(view) => view.request_focus(),
-            TabView::Sftp(_) => {}
+            TabView::Sftp(_) | TabView::Forwarding(_) => {}
         }
     }
 
@@ -289,7 +300,7 @@ impl Tab {
                 view.root().title(),
             ),
             TabView::Sftp(view) => (Kind::Sftp, view.connection_state(), view.title()),
-            TabView::Settings(_) => return None,
+            TabView::Settings(_) | TabView::Forwarding(_) => return None,
         };
         Some(sidebar::Link {
             id: self.id,
@@ -430,9 +441,8 @@ impl Workspace {
         let appearance = &self.settings.appearance;
         let render = render_settings(appearance, &self.palette(ctx), ctx.theme());
         let options = session::TerminalOptions::new(
-            &self.settings.terminal,
+            &self.settings,
             TerminalRenderer::new(render).query_palette(),
-            appearance,
         );
         let session = Session::start(&self.runtime, permit, options, launch, history, move || {
             repaint.request()
@@ -504,6 +514,11 @@ impl Workspace {
             return None;
         }
         self.permits.clone().try_acquire_owned().ok()
+    }
+
+    fn active_tab(&self) -> Option<&Tab> {
+        let id = self.active?;
+        self.views.iter().find(|tab| tab.id == id)
     }
 
     fn active_tab_mut(&mut self) -> Option<&mut Tab> {
@@ -703,8 +718,15 @@ impl eframe::App for Workspace {
         }
         #[cfg(target_os = "macos")]
         macos_window::restore_tab_release(ctx, input, self.tab_bar.is_dragging_tab());
+        self.saved_sessions.receive_import_paste(
+            input,
+            ctx,
+            &self.runtime,
+            &self.credential_access,
+        );
         self.viewport_input
             .restore(ctx, input, &self.settings.shortcuts);
+        self.saved_sessions.receive_openssh_drop(ctx, input);
         if !input.dropped_files.is_empty()
             && let Some(Tab {
                 view: TabView::Sftp(view),
@@ -738,6 +760,16 @@ impl eframe::App for Workspace {
         sidebar.show(ui, |ui| self.sidebar(ui, &palette));
         let can_save_settings =
             !self.saved_sessions.dialog_open() && !self.workspace_files.active();
+        let forwarding_targets = if self
+            .active_tab()
+            .is_some_and(|tab| matches!(tab.view, TabView::Forwarding(_)))
+        {
+            self.forwarding_targets()
+        } else {
+            Vec::new()
+        };
+        let can_save_forwarding = can_save_settings && !self.settings_save_in_progress();
+        let mut forwarding_change = None;
         let mut settings_closed = None;
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(color(&palette.background)))
@@ -752,6 +784,15 @@ impl eframe::App for Workspace {
                             view.show(ui, &self.settings.appearance, &palette)
                         }
                         TabView::Sftp(view) => view.show(ui, &palette),
+                        TabView::Forwarding(manager) => {
+                            forwarding_change = manager.show(
+                                ui,
+                                &self.sidebar,
+                                &forwarding_targets,
+                                &palette,
+                                can_save_forwarding,
+                            );
+                        }
                         TabView::Settings(view) => {
                             settings_closed = view
                                 .show(
@@ -782,6 +823,14 @@ impl eframe::App for Workspace {
                     });
                 }
             });
+        if let Some(change) = forwarding_change {
+            self.saved_sessions.save_forwarding(
+                change,
+                ui.ctx(),
+                &self.runtime,
+                &self.credential_access,
+            );
+        }
         if let Some((id, target)) = settings_closed {
             if target == settings::CloseTarget::Window {
                 ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);

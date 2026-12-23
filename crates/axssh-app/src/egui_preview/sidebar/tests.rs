@@ -15,6 +15,47 @@ fn sidebar_with_profiles() -> (Sidebar, Uuid, Uuid) {
 }
 
 #[test]
+fn export_uses_the_selected_saved_row() {
+    let (mut sidebar, first, second) = sidebar_with_profiles();
+    sidebar.active_profile = Some(first);
+    assert!(!sidebar.can_export_selection());
+
+    sidebar.selection = Some(Selection::Server(second));
+    assert!(sidebar.can_export_selection());
+    assert_eq!(
+        sidebar.export_selection(),
+        Some(Management::CopyServer(second))
+    );
+
+    sidebar.selection = Some(Selection::Group("Production".into()));
+    assert_eq!(
+        sidebar.export_selection(),
+        Some(Management::CopyGroup("Production".into()))
+    );
+    let replacement = Sidebar::new(&SessionStore {
+        groups: vec!["Empty".into()],
+        sessions: vec![SessionProfile::new(
+            "Ungrouped server",
+            "db.example.com",
+            "alice",
+        )],
+        ..SessionStore::default()
+    });
+    sidebar.replace_profiles(replacement, &egui::Context::default());
+    assert!(!sidebar.can_export_selection());
+
+    sidebar.selection = Some(Selection::Group("Empty".into()));
+    assert_eq!(
+        sidebar.export_selection(),
+        Some(Management::CopyGroup("Empty".into()))
+    );
+    sidebar.selection = Some(Selection::Group(String::new()));
+    assert_eq!(sidebar.export_selection(), None);
+    sidebar.selection = Some(Selection::Server(second));
+    assert_eq!(sidebar.export_selection(), None);
+}
+
+#[test]
 fn duplicate_names_route_links_by_profile_and_keep_tab_ids() {
     let (sidebar, first, second) = sidebar_with_profiles();
     let link = |id, number, profile_id, kind| Link {

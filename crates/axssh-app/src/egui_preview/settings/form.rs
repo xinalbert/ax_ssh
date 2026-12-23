@@ -1,8 +1,8 @@
-use std::ops::RangeInclusive;
+use std::{borrow::Cow, ops::RangeInclusive};
 
 use axssh_config::config::{
     self, CredentialStorage, SYSTEM_DEFAULT_SHELL, ThemeMode, ThemePalette, ThemePaletteKind,
-    UiLanguage, system_icon_choices,
+    UiLanguage, X11ServerProvider, system_icon_choices,
 };
 use eframe::egui::{self, Align, Layout, Rect, Response, Ui, vec2};
 
@@ -209,8 +209,85 @@ pub(super) fn show(
                 );
             }
             Page::X11 => {
-                form.group("settings-forwarding");
-                form.row("settings-x11-forwarding", |_, _, _| {});
+                let settings = &mut draft.x11;
+                let found = view.x11_discovery.found(settings);
+                form.group("settings-x11-local-server");
+                let mut provider =
+                    axssh_transport::x_server::provider_for_current_platform(settings.provider);
+                let previous = provider;
+                form.row("settings-x11-provider", |ui, width, label| {
+                    combo(
+                        ui,
+                        width,
+                        label,
+                        &mut provider,
+                        super::x11::providers()
+                            .map(|provider| (provider, provider_name(locale, provider))),
+                    );
+                });
+                if provider != previous {
+                    settings.provider = provider;
+                }
+                if cfg!(any(target_os = "macos", target_os = "windows")) {
+                    form.row("settings-x11-locations", |ui, _, label| {
+                        let value = if let Some(found) = found {
+                            if found.locations.is_empty() {
+                                locale.text("settings-x11-no-server").into_owned()
+                            } else {
+                                found.locations.join(" · ")
+                            }
+                        } else {
+                            locale.text("settings-x11-detecting").into_owned()
+                        };
+                        ui.add(egui::Label::new(&value).truncate())
+                            .labelled_by(label)
+                            .on_hover_text(value);
+                    });
+                }
+                if provider == X11ServerProvider::Custom {
+                    form.path("settings-x11-custom-executable", &mut settings.app_path);
+                }
+                if matches!(
+                    provider,
+                    X11ServerProvider::Xming | X11ServerProvider::VcXsrv
+                ) {
+                    form.path(
+                        "settings-x11-windows-executable",
+                        &mut settings.windows_app_path,
+                    );
+                    form.path("settings-x11-xlaunch", &mut settings.xlaunch_config_path);
+                    if provider == previous
+                        && let Some(found) = found.filter(|found| !found.configurations.is_empty())
+                    {
+                        form.row("settings-x11-xlaunch-detected", |ui, width, label| {
+                            combo(
+                                ui,
+                                width,
+                                label,
+                                &mut settings.xlaunch_config_path,
+                                std::iter::once((
+                                    String::new(),
+                                    locale.text("settings-automatic").into_owned(),
+                                ))
+                                .chain(
+                                    found
+                                        .configurations
+                                        .iter()
+                                        .map(|path| (path.clone(), path.clone())),
+                                ),
+                            );
+                        });
+                    }
+                }
+                form.row("settings-x11-launch", |ui, _, label| {
+                    ui.add_enabled(
+                        provider != X11ServerProvider::System,
+                        egui::Checkbox::new(&mut settings.launch_on_connect, ""),
+                    )
+                    .labelled_by(label);
+                });
+                form.group("settings-x11-compatibility");
+                form.toggle("settings-x11-allow-no-auth", &mut settings.allow_no_auth);
             }
             Page::Sftp => {
                 form.group("settings-transfers");
@@ -485,6 +562,13 @@ impl Form<'_> {
         });
     }
 
+    fn path(&mut self, id: &str, value: &mut String) {
+        self.row(id, |ui, width, label| {
+            ui.add_sized([width, 32.0], controls::text_input(value).char_limit(1024))
+                .labelled_by(label);
+        });
+    }
+
     fn number<T: egui::emath::Numeric>(
         &mut self,
         id: &str,
@@ -524,6 +608,18 @@ impl Form<'_> {
                 action(ui.ctx());
             }
         });
+    }
+}
+
+fn provider_name(locale: &Localizer, provider: X11ServerProvider) -> Cow<'_, str> {
+    match provider {
+        X11ServerProvider::Auto => locale.text("settings-automatic"),
+        X11ServerProvider::System => locale.text("settings-x11-system-display"),
+        X11ServerProvider::Custom => locale.text("settings-x11-custom"),
+        X11ServerProvider::XQuartz => "XQuartz".into(),
+        X11ServerProvider::MacXServer => "MacXServer".into(),
+        X11ServerProvider::VcXsrv => "VcXsrv".into(),
+        X11ServerProvider::Xming => "Xming".into(),
     }
 }
 

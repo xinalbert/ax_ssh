@@ -1,14 +1,23 @@
 use std::time::Duration;
 
-use axssh_config::config::{AppearanceSettings, TerminalSettings};
+use axssh_config::config::{AppSettings, ForwardingPreset, ForwardingPresetMode};
 use axssh_terminal::terminal::TerminalQueryPalette;
+use axssh_transport::ssh::ForwardRule;
 use rand::{SeedableRng as _, rngs::StdRng};
 use russh::keys::{Algorithm, HashAlg, PrivateKey};
 use russh::server;
-use tokio::{net::TcpListener, time::timeout};
+use tokio::{
+    net::TcpListener,
+    sync::{Notify, oneshot},
+    time::timeout,
+};
 
 use super::super::{Intent, Launch, Session, TerminalOptions};
 use super::*;
+use crate::egui_preview::{
+    forwarding,
+    remote_command::{Failure, Outcome, Request},
+};
 
 #[test]
 fn preview_requires_confirmation_for_unknown_keys_and_blocks_conflicts() {
@@ -51,7 +60,7 @@ async fn sftp_readiness_keeps_the_initial_page_until_connected() {
         send.send(event).await.unwrap();
     }
     let policy = axssh_config::config::SftpTransferSettings::default().policy(None);
-    match await_ready(&mut events, Target::Sftp(policy)).await {
+    match await_ready(&mut events, &Target::Sftp(policy)).await {
         Arrival::Connected(Some(initial)) => assert_eq!(initial, page),
         _ => panic!("initial SFTP listing must reach the file browser"),
     }
@@ -59,6 +68,7 @@ async fn sftp_readiness_keeps_the_initial_page_until_connected() {
 
 struct EchoShell {
     plain: bool,
+    command_started: Arc<Notify>,
 }
 
 impl server::Handler for EchoShell {
@@ -100,6 +110,18 @@ impl server::Handler for EchoShell {
         session.channel_success(channel)
     }
 
+    async fn x11_request(
+        &mut self,
+        channel: russh::ChannelId,
+        _: bool,
+        _: &str,
+        _: &str,
+        _: u32,
+        session: &mut server::Session,
+    ) -> Result<(), Self::Error> {
+        session.channel_failure(channel)
+    }
+
     async fn env_request(
         &mut self,
         _: russh::ChannelId,
@@ -129,30 +151,109 @@ impl server::Handler for EchoShell {
     ) -> Result<(), Self::Error> {
         session.data(channel, data.to_vec())
     }
+
+    async fn exec_request(
+        &mut self,
+        channel: russh::ChannelId,
+        command: &[u8],
+        session: &mut server::Session,
+    ) -> Result<(), Self::Error> {
+        match command {
+            b"fixture-output" => {
+                session.channel_success(channel)?;
+                session.data(channel, b"fixture stdout".to_vec())?;
+                session.extended_data(channel, 1, b"fixture stderr".to_vec())?;
+                session.exit_status_request(channel, 7)?;
+                session.close(channel)?;
+            }
+            b"fixture-pending" => {
+                session.channel_success(channel)?;
+                self.command_started.notify_one();
+            }
+            _ => session.channel_failure(channel)?,
+        }
+        Ok(())
+    }
+}
+
+async fn run_command(session: &Session, command: &str) -> oneshot::Receiver<Outcome> {
+    let (reply, result) = oneshot::channel();
+    session
+        .intents
+        .send(Intent::RemoteCommand(Request::Run {
+            command: command.into(),
+            reply,
+        }))
+        .await
+        .unwrap();
+    result
+}
+
+async fn command_result(result: oneshot::Receiver<Outcome>) -> Outcome {
+    timeout(Duration::from_secs(5), result)
+        .await
+        .unwrap()
+        .unwrap()
+}
+
+async fn forwarding_result(session: &Session, request: forwarding::Request) -> forwarding::Result {
+    let (reply, result) = oneshot::channel();
+    session
+        .intents
+        .send(Intent::Forwarding(request, reply))
+        .await
+        .unwrap();
+    timeout(Duration::from_secs(5), result)
+        .await
+        .unwrap()
+        .unwrap()
 }
 
 #[tokio::test]
-async fn saved_ssh_profile_uses_a_real_shell_and_joins_on_close() {
+async fn saved_ssh_profile_runs_a_shell_and_remote_commands_until_close() {
     let key = PrivateKey::random(&mut StdRng::seed_from_u64(301), Algorithm::Ed25519).unwrap();
     let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
         .await
         .unwrap();
     let mut profile = SessionProfile::new("SSH preview fixture", "127.0.0.1", "preview-fixture");
     let config = profile.ssh_mut().unwrap();
+    config.x11_forwarding = X11ForwardingMode::Trusted;
+    config.forward_agent = true;
     config.port = listener.local_addr().unwrap().port();
     config.host_key_fingerprint = Some(key.public_key().fingerprint(HashAlg::Sha256).to_string());
-    let peer = tokio::spawn(async move {
-        let config = Arc::new(server::Config {
-            keys: vec![key],
-            ..server::Config::default()
-        });
-        // The preflight probe and the authenticated shell use independent handshakes.
-        for _ in 0..2 {
-            let (stream, _) = listener.accept().await.unwrap();
-            if let Ok(session) =
-                server::run_stream(config.clone(), stream, EchoShell { plain: false }).await
-            {
-                let _connection_closed = session.await;
+    let disabled_listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let disabled_port = disabled_listener.local_addr().unwrap().port();
+    let mut disabled =
+        ForwardingPreset::new(ForwardingPresetMode::Dynamic, disabled_port.to_string(), "")
+            .unwrap();
+    disabled.enabled = false;
+    config.forwarding_history.extend([
+        ForwardingPreset::new(ForwardingPresetMode::Dynamic, "0", "").unwrap(),
+        disabled,
+    ]);
+    let command_started = Arc::new(Notify::new());
+    let peer = tokio::spawn({
+        let command_started = command_started.clone();
+        async move {
+            let config = Arc::new(server::Config {
+                keys: vec![key],
+                ..server::Config::default()
+            });
+            // The preflight probe and the authenticated shell use independent handshakes.
+            for _ in 0..2 {
+                let (stream, _) = listener.accept().await.unwrap();
+                if let Ok(session) = server::run_stream(
+                    config.clone(),
+                    stream,
+                    EchoShell {
+                        plain: false,
+                        command_started: command_started.clone(),
+                    },
+                )
+                .await
+                {
+                    let _connection_closed = session.await;
+                }
             }
         }
     });
@@ -162,11 +263,7 @@ async fn saved_ssh_profile_uses_a_real_shell_and_joins_on_close() {
     let mut session = Session::start(
         &tokio::runtime::Handle::current(),
         workers.clone().try_acquire_owned().unwrap(),
-        TerminalOptions::new(
-            &TerminalSettings::default(),
-            TerminalQueryPalette::default(),
-            &AppearanceSettings::default(),
-        ),
+        TerminalOptions::new(&AppSettings::default(), TerminalQueryPalette::default()),
         Launch::Ssh(Box::new(job)),
         String::new(),
         || {},
@@ -207,12 +304,76 @@ async fn saved_ssh_profile_uses_a_real_shell_and_joins_on_close() {
                 let row: String = line.runs.iter().map(|run| run.text.as_str()).collect();
                 row.contains("egui-ssh-echo")
             }) {
+                assert!(matches!(
+                    &frame.forwarding.x11,
+                    Some(super::super::X11Status::Unavailable(reason))
+                        if reason.as_ref() == "The SSH server rejected X11 forwarding"
+                ));
+                assert!(frame.forwarding.agent_unavailable);
                 break;
             }
         }
     })
     .await
     .expect("SSH terminal round trip");
+
+    let restored_port = timeout(Duration::from_secs(5), async {
+        loop {
+            if let Ok(forwarding::Status::Active(rules)) =
+                forwarding_result(&session, forwarding::Request::List).await
+            {
+                let [ForwardRule::Dynamic { port }] = rules.as_slice() else {
+                    panic!("only the enabled rule should be restored");
+                };
+                assert_ne!(*port, 0);
+                break *port;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(matches!(
+        forwarding_result(
+            &session,
+            forwarding::Request::Status(ForwardRule::Dynamic {
+                port: disabled_port
+            })
+        )
+        .await,
+        Ok(forwarding::Status::Stopped)
+    ));
+    drop(disabled_listener);
+    let reserved = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let reserved_port = reserved.local_addr().unwrap().port();
+    assert!(matches!(
+        forwarding_result(
+            &session,
+            forwarding::Request::Start(ForwardRule::Dynamic {
+                port: reserved_port
+            })
+        )
+        .await,
+        Err(forwarding::Failure::AddressInUse)
+    ));
+    drop(reserved);
+    assert!(matches!(
+        forwarding_result(&session, forwarding::Request::Start(ForwardRule::Dynamic { port: reserved_port })).await,
+        Ok(forwarding::Status::Active(rules)) if rules == [ForwardRule::Dynamic { port: reserved_port }]
+    ));
+    assert!(matches!(
+        forwarding_result(
+            &session,
+            forwarding::Request::Stop(ForwardRule::Dynamic {
+                port: reserved_port
+            })
+        )
+        .await,
+        Ok(forwarding::Status::Stopped)
+    ));
+    let _released = TcpListener::bind(("127.0.0.1", reserved_port))
+        .await
+        .unwrap();
 
     let latency = timeout(Duration::from_secs(5), async {
         loop {
@@ -227,11 +388,63 @@ async fn saved_ssh_profile_uses_a_real_shell_and_joins_on_close() {
     .await
     .expect("authenticated SSH worker should publish RTT to the tab");
     assert!(!latency.updated_at.is_empty());
+
+    let result = run_command(&session, "fixture-output").await;
+    assert_eq!(
+        command_result(result).await,
+        Outcome::Finished {
+            stdout: "fixture stdout".into(),
+            stderr: "fixture stderr".into(),
+            exit_status: Some(7),
+            exit_signal: false,
+            truncated: false,
+        }
+    );
+
+    let result = run_command(&session, "fixture-pending").await;
+    timeout(Duration::from_secs(5), command_started.notified())
+        .await
+        .unwrap();
+    let (reply, cancelled) = oneshot::channel();
+    session
+        .intents
+        .send(Intent::RemoteCommand(Request::Cancel { reply }))
+        .await
+        .unwrap();
+    assert_eq!(
+        timeout(Duration::from_secs(5), cancelled)
+            .await
+            .unwrap()
+            .unwrap(),
+        Ok(())
+    );
+    assert_eq!(command_result(result).await, Outcome::Cancelled);
+
+    let result = run_command(&session, "fixture-pending").await;
+    timeout(Duration::from_secs(5), command_started.notified())
+        .await
+        .unwrap();
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(61)).await;
+    tokio::time::resume();
+    assert_eq!(command_result(result).await, Outcome::TimedOut);
+
+    let result = run_command(&session, "fixture-pending").await;
+    timeout(Duration::from_secs(5), command_started.notified())
+        .await
+        .unwrap();
     session.disconnect();
+    assert_eq!(
+        command_result(result).await,
+        Outcome::Failed(Failure::Disconnected)
+    );
     assert!(session.latency.snapshot().is_none());
     let _permit = timeout(Duration::from_secs(5), workers.acquire())
         .await
         .unwrap()
+        .unwrap();
+    let _released = TcpListener::bind(("127.0.0.1", restored_port))
+        .await
         .unwrap();
     timeout(Duration::from_secs(5), peer)
         .await

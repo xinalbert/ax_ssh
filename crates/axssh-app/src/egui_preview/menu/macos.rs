@@ -1,6 +1,6 @@
 //! AppKit menu bridge for the egui workspace. All AppKit objects stay on the UI thread.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 
 use anyhow::{Context, Result};
@@ -14,16 +14,18 @@ use objc2_app_kit::{
 };
 use objc2_foundation::NSString;
 
-use super::{Availability, Command, Localizer, SECTIONS, commands};
+use super::{Availability, Command, Localizer, MenuAction, SECTIONS, commands};
+
+const RECENT_PATH_TAG: isize = -1;
 
 struct MenuTargetState {
-    sender: SyncSender<Command>,
+    sender: SyncSender<MenuAction>,
     ctx: egui::Context,
     availability: Cell<Availability>,
 }
 
 define_class!(
-    // SAFETY: The superclass is NSObject and both ivars are owned by the target.
+    // SAFETY: The superclass is NSObject and the target owns its ivars.
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "AxsshEguiMenuTarget"]
@@ -37,16 +39,25 @@ define_class!(
     unsafe impl NSMenuItemValidation for MenuTarget {
         #[unsafe(method(validateMenuItem:))]
         fn validate_menu_item(&self, item: &NSMenuItem) -> bool {
-            item_command(item).is_some_and(|command| self.ivars().availability.get().allows(command))
+            item_enabled(item, self.ivars().availability.get())
         }
     }
 
     impl MenuTarget {
         #[unsafe(method(activateAxsshEguiMenuItem:))]
         fn activate(&self, item: &NSMenuItem) {
-            if let Some(command) = item_command(item)
-                && self.ivars().availability.get().allows(command)
-                && self.ivars().sender.try_send(command).is_ok()
+            if !item_enabled(item, self.ivars().availability.get()) {
+                return;
+            }
+            let action = if item.tag() == RECENT_PATH_TAG {
+                item.representedObject()
+                    .and_then(|path| path.downcast::<NSString>().ok())
+                    .map(|path| MenuAction::OpenRecent(path.to_string()))
+            } else {
+                item_command(item).map(MenuAction::Command)
+            };
+            if let Some(action) = action
+                && self.ivars().sender.try_send(action).is_ok()
             {
                 self.ivars().ctx.request_repaint_of(egui::ViewportId::ROOT);
             }
@@ -58,17 +69,49 @@ fn item_command(item: &NSMenuItem) -> Option<Command> {
     commands().nth(usize::try_from(item.tag()).ok()?)
 }
 
+fn item_enabled(item: &NSMenuItem, availability: Availability) -> bool {
+    if item.tag() == RECENT_PATH_TAG {
+        availability.allows(Command::WorkspaceRecent)
+    } else {
+        item_command(item).is_some_and(|command| availability.allows(command))
+    }
+}
+
 pub(super) struct NativeMenu {
-    receiver: Receiver<Command>,
+    receiver: Receiver<MenuAction>,
     target: Retained<MenuTarget>,
     items: Vec<MenuItem>,
     sections: Vec<(Retained<NSMenuItem>, Retained<NSMenu>)>,
+    recent_menu: Retained<NSMenu>,
+    recent_paths: RefCell<Vec<String>>,
 }
 
 struct MenuItem {
     command: Command,
     item: Retained<NSMenuItem>,
     shortcut: Cell<Option<KeyboardShortcut>>,
+}
+
+impl MenuItem {
+    fn new(mtm: MainThreadMarker, command: Command, tag: isize, locale: &Localizer) -> Self {
+        let item = NSMenuItem::new(mtm);
+        item.setTitle(&NSString::from_str(&locale.text(command.message())));
+        item.setTag(tag);
+        Self {
+            command,
+            item,
+            shortcut: Cell::new(None),
+        }
+    }
+}
+
+fn set_target(item: &NSMenuItem, target: &MenuTarget) {
+    // SAFETY: The selector accepts an NSMenuItem sender. NativeMenu retains the
+    // target for the lifetime of the menu's callbacks.
+    unsafe {
+        item.setTarget(Some(target));
+        item.setAction(Some(sel!(activateAxsshEguiMenuItem:)));
+    }
 }
 
 impl NativeMenu {
@@ -103,6 +146,9 @@ impl NativeMenu {
         let mut items = Vec::new();
         let mut sections = Vec::new();
         let mut index = 0;
+        let recent_title = NSString::from_str(&locale.text(Command::WorkspaceRecent.message()));
+        let recent_menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), &recent_title);
+        recent_menu.setAutoenablesItems(false);
         for (section, commands) in SECTIONS {
             let title = NSString::from_str(&locale.text(section));
             let top = NSMenuItem::new(mtm);
@@ -110,41 +156,39 @@ impl NativeMenu {
             let submenu = NSMenu::initWithTitle(NSMenu::alloc(mtm), &title);
             submenu.setAutoenablesItems(false);
             for &command in *commands {
-                let tag = index;
+                let entry = MenuItem::new(mtm, command, index, locale);
                 index += 1;
-                let item = NSMenuItem::new(mtm);
-                item.setTitle(&NSString::from_str(&locale.text(command.message())));
-                item.setTag(tag);
-                // SAFETY: This selector accepts the NSMenuItem sender. NativeMenu
-                // retains the weakly referenced target for the workspace's lifetime.
-                unsafe {
-                    item.setTarget(Some(&target));
-                    item.setAction(Some(sel!(activateAxsshEguiMenuItem:)));
+                if command == Command::WorkspaceRecent {
+                    entry.item.setSubmenu(Some(&recent_menu));
+                } else {
+                    set_target(&entry.item, &target);
                 }
                 if matches!(command, Command::Settings | Command::About) {
-                    // Help is processed after File, so About lands above Settings.
-                    application_menu.insertItem_atIndex(&item, 0);
+                    // Help is processed after Edit, so About lands above Settings.
+                    application_menu.insertItem_atIndex(&entry.item, 0);
                 } else {
-                    submenu.addItem(&item);
+                    submenu.addItem(&entry.item);
                 }
-                items.push(MenuItem {
-                    command,
-                    item,
-                    shortcut: Cell::new(None),
-                });
+                items.push(entry);
             }
             top.setSubmenu(Some(&submenu));
             menu_bar.addItem(&top);
             sections.push((top, submenu));
         }
+        let clear = MenuItem::new(mtm, Command::WorkspaceClearRecent, index, locale);
+        set_target(&clear.item, &target);
+        recent_menu.addItem(&clear.item);
+        items.push(clear);
 
         let native = Self {
             receiver,
             target,
             items,
             sections,
+            recent_menu,
+            recent_paths: RefCell::default(),
         };
-        native.update(Availability::default(), settings);
+        native.update(Availability::default(), settings, &[]);
         Ok(native)
     }
 
@@ -158,14 +202,23 @@ impl NativeMenu {
             item.item
                 .setTitle(&NSString::from_str(&locale.text(item.command.message())));
         }
+        self.recent_menu.setTitle(&NSString::from_str(
+            &locale.text(Command::WorkspaceRecent.message()),
+        ));
     }
 
-    pub(super) fn receive(&self) -> Option<Command> {
+    pub(super) fn receive(&self) -> Option<MenuAction> {
         self.receiver.try_recv().ok()
     }
 
-    pub(super) fn update(&self, availability: Availability, settings: &ShortcutSettings) {
+    pub(super) fn update(
+        &self,
+        availability: Availability,
+        settings: &ShortcutSettings,
+        recent: &[String],
+    ) {
         self.target.ivars().availability.set(availability);
+        self.update_recent(recent);
         for MenuItem {
             command,
             item,
@@ -186,6 +239,34 @@ impl NativeMenu {
                 }
             }
         }
+    }
+
+    fn update_recent(&self, recent: &[String]) {
+        let mut previous = self.recent_paths.borrow_mut();
+        if previous.as_slice() == recent {
+            return;
+        }
+        for _ in 0..previous.len() + usize::from(!previous.is_empty()) {
+            self.recent_menu.removeItemAtIndex(0);
+        }
+        let mtm = self.target.mtm();
+        if !recent.is_empty() {
+            self.recent_menu
+                .insertItem_atIndex(&NSMenuItem::separatorItem(mtm), 0);
+        }
+        for path in recent.iter().rev() {
+            let item = NSMenuItem::new(mtm);
+            let title = NSString::from_str(path);
+            item.setTitle(&title);
+            item.setToolTip(Some(&title));
+            item.setTag(RECENT_PATH_TAG);
+            // SAFETY: AppKit retains this immutable NSString as the item's payload.
+            unsafe { item.setRepresentedObject(Some(&title)) };
+            set_target(&item, &self.target);
+            self.recent_menu.insertItem_atIndex(&item, 0);
+        }
+        previous.clear();
+        previous.extend_from_slice(recent);
     }
 }
 

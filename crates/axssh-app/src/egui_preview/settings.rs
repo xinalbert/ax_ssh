@@ -13,6 +13,7 @@ mod about;
 mod form;
 mod icons;
 mod persistence;
+mod x11;
 
 #[cfg(test)]
 mod tests;
@@ -73,6 +74,7 @@ pub(super) struct SettingsView {
     draft: AppSettings,
     discovered_shells: Vec<String>,
     shell_scan: Option<oneshot::Receiver<Vec<String>>>,
+    x11_discovery: x11::Discovery,
     pending: Option<oneshot::Receiver<Result<persistence::Saved>>>,
     save_requested: bool,
     error: Option<String>,
@@ -97,6 +99,7 @@ impl SettingsView {
             draft: current.clone(),
             discovered_shells: Vec::new(),
             shell_scan: Some(receive),
+            x11_discovery: x11::Discovery::default(),
             pending: None,
             save_requested: false,
             error: None,
@@ -483,9 +486,13 @@ impl Workspace {
     }
 
     pub(super) fn poll_settings(&mut self, ctx: &egui::Context) {
+        let runtime = self.runtime.clone();
         let Some((id, view)) = self.settings_view_mut() else {
             return;
         };
+        if view.page == Page::X11 || !view.search.trim().is_empty() {
+            view.x11_discovery.poll(&view.draft.x11, &runtime, ctx);
+        }
         if ctx.input(|input| input.viewport().close_requested())
             && view.request_close(CloseTarget::Window)
         {

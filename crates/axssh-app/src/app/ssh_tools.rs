@@ -5,6 +5,8 @@ mod forwarding_manager;
 use super::state::TerminalBackend;
 use super::workspace::{record_forwarding_preset, set_forwarding_preset_enabled};
 use super::*;
+use crate::forwarding_rules::parse_forward;
+pub(super) use crate::forwarding_rules::parse_forwarding_preset;
 use ax_ssh::config::{ForwardingPreset, ForwardingPresetMode};
 use ax_ssh::ssh::{ForwardListener, ForwardRule, ForwardTarget, SshTool, SshToolResult};
 
@@ -278,60 +280,6 @@ fn parse_tool(action: &str, first: &str, second: &str, third: &str) -> Result<Ss
         "status" => SshTool::ForwardStatus,
         _ => anyhow::bail!("unknown SSH tool"),
     })
-}
-
-pub(super) fn parse_forwarding_preset(preset: &ForwardingPreset) -> Result<ForwardRule> {
-    preset.validate()?;
-    let rule = parse_forward(&preset.listen, &preset.target, preset.mode.as_setting())?;
-    rule.validate()?;
-    Ok(rule)
-}
-
-fn parse_forward(listen: &str, target: &str, mode: &str) -> Result<ForwardRule> {
-    if mode == "dynamic" {
-        return Ok(ForwardRule::Dynamic {
-            port: listen.parse().context("invalid SOCKS5 port")?,
-        });
-    }
-    let listen = if listen.starts_with('/') {
-        ForwardListener::UnixSocket(listen.to_owned())
-    } else {
-        ForwardListener::Tcp(
-            listen
-                .parse()
-                .context("enter a listening port or an absolute socket path")?,
-        )
-    };
-    let target = if target.starts_with('/') {
-        ForwardTarget::UnixSocket(target.to_owned())
-    } else {
-        let (host, port) = target
-            .rsplit_once(':')
-            .context("enter a destination as host:port or an absolute socket path")?;
-        let host = if let Some(ipv6) = host
-            .strip_prefix('[')
-            .and_then(|part| part.strip_suffix(']'))
-        {
-            ipv6.parse::<std::net::Ipv6Addr>()
-                .context("invalid bracketed IPv6 destination")?
-                .to_string()
-        } else {
-            anyhow::ensure!(
-                !host.contains([':', '[', ']']),
-                "enclose the IPv6 destination in brackets"
-            );
-            host.to_owned()
-        };
-        ForwardTarget::Tcp {
-            host,
-            port: port.parse().context("invalid destination port")?,
-        }
-    };
-    match mode {
-        "local" => Ok(ForwardRule::Local { listen, target }),
-        "remote" => Ok(ForwardRule::Remote { listen, target }),
-        _ => anyhow::bail!("unknown forwarding mode"),
-    }
 }
 
 fn describe_forward(rule: &ForwardRule) -> String {

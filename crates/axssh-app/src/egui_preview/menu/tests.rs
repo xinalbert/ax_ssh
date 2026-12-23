@@ -57,6 +57,138 @@ fn tab_commands_use_independent_availability() {
 }
 
 #[test]
+fn openssh_import_is_a_main_file_menu_action() {
+    assert!(
+        SECTIONS.iter().any(|(section, entries)| {
+            *section == "menu-file" && entries.contains(&ImportOpenSsh)
+        })
+    );
+    assert!(Availability::default().allows(ImportOpenSsh));
+    for unavailable in [
+        Availability {
+            detached: true,
+            ..Default::default()
+        },
+        Availability {
+            modal: true,
+            ..Default::default()
+        },
+        Availability {
+            saving_settings: true,
+            ..Default::default()
+        },
+    ] {
+        assert!(!unavailable.allows(ImportOpenSsh));
+    }
+    assert!(
+        ImportOpenSsh
+            .shortcut(&ShortcutSettings::default())
+            .is_none()
+    );
+}
+
+#[test]
+fn window_menu_moves_tabs_only_from_their_owning_window() {
+    let main = Availability {
+        has_tab: true,
+        can_detach: true,
+        ..Default::default()
+    };
+    let detached = Availability {
+        has_tab: true,
+        detached: true,
+        ..Default::default()
+    };
+    assert!(main.allows(DetachTab));
+    assert!(!main.allows(ReturnTab));
+    assert!(!Availability::default().allows(DetachTab));
+    assert!(!detached.allows(DetachTab));
+    assert!(detached.allows(ReturnTab));
+    assert!(
+        !Availability {
+            modal: true,
+            ..main
+        }
+        .allows(DetachTab)
+    );
+    assert!(
+        !Availability {
+            modal: true,
+            ..detached
+        }
+        .allows(ReturnTab)
+    );
+}
+
+#[test]
+fn clipboard_import_uses_the_configured_shortcut_in_the_main_window() {
+    let settings = ShortcutSettings::default();
+    let shortcut = ImportSessions.shortcut(&settings).unwrap();
+    let mut input = egui::InputState::default();
+    input
+        .events
+        .push(key(shortcut.logical_key, shortcut.modifiers));
+    assert_eq!(
+        keyboard_command(
+            &mut input,
+            &settings,
+            Availability {
+                detached: true,
+                ..Default::default()
+            },
+            false,
+        ),
+        None
+    );
+    assert_eq!(
+        keyboard_command(&mut input, &settings, Availability::default(), false),
+        Some(ImportSessions)
+    );
+    assert!(input.events.is_empty());
+}
+
+#[test]
+fn clipboard_export_shortcut_requires_an_available_selection() {
+    let settings = ShortcutSettings {
+        export_selected: "Ctrl+Alt+E".into(),
+        ..Default::default()
+    };
+    let event = key(Key::E, Modifiers::CTRL | Modifiers::ALT);
+    let mut input = egui::InputState::default();
+    input.events.push(event.clone());
+    let selected = Availability {
+        can_export_selection: true,
+        ..Default::default()
+    };
+    for unavailable in [
+        Availability::default(),
+        Availability {
+            detached: true,
+            ..selected
+        },
+        Availability {
+            modal: true,
+            ..selected
+        },
+        Availability {
+            saving_settings: true,
+            ..selected
+        },
+    ] {
+        assert_eq!(
+            keyboard_command(&mut input, &settings, unavailable, false),
+            None
+        );
+        assert_eq!(input.events, std::slice::from_ref(&event));
+    }
+    assert_eq!(
+        keyboard_command(&mut input, &settings, selected, false),
+        Some(ExportSelected)
+    );
+    assert!(input.events.is_empty());
+}
+
+#[test]
 fn split_shortcuts_consume_composed_keys_only_when_a_split_is_available() {
     let mut input = egui::InputState::default();
     let settings = ShortcutSettings::default();
@@ -255,6 +387,7 @@ fn clicking_the_edit_menu_keeps_its_original_text_target() {
                         editable: focus == Some(editor),
                         ..Default::default()
                     },
+                    &[],
                 ) {
                     clicked = Some((command, focus));
                 }
@@ -305,10 +438,90 @@ fn clicking_the_edit_menu_keeps_its_original_text_target() {
     let edit = center(&frame(vec![]).1, "Edit");
     frame(vec![egui::Event::PointerMoved(edit), button(edit, true)]);
     frame(vec![button(edit, false)]);
-    let paste = center(&frame(vec![]).1, "Paste");
+    let (_, tree) = frame(vec![]);
+    center(&tree, "Settings");
+    let paste = center(&tree, "Paste");
     frame(vec![egui::Event::PointerMoved(paste), button(paste, true)]);
     assert_eq!(
         frame(vec![button(paste, false)]).0,
-        Some((Paste, Some(editor)))
+        Some((MenuAction::Command(Paste), Some(editor)))
     );
+}
+
+#[test]
+fn file_menu_opens_a_recent_workspace_path_with_the_keyboard() {
+    use egui::accesskit::{Action, ActionRequest, TreeId};
+
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let settings = ShortcutSettings::default();
+    let mut menu = Menu::default();
+    let recent = ["/workspaces/研究组.json".to_owned()];
+    let mut frame = |events, has_recent_workspaces| {
+        let mut selected = None;
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(700.0, 420.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                selected = menu.show(
+                    ui,
+                    &settings,
+                    Availability {
+                        has_recent_workspaces,
+                        ..Default::default()
+                    },
+                    if has_recent_workspaces { &recent } else { &[] },
+                );
+            },
+        );
+        output.textures_delta.clear();
+        (selected, output.platform_output.accesskit_update.unwrap())
+    };
+    let locale = Localizer::current(&context);
+    let find = |tree: &egui::accesskit::TreeUpdate, label: &str| {
+        tree.nodes.iter().find_map(|(id, node)| {
+            node.label()
+                .is_some_and(|text| text == label || text.starts_with(&format!("{label} ")))
+                .then_some((*id, node.is_disabled()))
+        })
+    };
+    let focus = |node| {
+        egui::Event::AccessKitActionRequest(ActionRequest {
+            action: Action::Focus,
+            target_node: node,
+            target_tree: TreeId::ROOT,
+            data: None,
+        })
+    };
+    let enter = || vec![key(Key::Enter, Modifiers::NONE)];
+    let tree = frame(vec![], false).1;
+    let file = find(&tree, &locale.text("menu-file")).unwrap().0;
+    frame(vec![focus(file)], false);
+    let tree = frame(enter(), false).1;
+    let header = locale.text(WorkspaceRecent.message());
+    let clear = locale.text(WorkspaceClearRecent.message());
+    assert!(find(&tree, &header).unwrap().1);
+    assert!(find(&tree, &locale.text(WorkspaceSaveAs.message())).is_some());
+    assert!(find(&tree, &locale.text(Settings.message())).is_none());
+    assert!(find(&tree, &clear).is_none());
+
+    let tree = frame(vec![], true).1;
+    let (open_recent, disabled) = find(&tree, &header).unwrap();
+    assert!(!disabled);
+    frame(vec![focus(open_recent)], true);
+    let tree = frame(enter(), true).1;
+    let path = find(&tree, &recent[0]).unwrap().0;
+    assert!(find(&tree, &clear).is_some());
+    assert_eq!(tree.focus, path);
+    assert_eq!(
+        frame(enter(), true).0,
+        Some(MenuAction::OpenRecent(recent[0].clone()))
+    );
+    assert!(find(&frame(vec![], true).1, &clear).is_none());
 }
