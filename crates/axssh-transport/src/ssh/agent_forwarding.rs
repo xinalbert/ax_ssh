@@ -5,12 +5,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context, Result};
 use russh::keys::agent::AgentSessionBinding;
-use russh::{Channel, ChannelMsg, ChannelOpenFailure, client};
+use russh::{Channel, ChannelOpenFailure, client};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::mpsc;
 use tokio::time::{Duration, timeout};
 
-use super::{SshConnection, connect_runtime_agent};
+use super::{SshConnection, channel_request_reply, connect_runtime_agent};
 
 pub(super) const MAX_RELAYS: usize = 4;
 const MAX_FRAME: usize = 256 * 1024;
@@ -71,25 +71,18 @@ impl Dispatcher {
 }
 
 impl AgentForwarding {
-    pub(super) async fn request(&self, channel: &mut Channel<client::Msg>) {
+    pub(super) async fn request(&self, channel: &mut Channel<client::Msg>) -> bool {
         let confirmation = timeout(REQUEST_TIMEOUT, async {
             channel.agent_forward(true).await?;
-            loop {
-                match channel.wait().await {
-                    Some(ChannelMsg::Success) => return Ok(true),
-                    Some(ChannelMsg::Failure | ChannelMsg::Close | ChannelMsg::Eof) | None => {
-                        return Ok(false);
-                    }
-                    Some(_) => {}
-                }
-            }
+            Ok::<_, russh::Error>(channel_request_reply(channel).await)
         })
         .await;
-        if matches!(confirmation, Ok(Ok::<_, russh::Error>(true))) {
+        if matches!(confirmation, Ok(Ok(Some(true)))) {
             self.enabled.store(true, Ordering::Release);
         } else {
             tracing::warn!(target: "ax_ssh::ssh::agent_forwarding", "SSH server did not confirm agent forwarding");
         }
+        matches!(confirmation, Ok(Ok(Some(_))))
     }
 
     pub(super) fn is_enabled(&self) -> bool {

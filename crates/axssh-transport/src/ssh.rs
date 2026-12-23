@@ -957,14 +957,18 @@ impl SshConnection {
         agent_forwarding: Option<&agent_forwarding::AgentForwarding>,
     ) -> Result<(SshShell, X11RequestStatus)> {
         let mut channel = self.handle.channel_open_session().await?;
-        if let Some(forwarding) = agent_forwarding {
+        let agent_reply_received = if let Some(forwarding) = agent_forwarding {
             // Send this before PTY, X11 and shell requests so their replies
             // cannot be mistaken for the agent-forwarding reply.
-            forwarding.request(&mut channel).await;
-        }
+            forwarding.request(&mut channel).await
+        } else {
+            true
+        };
+        // PTY rejection has always left the shell usable. Avoid adding a
+        // second outstanding reply when waiting for X11 confirmation.
         channel
             .request_pty(
-                true,
+                x11.is_none(),
                 "xterm-256color",
                 size.columns(),
                 size.rows(),
@@ -980,21 +984,24 @@ impl SshConnection {
             debug!(%error, "cannot publish terminal program identity");
         }
         let x11_status = match x11 {
-            Some(x11) => {
+            Some(x11) if agent_reply_received => {
                 let fake_cookie = x11.fake_cookie_hex();
-                match timeout(
-                    CONNECT_TIMEOUT,
-                    channel.request_x11(
-                        true,
-                        false,
-                        x11::X11_AUTH_PROTOCOL,
-                        fake_cookie.as_str(),
-                        x11.screen(),
-                    ),
-                )
+                match timeout(CONNECT_TIMEOUT, async {
+                    channel
+                        .request_x11(
+                            true,
+                            false,
+                            x11::X11_AUTH_PROTOCOL,
+                            fake_cookie.as_str(),
+                            x11.screen(),
+                        )
+                        .await?;
+                    Ok::<_, russh::Error>(channel_request_reply(&mut channel).await)
+                })
                 .await
                 {
-                    Ok(Ok(())) => X11RequestStatus::Enabled,
+                    Ok(Ok(Some(true))) => X11RequestStatus::Enabled,
+                    Ok(Ok(_)) => X11RequestStatus::Rejected,
                     Ok(Err(error)) => {
                         debug!(%error, "SSH server rejected the X11 forwarding request");
                         X11RequestStatus::Rejected
@@ -1005,6 +1012,8 @@ impl SshConnection {
                     }
                 }
             }
+            // A late Agent reply would be indistinguishable from the X11 reply.
+            Some(_) => X11RequestStatus::Rejected,
             None => X11RequestStatus::NotRequested,
         };
         if let Some(source) = audio_source {
@@ -1082,6 +1091,17 @@ impl SshConnection {
             .await
             .context("auxiliary SSH channel timed out")?
             .context("cannot open auxiliary SSH channel")
+    }
+}
+
+async fn channel_request_reply(channel: &mut Channel<client::Msg>) -> Option<bool> {
+    loop {
+        match channel.wait().await {
+            Some(ChannelMsg::Success) => return Some(true),
+            Some(ChannelMsg::Failure) => return Some(false),
+            Some(ChannelMsg::Eof | ChannelMsg::Close) | None => return None,
+            Some(_) => {}
+        }
     }
 }
 
