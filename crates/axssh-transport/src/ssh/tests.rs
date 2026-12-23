@@ -6,7 +6,7 @@ use russh::server::{self, Auth};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::runtime::Handle;
-use tokio::sync::mpsc;
+use tokio::sync::{Notify, mpsc};
 use tokio::time::{advance, pause, resume};
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -341,6 +341,7 @@ async fn external_agent_signer_authenticates_against_a_trusted_server() {
                 pty_modes: None,
                 environment_requests: None,
                 window_size: None,
+                forward_startup: None,
             },
         )
         .await
@@ -422,8 +423,16 @@ async fn external_agent_signer_authenticates_against_a_trusted_server() {
     let _ = server_task.await;
 }
 
+#[derive(Default)]
+struct ForwardStartup {
+    requested: Notify,
+    release: Notify,
+    cancelled: Notify,
+}
+
 #[derive(Clone)]
 struct TestServer {
+    forward_startup: Option<Arc<ForwardStartup>>,
     expected_public_key: Option<PublicKey>,
     send_initial_prompt: bool,
     x11_requests: Option<mpsc::UnboundedSender<()>>,
@@ -442,6 +451,7 @@ impl TestServer {
             pty_modes: None,
             environment_requests: None,
             window_size: None,
+            forward_startup: None,
         }
     }
 
@@ -456,6 +466,7 @@ impl TestServer {
             pty_modes: Some(pty_modes),
             environment_requests: Some(environment_requests),
             window_size: None,
+            forward_startup: None,
         }
     }
 }
@@ -567,6 +578,10 @@ impl server::Handler for TestServer {
         if address != "127.0.0.1" || *port != 0 {
             return Ok(false);
         }
+        if let Some(startup) = &self.forward_startup {
+            startup.requested.notify_one();
+            startup.release.notified().await;
+        }
         *port = u32::from(FORWARD_FIXTURE_PORT);
         Ok(true)
     }
@@ -577,7 +592,11 @@ impl server::Handler for TestServer {
         port: u32,
         _: &mut server::Session,
     ) -> Result<bool, Self::Error> {
-        Ok(address == "127.0.0.1" && port == u32::from(FORWARD_FIXTURE_PORT))
+        let accepted = address == "127.0.0.1" && port == u32::from(FORWARD_FIXTURE_PORT);
+        if accepted && let Some(startup) = &self.forward_startup {
+            startup.cancelled.notify_one();
+        }
+        Ok(accepted)
     }
 
     async fn streamlocal_forward(
@@ -1322,6 +1341,7 @@ async fn x11_request_does_not_prepare_a_local_server_before_a_remote_channel_ope
                 pty_modes: None,
                 environment_requests: None,
                 window_size: None,
+                forward_startup: None,
             };
             tokio::spawn(
                 server::run_stream(server_config.clone(), stream, handler)
@@ -1447,6 +1467,7 @@ async fn private_key_login_opens_interactive_shell() {
                     pty_modes: None,
                     environment_requests: None,
                     window_size: None,
+                    forward_startup: None,
                 },
             )
             .await
@@ -1538,15 +1559,24 @@ async fn ssh_tools_execute_and_forward_on_the_trusted_terminal_worker() {
         ssh.host_key_fingerprint = Some(key.public_key().fingerprint(HashAlg::Sha256).to_string());
         ssh.x11_forwarding = axssh_config::config::X11ForwardingMode::Off;
         let (send_peer, receive_peer) = tokio::sync::oneshot::channel();
+        let startup = Arc::new(ForwardStartup::default());
+        let server_startup = startup.clone();
         let server = tokio::spawn(async move {
             let (stream, _) = listener.accept().await.unwrap();
             let config = Arc::new(server::Config {
                 keys: vec![key],
                 ..Default::default()
             });
-            let session = server::run_stream(config, stream, TestServer::password_only())
-                .await
-                .unwrap();
+            let session = server::run_stream(
+                config,
+                stream,
+                TestServer {
+                    forward_startup: Some(server_startup),
+                    ..TestServer::password_only()
+                },
+            )
+            .await
+            .unwrap();
             assert!(send_peer.send(session.handle()).is_ok());
             session.await
         });
@@ -1709,6 +1739,8 @@ async fn ssh_tools_execute_and_forward_on_the_trusted_terminal_worker() {
                 .is_err()
         );
         exercise_dynamic_forward(&worker).await;
+        exercise_remote_start_cancellation(&worker, &peer, &startup, &mut events).await;
+        startup.release.notify_one();
         exercise_remote_forward(&worker, &peer).await;
         #[cfg(unix)]
         exercise_unix_forward(&worker, &peer).await;
@@ -1772,6 +1804,77 @@ async fn exercise_dynamic_forward(worker: &SshSessionHandle) {
         forward_tool(worker, SshTool::StopForward).await,
         SshToolResult::ForwardStopped
     ));
+}
+
+async fn exercise_remote_start_cancellation(
+    worker: &SshSessionHandle,
+    peer: &server::Handle,
+    startup: &ForwardStartup,
+    events: &mut mpsc::Receiver<SshSessionEvent>,
+) {
+    let surviving = ForwardRule::Dynamic { port: 0 };
+    let SshToolResult::Forward(surviving_listener) =
+        forward_tool(worker, SshTool::EnsureForward(surviving.clone())).await
+    else {
+        panic!("expected an unrelated listener");
+    };
+    let remote = ForwardRule::Remote {
+        listen: ForwardListener::Tcp(0),
+        target: ForwardTarget::Tcp {
+            host: "127.0.0.1".to_owned(),
+            port: 8080,
+        },
+    };
+    let started = worker
+        .request_tool(SshTool::StartForward(remote.clone()))
+        .unwrap();
+    startup.requested.notified().await;
+    assert!(matches!(
+        forward_tool(worker, SshTool::ForwardRuleStatus(remote.clone())).await,
+        SshToolResult::ForwardStarting
+    ));
+    let stopped = worker
+        .request_tool(SshTool::StopForwardRule(remote.clone()))
+        .unwrap();
+    assert!(matches!(
+        forward_tool(worker, SshTool::ForwardRuleStatus(remote.clone())).await,
+        SshToolResult::ForwardStopped
+    ));
+    let retry = worker.request_tool(SshTool::EnsureForward(remote)).unwrap();
+    assert!(retry.await.unwrap().is_err());
+
+    startup.release.notify_one();
+    assert!(started.await.unwrap().is_err());
+    startup.cancelled.notified().await;
+    assert!(matches!(
+        stopped.await.unwrap().unwrap(),
+        SshToolResult::Forward(rule) if rule == surviving_listener
+    ));
+    assert!(matches!(
+        peer.channel_open_forwarded_tcpip(
+            "127.0.0.1",
+            u32::from(FORWARD_FIXTURE_PORT),
+            "127.0.0.1",
+            0
+        )
+        .await,
+        Err(russh::Error::ChannelOpenFailure(
+            ChannelOpenFailure::AdministrativelyProhibited
+        ))
+    ));
+    assert!(matches!(
+        forward_tool(worker, SshTool::ForwardRuleStatus(surviving)).await,
+        SshToolResult::Forward(rule) if rule == surviving_listener
+    ));
+    worker.request_send(b"after-stop\r".to_vec()).unwrap();
+    while let Some(event) = events.recv().await {
+        if let SshSessionEvent::Output(output) = event
+            && String::from_utf8_lossy(&output.data).contains("echo: after-stop")
+        {
+            return;
+        }
+    }
+    panic!("terminal stopped before returning input");
 }
 
 async fn exercise_remote_forward(worker: &SshSessionHandle, peer: &server::Handle) {

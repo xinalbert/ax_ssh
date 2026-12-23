@@ -179,10 +179,21 @@ pub(super) async fn run(
     mut stop: oneshot::Receiver<()>,
     started: impl FnOnce(Result<ForwardRule>) + Send,
 ) -> Result<()> {
+    if stop_requested(&mut stop) {
+        state.send_replace(ForwardState::Stopped);
+        started(Err(anyhow::anyhow!("forwarding cancelled before startup")));
+        return Ok(());
+    }
     let failure = match rule {
         ForwardRule::Remote { listen, target } => {
             match prepare_remote(&connection, &dispatcher, listen, &target).await {
                 Ok((listen, registration, incoming)) => {
+                    if stop_requested(&mut stop) {
+                        drop(registration);
+                        state.send_replace(ForwardState::Stopped);
+                        started(Err(anyhow::anyhow!("forwarding cancelled during startup")));
+                        return cancel_remote(&connection, listen).await;
+                    }
                     publish(
                         &state,
                         started,
@@ -229,6 +240,10 @@ pub(super) async fn run(
     state.send_replace(ForwardState::Stopped);
     started(Err(failure));
     Ok(())
+}
+
+fn stop_requested(stop: &mut oneshot::Receiver<()>) -> bool {
+    !matches!(stop.try_recv(), Err(oneshot::error::TryRecvError::Empty))
 }
 
 fn publish(
