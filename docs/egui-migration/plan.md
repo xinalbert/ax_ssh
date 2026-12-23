@@ -6,6 +6,8 @@ As of 2026-12-21, egui supports local PTYs, saved SSH sessions, and independent 
 
 ## Implementation Order
 
+The [egui menu parity plan](menu-parity.md) tracks the remaining Slint menu workflows and their acceptance criteria.
+
 Start with E0 and E1 so that the preview reports accurate terminal capabilities and can create and connect to a server entirely in egui. Follow with E2 and E3. E4 file operations can proceed once the E1 connection and authorization workflows are stable. Terminal file links also need the E2 link interaction. E2 has started with Copy, Paste and Select visible text in the terminal context menu. Terminal images now use egui Painter. Native acceptance is pending. Record implementation and acceptance in the [project tracker](../project-implementation-tracker/current.md).
 
 ### E0 Preview Regression Checks and Capability Reporting
@@ -17,14 +19,14 @@ Start with E0 and E1 so that the preview reports accurate terminal capabilities 
 
 ### E1 Sessions, Trust, and Settings
 
-The egui sidebar supports copying, duplicating, and deleting saved servers and groups, creating and renaming groups, and saving basic SSH profile fields. Save & Connect, configuration import, and saving new passwords remain to be migrated.
+The egui sidebar supports copying, duplicating, and deleting saved servers and groups, creating and renaming groups, and saving basic SSH profile fields. The File menu can export the sidebar selection to the clipboard, import AxSSH server and group exports, and preview and import OpenSSH profiles. Save & Connect and saving new passwords remain to be migrated.
 
 The Settings tab supports category navigation, cross-category search and background saves. General, Appearance, Terminal, SFTP, Workspace, and Shortcuts expose commonly used options.
 Fluent covers Settings, saved session forms, and SSH prompts in all 12 bundled locales. The language setting takes effect after saving, and search accepts the selected language and English.
 
 - Migrate the SSH editor and Save & Connect first. Follow with server and group management, AxSSH configuration import and export, OpenSSH configuration import preview, and saved password management.
 - Reuse configuration transactions, credential reads and writes, and the existing host trust flow. First-time persistent trust binds the observed fingerprint. Changed keys require a dedicated confirmation flow. The normal connection path rejects a changed key, and revocation always rejects the connection.
-- Add live settings preview. Migrate remaining feature settings, including X11, with E4, E5, and E6.
+- Add live settings preview. Migrate remaining feature settings with E4, E5, and E6.
 
 **Acceptance** covers creating, saving, and connecting to an SSH server from empty configuration, then using the accepted trust and credentials after restart. Test existing configuration with both frontends, revoked keys, cancellation and late replies, recovery from failed credential writes, and exports without credentials or trust records.
 
@@ -60,8 +62,10 @@ The preview uses the existing workspace format for autosave, file open, Save As,
 
 ### E5 SSH Tools
 
-- Add the remote command panel, port forwarding dialog, and Forwarding Manager. Reuse existing application and transport behavior for saving rules, controlling the current connection, and starting rules after reconnect.
-- Add SSH Agent and X11 forwarding and their settings. Preserve saved opt-in policy, platform choices, and failure feedback.
+The egui remote command panel runs a confirmed command on a separate channel of the connected SSH pane. It shows stdout, stderr, and exit status, and allows cancellation. [Preview usage](../usage.md#connect-from-the-egui-preview)
+
+- Port Forwarding and Forwarding Manager are wired into egui. Enabled rules start when a new terminal connects, including workspace restoration. Native acceptance is tracked in the [menu parity plan](menu-parity.md).
+- The server editor saves SSH Agent and X11 forwarding choices. Settings → X11 configures the local X server. A loopback server verifies that denied forwarding is reported and the shell stays interactive. Verify successful Agent relay and X11 application display with native systems.
 
 **Acceptance** covers independent channels, command output and cancellation, forwarding rule scope, and cleanup on close and reconnect in loopback tests. Verify enabled and rejected paths on the target platforms under the existing security contract. [SSH tools guide](../usage.md#ssh-tools)
 
