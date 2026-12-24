@@ -55,11 +55,15 @@ To paste a screenshot into a terminal, use the terminal paste shortcut, **Edit >
 
 Hover over an SSH or SFTP tab or the status dot in a detached window to see the SSH round-trip time and last update. The status dot changes colour with latency, and the tooltip reports when a reading is pending, timed out, expired, or unavailable. The focused connection in the foreground window is sampled every 10 seconds, and other connections every 30 seconds. Split tabs show the root session's reading.
 
-In a running local or SSH terminal, scroll to browse history, drag to select text, double-click to select a word, and triple-click to select a logical line. Right-click for copy, paste, or **Select visible text**.
+In a running local or SSH terminal, scroll to browse history, drag to select text, double-click to select a word, and triple-click to select a logical line. By default, right-click opens the menu for copy, paste, or **Select visible text**.
 
-When a program such as tmux or Vim enables mouse reporting, it receives mouse clicks, motion, and wheel input according to the mode it requests. Hold **Shift** to scroll history, select text, or open the AxSSH menu. If **Terminal mouse local selection priority** is enabled, hold **Alt/Option** to pass mouse buttons to the program. Wheels still follow the terminal's requested mode.
+In **Settings > Terminal > Mouse**, enable **Right-click copy or paste** to copy a selection or paste when there is no selection. **Copy selection on select** copies completed selections and makes a plain right-click paste even when text is selected. **Shift+right-click** always opens the AxSSH menu. Saving applies these options to open terminals, including splits and detached windows.
 
-Hold **Cmd** on macOS or **Ctrl** on Windows/Linux and hover over a terminal link to underline it and see its destination. Click it with the key held to open the local default browser. The preview recognizes printed HTTP(S) URLs, including soft-wrapped URLs, and HTTP(S) destinations attached to text by OSC 8. File and directory links are available in the Slint release.
+When a program such as tmux or Vim enables mouse reporting, it receives mouse clicks, motion, and wheel input according to the mode it requests. Hold **Shift** to scroll history or select text. With **Local selection priority** enabled, mouse buttons act locally by default, and holding **Alt/Option** sends them to the program. Wheels still follow the terminal's requested mode.
+
+Hold **Cmd** on macOS or **Ctrl** on Windows/Linux and hover over a terminal link to underline it and see its destination. Click with the key held to open an HTTP(S) link in the default browser, or to locate a remote path in the SSH session's SFTP browser. A directory opens directly. A file is selected in its parent directory and can be opened with a double-click.
+
+In an SSH terminal, the preview recognizes printed Unix absolute paths such as `/var/log`, OSC 8 `file://` links, and relative paths such as `./error.log` when the shell reported a working directory for that output through OSC 7 and the reported host matches the connection.
 
 The system input method places its candidate window near the cursor in the focused terminal pane. Composition appears inline, and the session receives the text once you confirm it.
 
@@ -75,11 +79,17 @@ The expanded sidebar shows each group's server count and places the saved server
 
 Right-click the sidebar list background to create a group or SSH server. Group rows offer Add Server, Copy Group, Duplicate Group, Rename Group, and Delete Group. Deleting a group moves its servers to Ungrouped. Server rows offer Connect, Open SFTP, Copy Address, Copy Server, Duplicate, Edit Server, and Delete Server. Copy Server and Copy Group produce AxSSH JSON with credential references and host fingerprints removed. The SSH editor saves the name, group, host, port, username, and authentication method. To change the connection identity of a server with a remembered password, select **Remove saved password on save**. Deletions ask for confirmation. Press Shift+F10 on a focused sidebar menu target to open its menu.
 
+When creating a new SSH server, select **Save & connect** to open a terminal after the profile has been saved. If all session slots are in use, **Save** remains available.
+
+In **Edit Server**, use **SFTP directories** to choose where new SFTP tabs open on the remote and local sides. Leave either field blank to use that side's home directory. Enter a full path for a different local directory. **SFTP transfer limits** can override the global bandwidth and per-tab concurrency settings for this server. A bandwidth limit of zero is unlimited.
+
 Right-click a saved server and choose **Open SFTP** to browse remote files on the left and local files on the right. Double-click a folder, use Back, Forward or Parent directory, or click the path to edit it and press Enter. Hover over a shortened path or filename to read it in full. Each pane can show dotfiles with **Hidden**, copy its current path and refresh its list. **Load more** shows any remaining remote pages. Check rows to select files and folders, or use the header checkbox for all visible, loaded entries. Cmd/Ctrl-click toggles a row and Shift-click selects a range. **Upload** and **Download** copy the selection to the other pane’s displayed directory. Folder uploads create the relative directories needed by the files they find.
 
-Drag either divider to resize the panes. **Transferring** shows the active batch with progress, estimated speed and ETA when available. **All tasks** offers batch pause, resume and cancel. **Failed** and **Success** show the most recent 100 file outcomes for the tab, with failure details on hover. Use the **…** menu to clear them. For an existing destination file, choose **Skip**, **Keep both** or **Overwrite**. **Apply to this batch** reuses that choice for the remaining conflicts in the batch. Close the tab to disconnect and cancel the active batch.
+Drag either divider to resize the panes. **Transferring** shows the active batch with progress, estimated speed and ETA when available. **All tasks** offers batch pause, resume and cancel. **Failed** and **Success** show the most recent 100 file outcomes for the tab, with failure details on hover. After a batch ends, **Transferring** shows a notice only if entries were skipped, the batch was cancelled, or an issue occurred. Use the **…** menu to clear the recorded outcomes. For an existing destination file, choose **Skip**, **Keep both** or **Overwrite**. **Apply to this batch** reuses that choice for the remaining conflicts in the batch. Close the tab to disconnect and cancel the active batch.
 
 Drag a file, folder, or selection onto the opposite file list to start a batch. To upload items from Finder or another system file manager, open the destination directory in the SFTP tab, drop the items into the window, and confirm the server and directory with **Upload**.
+
+In **Settings > SFTP**, use **Transfer Filters** to turn filtering on or off, include platform defaults, and enter custom filename patterns. Enter one pattern per line, such as `*.tmp`. AxSSH skips matching files and directories during uploads and downloads, including within selected folders. Save the settings to apply them to the next batch in any open SFTP tab. The file lists continue to use each pane’s **Hidden** toggle.
 
 ## Create and connect to a session
 

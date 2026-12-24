@@ -21,12 +21,14 @@ Start with E0 and E1 so that the preview reports accurate terminal capabilities 
 
 ### E1 Sessions, Trust, and Settings
 
-The egui sidebar supports copying, duplicating, and deleting saved servers and groups, creating and renaming groups, and saving basic SSH profile fields. The File menu can export the sidebar selection to the clipboard, import AxSSH server and group exports, and preview and import OpenSSH profiles. Save & Connect and saving new passwords remain to be migrated.
+The egui sidebar supports copying, duplicating, and deleting saved servers and groups, creating and renaming groups, and saving basic SSH profile fields. **Save & connect** in the new SSH server dialog opens a terminal after the profile is saved. The File menu can export the sidebar selection to the clipboard, import AxSSH server and group exports, and preview and import OpenSSH profiles. Saving new passwords remains to be migrated.
 
 The Settings tab supports category navigation, cross-category search and background saves. General, Appearance, Terminal, SFTP, Workspace, and Shortcuts expose commonly used options.
 Fluent covers Settings, saved session forms, and SSH prompts in all 12 bundled locales. The language setting takes effect after saving, and search accepts the selected language and English.
 
-- Migrate the SSH editor and Save & Connect first. Follow with server and group management, AxSSH configuration import and export, OpenSSH configuration import preview, and saved password management.
+The SSH profile editor exposes the remote and local starting directories and per-server transfer limits for new SFTP tabs.
+
+- Migrate saving new SSH passwords and verify credential reuse after restart.
 - Reuse configuration transactions, credential reads and writes, and the existing host trust flow. First-time persistent trust binds the observed fingerprint. Changed keys require a dedicated confirmation flow. The normal connection path rejects a changed key, and revocation always rejects the connection.
 - Add live settings preview. Migrate remaining feature settings with E4, E5, and E6.
 
@@ -35,7 +37,8 @@ Fluent covers Settings, saved session forms, and SSH prompts in all 12 bundled l
 ### E2 Terminal Input and Presentation
 
 - Migrate TUI mouse and wheel routing, the terminal context menu, and shortcut actions. Connect Kitty/CSI-u press, repeat, release, and modifier events. Check selection, the text clipboard, focus, and IME.
-- The preview underlines visible HTTP(S) links from plain text and OSC 8 while Cmd (macOS) or Ctrl (Windows/Linux) is held, and opens them on click. Continue shell integration and bell feedback. Terminal file and directory links use the SFTP routing in E4.
+- Settings exposes local selection priority, right-click copy or paste, and copy on select. Shift+right-click keeps the terminal menu available, and clipboard paste follows the clicked pane.
+- The preview underlines HTTP(S) and remote path links while Cmd (macOS) or Ctrl (Windows/Linux) is held. Clicking opens web links in the default browser and routes remote paths to SFTP as described in E4. Continue shell integration and bell feedback.
 - The egui terminal embeds font fallbacks for mathematics, legacy graphics, Han ideographs, and monochrome Emoji. Verify cell alignment and clipping at native display scales. Continue migrating the existing geometric glyph renderer. [Font sources and licenses](../../assets/fonts/README.md)
 - Draw Sixel and OSC 1337 images from shared terminal snapshots. Cover the primary screen, alternate screen, and scrollback. Migrate DEC line transforms, fixed-column horizontal scrolling, and bidirectional cursor and selection mapping in focused batches.
 
@@ -59,7 +62,8 @@ The preview uses the existing workspace format for autosave, file open, Save As,
 
 - Migrate remote directory creation, rename, delete, and external editing with upload. Add local open and reveal, directory auto-refresh, sorting, hidden files, resizable splitters, and drag-out to Finder on macOS.
 - Add per-file records and actions for active, failed, and successful transfers. Surface recovery after a dropped connection, reconnect, or restart. Keep current batch pause and resume in the regression suite.
-- Route E2 remote directory links to the companion SFTP tab for the current SSH session. For file links, locate the entry and reuse bounded download and caching. Launch the system opener after the current connection confirms publication of the downloaded file.
+- The SFTP settings expose the platform defaults, custom filename patterns, and a reset action. New batches use the saved filters in open tabs.
+- Remote directory links now enter their destination in the companion SFTP browser for the active SSH pane. Remote file links select and reveal the entry, including when it is on a later page. To complete parity, open linked files automatically using the existing bounded download and system opener after the current connection confirms publication.
 
 **Acceptance** covers directory changes and late replies, name and edit conflicts, cancellation and close, file integrity after recovery, and file manager interactions. Ordinary clicks retain existing terminal routing. Explicit link gestures can initiate lookup or download. [Terminal link guidelines](../../.agents/skills/ax-ssh-rust-slint/references/terminal-links.md)
 
