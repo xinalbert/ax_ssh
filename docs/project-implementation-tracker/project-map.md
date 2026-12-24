@@ -10,6 +10,7 @@
 - `crates/axssh-app/src/egui_preview/workspace.rs` 与 `egui_preview/workspace/files.rs` 管理 egui 检查点、显式工作区文件操作和恢复。复用配置层的快照版本、校验和原子写入，恢复连接沿用常规 SSH 认证。
 - `crates/axssh-app/src/egui_preview/panes.rs` 管理单个终端标签的窗格树、比例、焦点和子窗格关闭。标签栏与 Pane 菜单发送分屏意图，工作区为新增窗格创建有界的独立会话。
 - `crates/axssh-app/src/egui_preview/shortcuts.rs` 负责快捷键解析、终端控制键还原和粘贴焦点校验，`egui_preview/shortcuts/editor.rs` 提供快捷键字段映射和冲突检查。
+- `crates/axssh-app/src/egui_preview/session/clipboard.rs` 负责手动粘贴时的后台剪贴板读取、PNG 附件及清理，远端图片沿用当前 SSH worker 上传，路径交回发起窗格。
 - `crates/axssh-app/src/egui_preview/session/links.rs` 将纯文本 HTTP(S) 和 OSC 8 网页链接映射到可见字符格。`egui_preview/terminal/mouse.rs` 处理悬停和修饰键点击，会话 worker 校验帧版本后调用本地浏览器。
 - `crates/axssh-app/src/egui_preview/settings.rs` 与 `egui_preview/settings/` 负责设置标签、分类导航、搜索、草稿和后台保存。应用层合并已编辑字段，通过 `ConfigStore` 写原有配置。
 - `crates/axssh-app/src/egui_preview.rs` 将内置 AxSSH 图标交给 eframe。`egui_preview/settings/about.rs` 复用图像并管理构建信息、后台支持动作和诊断剪贴板；macOS 应用菜单与窗口内帮助菜单进入同一设置页。

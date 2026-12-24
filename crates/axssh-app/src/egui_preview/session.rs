@@ -16,6 +16,7 @@ use super::forwarding;
 use super::remote_command::{Failure, Outcome, Request};
 
 mod backend;
+mod clipboard;
 pub(super) mod latency;
 pub(super) mod links;
 pub(super) mod ssh;
@@ -36,7 +37,7 @@ pub(super) struct Selection {
 pub(super) enum Intent {
     Key(TerminalKey, TerminalModifiers),
     Commit(String),
-    Paste(String),
+    PasteClipboard(Option<String>),
     Resize(TerminalGridMetrics),
     Scroll(i32),
     Mouse {
@@ -70,6 +71,7 @@ pub(super) struct Frame {
     pub(super) links: links::WebLinks,
     pub(super) exited: bool,
     pub(super) notice: Option<String>,
+    pub(super) paste_failure: Option<clipboard::Failure>,
     pub(super) forwarding: ForwardingStatus,
     pub(super) title: Option<Arc<str>>,
 }
@@ -266,6 +268,7 @@ async fn run_session(
                         links: links::WebLinks::default(),
                         exited: true,
                         notice: Some(notice),
+                        paste_failure: None,
                         forwarding: ForwardingStatus::default(),
                         title: None,
                     })));
@@ -279,6 +282,8 @@ async fn run_session(
     let mut changed_since_frame = true;
     let mut next_frame = Instant::now();
     let mut notice = None;
+    let mut clipboard = clipboard::Clipboard::default();
+    let mut paste_failure = None;
     let mut forwarding_status = ForwardingStatus::default();
     let mut exited = false;
     let mut title = None;
@@ -322,6 +327,7 @@ async fn run_session(
                     links,
                     exited,
                     notice: notice.clone(),
+                    paste_failure,
                     forwarding: forwarding_status.clone(),
                     title: title.clone(),
                 })));
@@ -339,6 +345,15 @@ async fn run_session(
             }
             foreground = latency.foreground_changed(), if !exited => {
                 shell.set_latency_foreground(foreground);
+            }
+            paste = clipboard.pending.join_next(), if !exited && !clipboard.pending.is_empty() => {
+                if frames.is_closed() { break; }
+                paste_failure = match paste {
+                    Some(Ok(Ok(paste))) => clipboard.finish(paste, &shell, &mut terminal).err(),
+                    Some(Ok(Err(error))) => Some(error),
+                    _ => Some(clipboard::Failure::Image),
+                };
+                changed_since_frame = true;
             }
             outcome = async {
                 match &mut command {
@@ -393,6 +408,16 @@ async fn run_session(
             intent = intents.recv(), if !exited => {
                 let Some(intent) = intent else { break; };
                 match intent {
+                    Intent::PasteClipboard(text) => {
+                        if frames.is_closed() { break; }
+                        // Native clipboard text is already available. Preserve
+                        // its order with later key input in the same queue.
+                        paste_failure = match text {
+                            Some(text) => clipboard.finish(clipboard::Paste::Text(text), &shell, &mut terminal),
+                            None => clipboard.start(&shell),
+                        }.err();
+                        changed_since_frame = true;
+                    }
                     Intent::Forwarding(request, reply) => {
                         shell.forward(request, Some(reply), &mut forwarding);
                         wake_ui();
@@ -468,6 +493,7 @@ async fn run_session(
     wake_ui();
     drop(history);
     shell.shutdown().await;
+    clipboard.shutdown().await;
 }
 
 fn publish_history(history: &watch::Sender<Arc<str>>, terminal: &TerminalModel) {
@@ -495,13 +521,6 @@ fn apply_intent(
         Intent::Commit(text) => terminal
             .encode_text_commit(&text)
             .or_else(|| Some(text.into_bytes())),
-        Intent::Paste(text) => {
-            if let Some(bytes) = terminal.encode_paste(&text) {
-                shell.paste(bytes)?;
-                return Ok(terminal.scroll_to_bottom());
-            }
-            return Ok(false);
-        }
         Intent::Resize(metrics) => {
             let size = metrics.size();
             let changed = terminal.resize(size.columns() as usize, size.rows() as usize);
@@ -525,7 +544,8 @@ fn apply_intent(
             }
             return Ok(false);
         }
-        Intent::Copy { .. }
+        Intent::PasteClipboard(_)
+        | Intent::Copy { .. }
         | Intent::Select { .. }
         | Intent::OpenWebLink { .. }
         | Intent::RemoteCommand(_)

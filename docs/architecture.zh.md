@@ -53,6 +53,8 @@ egui 在启动终端时禁用 Kitty Graphics，并通过传输层的 `TerminalPr
 
 egui 工作区菜单的命令类型定义在 `egui_preview/menu.rs`。macOS 在主线程安装 AppKit 菜单，并通过有界队列提交命令。窗口内菜单共用命令和启用条件。工作区命令复用现有标签和会话操作，Edit 作用于获得焦点的终端或文本框。
 
+`egui_preview/session/clipboard.rs` 响应用户主动粘贴，在阻塞任务池读取剪贴板和编码图片。发起窗格的会话一次处理一项粘贴并持有本地临时 PNG，远端图片复用当前 SSH worker 的有界 SFTP 附件上传。会话按终端当时的粘贴模式编码路径，退出时清理临时文件。
+
 桌面入口向 egui 传递构建信息和已有日志目录。eframe 使用内置 AxSSH PNG 作为原生 viewport 图标，「关于」页复用同一份解码图像。AppKit 和窗口内的「关于」命令都打开该设置页。支持入口由后台任务打开，剪贴板内容仅由版本、构建修订、平台、构建类型和界面信息组成。
 
 macOS 上，egui 预览可以通过 Launch Services 打开应用包，走与 Slint 发行包相同的前台启动路径。eframe 显示主窗口，主窗口获得原生键盘焦点后，初始本地终端接收键盘输入。

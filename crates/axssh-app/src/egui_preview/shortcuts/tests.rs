@@ -85,3 +85,34 @@ fn explicit_paste_keeps_clipboard_text_with_control_held() {
     TerminalKeys::default().restore(&mut input, ctrl, &settings, true);
     assert_eq!(input.events, vec![paste]);
 }
+
+#[test]
+fn missing_clipboard_text_recovers_configured_paste_once() {
+    let modifiers = Modifiers::CTRL | Modifiers::COMMAND | Modifiers::SHIFT;
+    let settings = ShortcutSettings {
+        paste: "Ctrl+Shift+V".into(),
+        ..Default::default()
+    };
+    let release = Event::Key {
+        key: Key::V,
+        physical_key: None,
+        pressed: false,
+        repeat: false,
+        modifiers,
+    };
+    let mut keys = TerminalKeys::default();
+    let mut input = egui::RawInput {
+        events: vec![release.clone()],
+        ..Default::default()
+    };
+    keys.restore(&mut input, modifiers, &settings, false);
+    assert_eq!(
+        input.events,
+        vec![key_press(Key::V, modifiers), release.clone()]
+    );
+
+    let paste = Event::Paste("text".into());
+    input.events = vec![paste.clone(), release.clone()];
+    keys.restore(&mut input, modifiers, &settings, false);
+    assert_eq!(input.events, vec![paste, release]);
+}

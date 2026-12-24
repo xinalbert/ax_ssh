@@ -33,6 +33,7 @@ fn check_ssh_tool_dialog_routing(forwarding: bool) {
         links: Default::default(),
         exited: false,
         notice: None,
+        paste_failure: None,
         forwarding: Default::default(),
         title: None,
     };

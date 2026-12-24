@@ -19,6 +19,7 @@
 ## 当前状态
 
 - `egui` 分支以当前 Slint 工作区为对照开展独立原型。第一阶段覆盖工作区布局和本地 PTY，使用现有颜色、终端模型和传输 worker。 [运行命令与范围](../development.zh.md#egui-工作区预览)
+- egui 已接入本地与 SSH 窗格的剪贴板图片粘贴，原生窗口和真实 Codex 识别待验收。 [协议迁移计划](../egui-migration/terminal-protocols.zh.md)
 - egui 终端已停用 Kitty Graphics，保留 Sixel 和 OSC 1337。SFTP 双栏调用系统默认应用，远端文件使用临时副本，待原生窗口及真实服务器验收。
 - egui 终端已嵌入数学、旧式绘图、汉字及单色 Emoji 回退字体。原生字形裁剪与绘图接缝待验收。 [实施记录](changes/2026/12.md#2026-12-24-egui-终端字体回退)
 - `egui-preview` 可单独启用。会话分组和终端配色留在应用层公共模块，Slint 的编译、生成输入和运行时依赖归默认 `slint-ui` feature。

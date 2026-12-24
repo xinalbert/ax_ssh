@@ -231,6 +231,13 @@ impl TerminalView {
         }
     }
 
+    pub(super) fn paste_from_clipboard(&mut self, text: Option<String>) {
+        if self.menu_editable() && self.send(Intent::PasteClipboard(text)) {
+            self.selection = None;
+            self.selection_reply = None;
+        }
+    }
+
     pub(super) fn select_visible_from_menu(&mut self) {
         let frame = self.session.frames.borrow();
         if let Some(frame) = frame.as_ref().filter(|frame| !frame.exited) {
@@ -446,6 +453,9 @@ impl TerminalView {
         }
         let notice = frame.notice.clone().or_else(|| {
             let locale = super::i18n::Localizer::current(ui.ctx());
+            if let Some(failure) = frame.paste_failure {
+                return Some(locale.text(failure.message()).into_owned());
+            }
             let x11 = match &frame.forwarding.x11 {
                 Some(X11Status::Unavailable(reason)) => {
                     Some(locale.with("ssh-x11-unavailable", [("reason", reason.as_ref().into())]))
@@ -537,7 +547,7 @@ impl TerminalView {
                 }
                 if ui.button(locale.text("menu-paste")).clicked() {
                     response.request_focus();
-                    super::shortcuts::request_paste(ui.ctx(), response.id);
+                    self.paste_from_clipboard(None);
                     ui.close();
                 }
                 if ui
@@ -631,7 +641,7 @@ impl TerminalView {
                 }
             }
             egui::Event::Paste(text) if text.len() <= TERMINAL_PASTE_MAX_BYTES => {
-                self.send(Intent::Paste(text));
+                self.paste_from_clipboard((!text.is_empty()).then_some(text));
             }
             egui::Event::Copy => {
                 if let Some(selection) = self.selection {
@@ -1040,6 +1050,7 @@ mod tests {
             links: Default::default(),
             exited: false,
             notice: None,
+            paste_failure: None,
             forwarding: Default::default(),
             title: None,
         };

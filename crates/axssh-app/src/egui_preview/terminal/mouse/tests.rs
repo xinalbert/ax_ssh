@@ -101,9 +101,21 @@ fn terminal_frame(revision: u64, output: &[u8]) -> Frame {
         links,
         exited: false,
         notice: None,
+        paste_failure: None,
         forwarding: Default::default(),
         title: None,
     }
+}
+
+#[test]
+fn image_only_paste_reaches_only_the_focused_terminal() {
+    let mut fixture = Fixture::new(b"");
+    fixture.run(true, vec![Event::Paste(String::new())]);
+    assert!(matches!(
+        fixture.drain(0).as_slice(),
+        [Intent::PasteClipboard(None)]
+    ));
+    assert!(fixture.drain(1).is_empty());
 }
 
 #[test]

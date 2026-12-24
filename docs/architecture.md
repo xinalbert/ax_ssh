@@ -62,6 +62,8 @@ egui child modules own the sidebar menus, editors and confirmation dialogs. A ba
 
 The egui workspace menu defines typed commands in `egui_preview/menu.rs`. macOS adds AppKit menus on the main thread and delivers commands through a bounded queue. The in-window menu uses the same commands and enablement rules. Workspace commands reuse the existing tab and profile actions, and Edit acts on the focused terminal or text field.
 
+`egui_preview/session/clipboard.rs` reads the clipboard and encodes images on the blocking pool for a user-initiated terminal paste. The originating session holds one paste at a time and owns local temporary PNGs. It reuses the current SSH worker's bounded SFTP attachment upload for remote images. The session encodes the resulting path for its live terminal's paste mode and releases the temporary files on shutdown.
+
 The desktop entry passes build metadata and the existing log directory to egui. eframe receives the bundled AxSSH PNG as the native viewport icon, and the About page uses the same decoded image. The AppKit and in-window About commands open that Settings page. A background task opens support destinations, and the clipboard payload is built only from version, revision, platform, build type and interface.
 
 On macOS, the preview can start as an application bundle through Launch Services, the same foreground launch path as the Slint release bundle. eframe presents the main window, and the initial local terminal takes widget focus when the window receives native keyboard focus.

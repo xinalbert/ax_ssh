@@ -38,9 +38,9 @@ async fn preview_publishes_local_pty_output_and_releases_worker_on_close() {
     assert_eq!(wakes.load(Ordering::Relaxed), 1);
     session
         .intents
-        .send(Intent::Commit(
+        .send(Intent::PasteClipboard(Some(
             "printf '%s%s\\n' axssh- \"$TERM_PROGRAM\"".into(),
-        ))
+        )))
         .await
         .unwrap();
     session

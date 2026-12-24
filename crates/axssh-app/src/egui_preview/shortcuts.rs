@@ -85,6 +85,16 @@ impl ViewportInput {
             let modifiers = ctx.input_for(input.viewport_id, |state| state.modifiers);
             self.keys
                 .restore(input, modifiers, settings, explicit_paste);
+            if explicit_paste
+                && !input
+                    .events
+                    .iter()
+                    .any(|event| matches!(event, Event::Paste(_)))
+            {
+                // eframe's RequestPaste only returns text. Give the focused
+                // terminal a chance to read an image when there was no text.
+                input.events.push(Event::Paste(String::new()));
+            }
         } else {
             self.keys.saw_v_press = false;
         }
@@ -139,12 +149,11 @@ impl TerminalKeys {
                     ..
                 } if !std::mem::take(&mut self.saw_v_press)
                     && modifiers.command
-                    && modifiers.ctrl
-                    && !modifiers.mac_cmd
-                    && !paste.is_some_and(|shortcut| matches(shortcut, Key::V, *modifiers)) =>
+                    && (paste.is_some_and(|shortcut| matches(shortcut, Key::V, *modifiers))
+                        || modifiers.ctrl && !modifiers.mac_cmd) =>
                 {
-                    // Empty clipboard reads produce no paste event. Recover Ctrl+V
-                    // from its release if the control modifier is still held.
+                    // Image-only clipboard reads produce no text event. Recover
+                    // the configured paste shortcut or a literal Ctrl+V.
                     recovered_presses.push((kept - 1, key_press(Key::V, *modifiers)));
                     return true;
                 }

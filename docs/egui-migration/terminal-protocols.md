@@ -2,6 +2,8 @@
 
 # egui Terminal Protocols and Codex Image Compatibility
 
+Clipboard image paste is implemented in the preview. Native local and SSH Codex acceptance is pending.
+
 | Order | Work | Acceptance |
 | --- | --- | --- |
 | 1 | Paste clipboard images from a shortcut, the Edit menu, or the terminal context menu. Reuse private PNG files and SSH attachment uploads, then paste the path into the initiating pane. | Cover text, images, and upload failure. In native windows, attach a screenshot to local and remote Codex. Check split panes, detached windows, disconnect, and temporary file cleanup. |

@@ -831,19 +831,19 @@ pub(super) fn edit_from_menu(
     command: Command,
 ) {
     ctx.memory_mut(|memory| memory.request_focus(focus));
-    if command == Paste {
-        shortcuts::request_paste(ctx, focus);
-        return;
-    }
     if let Some(tab) = tab
         && let super::TabView::Terminal(panes) = &mut tab.view
         && let Some(view) = panes.target_mut(focus)
     {
-        if command == Copy {
-            view.copy_from_menu();
-        } else {
-            view.select_visible_from_menu();
+        match command {
+            Copy => view.copy_from_menu(),
+            Paste => view.paste_from_clipboard(None),
+            _ => view.select_visible_from_menu(),
         }
+        return;
+    }
+    if command == Paste {
+        shortcuts::request_paste(ctx, focus);
         return;
     }
 
