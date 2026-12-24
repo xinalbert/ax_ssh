@@ -6,6 +6,8 @@
 
 ## 实施顺序
 
+终端协议和 Codex 图片兼容性按[专项计划](terminal-protocols.zh.md)分步实施。
+
 [egui 菜单对齐计划](menu-parity.zh.md) 记录了待对齐的 Slint 菜单流程及各步验收条件。
 
 先做 E0 和 E1，让预览能准确声明终端能力，并在 egui 内完成新建服务器到连接的全流程。随后推进 E2 和 E3。E4 的文件操作可在 E1 的连接与权限流程稳定后推进，终端文件链接联调需要 E2 的链接交互。E2 已接入终端右键复制、粘贴和选择可见文本，并用 egui Painter 绘制终端图像，待原生验收。后续将实施和验收结果记入 [项目实施记录](../project-implementation-tracker/current.md)。

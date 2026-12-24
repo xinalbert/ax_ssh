@@ -6,6 +6,8 @@ As of 2026-12-21, egui supports local PTYs, saved SSH sessions, and independent 
 
 ## Implementation Order
 
+The [terminal protocol plan](terminal-protocols.md) tracks Codex image compatibility and the remaining terminal protocol work.
+
 The [egui menu parity plan](menu-parity.md) tracks the remaining Slint menu workflows and their acceptance criteria.
 
 Start with E0 and E1 so that the preview reports accurate terminal capabilities and can create and connect to a server entirely in egui. Follow with E2 and E3. E4 file operations can proceed once the E1 connection and authorization workflows are stable. Terminal file links also need the E2 link interaction. E2 has started with Copy, Paste and Select visible text in the terminal context menu. Terminal images now use egui Painter. Native acceptance is pending. Record implementation and acceptance in the [project tracker](../project-implementation-tracker/current.md).
