@@ -242,7 +242,13 @@ impl State {
             match command {
                 Command::Copy | Command::Paste | Command::SelectAll => {
                     if let Some(focus) = focus {
-                        menu::edit_from_menu(&ctx, Some(tab), focus, command);
+                        menu::edit_from_menu(
+                            &ctx,
+                            Some(tab),
+                            focus,
+                            command,
+                            appearance.copy_selection_on_select,
+                        );
                     }
                 }
                 Command::Fullscreen => ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(

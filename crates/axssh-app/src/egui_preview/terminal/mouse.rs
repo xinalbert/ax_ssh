@@ -18,7 +18,17 @@ pub(super) struct State {
     pub(super) link_hover: Option<(usize, usize)>,
     scroll: Vec2,
     wheel_to_program: bool,
-    pub(super) remote_right: bool,
+    pub(super) right_click: RightClick,
+}
+
+#[derive(Default, PartialEq, Eq)]
+pub(super) enum RightClick {
+    #[default]
+    Menu,
+    Clipboard {
+        paste_only: bool,
+    },
+    Program,
 }
 
 struct LinkPress {
@@ -153,7 +163,7 @@ impl TerminalView {
             )
         });
         if !right_down && !right_released {
-            self.mouse.remote_right = false;
+            self.mouse.right_click = RightClick::Menu;
         }
         if let Some((revision, reply)) = &mut self.selection_reply {
             match reply.try_recv() {
@@ -247,6 +257,23 @@ impl TerminalView {
                             held.modifiers = modifiers(mods, held.consume_alt);
                             held.release();
                         }
+                        if pressed_button == PointerButton::Secondary
+                            && let RightClick::Clipboard { paste_only } = self.mouse.right_click
+                            && response.secondary_clicked()
+                            && hit(next)
+                        {
+                            response.request_focus();
+                            if self.selection.is_some() && !paste_only {
+                                if self.copy_selection(frame.revision) {
+                                    self.selection = None;
+                                }
+                            } else {
+                                crate::egui_preview::shortcuts::request_paste(
+                                    ui.ctx(),
+                                    response.id,
+                                );
+                            }
+                        }
                         if pressed_button == PointerButton::Primary
                             && let Some(start) = self.mouse.local_drag.take()
                         {
@@ -279,7 +306,18 @@ impl TerminalView {
                         continue;
                     }
                     if pressed_button == PointerButton::Secondary {
-                        self.mouse.remote_right = forwards_button(mods);
+                        self.mouse.right_click = if forwards_button(mods) {
+                            RightClick::Program
+                        } else if !mods.shift
+                            && (settings.right_click_copy_or_paste
+                                || settings.copy_selection_on_select)
+                        {
+                            RightClick::Clipboard {
+                                paste_only: settings.copy_selection_on_select,
+                            }
+                        } else {
+                            RightClick::Menu
+                        };
                     }
                     if pressed_button == PointerButton::Primary
                         && self.mouse.held.is_none()
@@ -448,8 +486,8 @@ impl TerminalView {
     }
 
     fn copy_mouse_selection(&mut self, revision: u64, settings: &AppearanceSettings) {
-        if settings.copy_selection_on_select && self.selection.is_some() {
-            self.input(Event::Copy, revision);
+        if settings.copy_selection_on_select {
+            self.copy_selection(revision);
         }
     }
 }

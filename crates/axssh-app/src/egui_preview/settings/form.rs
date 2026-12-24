@@ -207,6 +207,19 @@ pub(super) fn show(
                     &mut draft.terminal.scrollback_lines,
                     config::MIN_SCROLLBACK_LINES..=config::MAX_SCROLLBACK_LINES,
                 );
+                form.group("settings-terminal-mouse");
+                form.toggle(
+                    "settings-local-selection-priority",
+                    &mut draft.appearance.terminal_mouse_local_selection_priority,
+                );
+                form.toggle(
+                    "settings-right-click-copy-or-paste",
+                    &mut draft.appearance.right_click_copy_or_paste,
+                );
+                form.toggle(
+                    "settings-copy-selection-on-select",
+                    &mut draft.appearance.copy_selection_on_select,
+                );
             }
             Page::X11 => {
                 let settings = &mut draft.x11;

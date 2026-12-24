@@ -72,6 +72,9 @@ pub(super) fn save(
         appearance.terminal_semantic_highlighting,
         appearance.terminal_cursor_blink,
         appearance.bright_bold_text,
+        appearance.terminal_mouse_local_selection_priority,
+        appearance.right_click_copy_or_paste,
+        appearance.copy_selection_on_select,
         workspace.sidebar_width,
         workspace.tab_width,
         workspace.session_mask_character,
@@ -149,6 +152,43 @@ fn merge<T: Clone + PartialEq>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saves_terminal_mouse_preferences_with_other_clipboard_changes() {
+        let temp = tempfile::tempdir().unwrap();
+        let config = ConfigStore::new(temp.path().join("sessions.json"));
+        let mut store = config.load().unwrap();
+        let original = store.settings.clone();
+        store.settings.appearance.copy_selection_on_select = true;
+        config.save(&store).unwrap();
+
+        let mut draft = original.clone();
+        draft.appearance.right_click_copy_or_paste = true;
+        draft.appearance.terminal_mouse_local_selection_priority = true;
+        let saved = save(&config, &original, draft).unwrap();
+        assert!(saved.settings.appearance.right_click_copy_or_paste);
+        assert!(
+            saved
+                .settings
+                .appearance
+                .terminal_mouse_local_selection_priority
+        );
+        assert!(saved.settings.appearance.copy_selection_on_select);
+        assert_eq!(config.load().unwrap().settings, saved.settings);
+
+        let mut draft = saved.settings.clone();
+        draft.appearance.copy_selection_on_select = false;
+        let updated = save(&config, &saved.settings, draft).unwrap();
+        assert!(
+            !config
+                .load()
+                .unwrap()
+                .settings
+                .appearance
+                .copy_selection_on_select
+        );
+        assert!(updated.settings.appearance.right_click_copy_or_paste);
+    }
 
     #[test]
     fn saves_normalized_sftp_filter_patterns_and_merges_independent_flags() {

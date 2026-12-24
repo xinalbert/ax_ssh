@@ -17,6 +17,7 @@ struct Fixture {
     settings: AppearanceSettings,
     panes: [(TerminalView, mpsc::Receiver<Intent>); 2],
     frames: [tokio::sync::watch::Sender<Option<std::sync::Arc<Frame>>>; 2],
+    requested_paste: bool,
     time: f64,
 }
 
@@ -36,6 +37,7 @@ impl Fixture {
             settings: AppearanceSettings::default(),
             panes: [(left, left_intents), (right, right_intents)],
             frames: [left_frame, right_frame],
+            requested_paste: false,
             time: 0.0,
         };
         crate::egui_preview::configure_fonts(&fixture.ctx);
@@ -72,6 +74,9 @@ impl Fixture {
                 }
             },
         );
+        self.requested_paste = output.viewport_output[&egui::ViewportId::ROOT]
+            .commands
+            .contains(&egui::ViewportCommand::RequestPaste);
         output.textures_delta.clear();
     }
 
@@ -446,6 +451,104 @@ fn right_click_uses_the_program_or_local_menu() {
     }
     assert!(fixture.menu_open(0));
     assert!(fixture.drain(0).is_empty());
+}
+
+#[test]
+fn right_click_copies_selection_and_pastes_in_the_clicked_pane() {
+    let mut fixture = Fixture::new(b"terminal output");
+    fixture.settings.right_click_copy_or_paste = true;
+    let selection = Selection {
+        start: (0, 0),
+        end: (0, 8),
+    };
+    fixture.panes[0].0.selection = Some(selection);
+    let button = PointerButton::Secondary;
+    for pressed in [true, false] {
+        fixture.run(true, vec![click(button, LEFT, pressed, Modifiers::NONE)]);
+    }
+    assert!(!fixture.menu_open(0));
+    assert!(!fixture.requested_paste);
+    assert!(matches!(
+        fixture.drain(0).as_slice(),
+        [Intent::Copy { selection: copied, .. }] if copied.start == selection.start && copied.end == selection.end
+    ));
+    assert!(fixture.panes[0].0.selection.is_none());
+
+    fixture.run(true, vec![Event::PointerMoved(RIGHT)]);
+    for pressed in [true, false] {
+        fixture.run(true, vec![click(button, RIGHT, pressed, Modifiers::NONE)]);
+    }
+    assert!(fixture.requested_paste);
+    assert!(!fixture.menu_open(1));
+    fixture.run(true, vec![Event::Paste("clipboard".into())]);
+    assert!(fixture.drain(0).is_empty());
+    assert!(
+        matches!(fixture.drain(1).as_slice(), [Intent::PasteClipboard(Some(text))] if text == "clipboard")
+    );
+}
+
+#[test]
+fn copy_on_select_pastes_with_a_selection_and_shift_keeps_the_menu() {
+    let mut fixture = Fixture::new(b"terminal output");
+    fixture.settings.copy_selection_on_select = true;
+    fixture.panes[0].0.select_visible_from_menu(true);
+    assert!(matches!(fixture.drain(0).as_slice(), [Intent::Copy { .. }]));
+    assert!(fixture.panes[0].0.selection.is_some());
+
+    let button = PointerButton::Secondary;
+    for pressed in [true, false] {
+        fixture.run(true, vec![click(button, LEFT, pressed, Modifiers::NONE)]);
+    }
+    assert!(fixture.requested_paste);
+    assert!(fixture.drain(0).is_empty());
+    fixture.run(true, vec![Event::Paste("clipboard".into())]);
+    assert!(fixture.panes[0].0.selection.is_none());
+    assert!(matches!(
+        fixture.drain(0).as_slice(),
+        [Intent::PasteClipboard(_)]
+    ));
+
+    for pressed in [true, false] {
+        fixture.run(true, vec![click(button, LEFT, pressed, Modifiers::SHIFT)]);
+    }
+    assert!(fixture.menu_open(0));
+    assert!(!fixture.requested_paste);
+    assert!(fixture.drain(0).is_empty());
+}
+
+#[test]
+fn right_click_clipboard_respects_mouse_reporting_and_the_press_origin() {
+    let mut fixture = Fixture::new(b"\x1b[?1000h");
+    fixture.settings.right_click_copy_or_paste = true;
+    let button = PointerButton::Secondary;
+    for (local_first, mods) in [(false, Modifiers::NONE), (true, Modifiers::ALT)] {
+        fixture.settings.terminal_mouse_local_selection_priority = local_first;
+        fixture.run(true, vec![click(button, LEFT, true, mods)]);
+        fixture.run(true, vec![click(button, LEFT, false, Modifiers::NONE)]);
+        assert!(!fixture.requested_paste);
+        assert!(matches!(
+            fixture.drain(0).as_slice(),
+            [Intent::Mouse { .. }, Intent::Mouse { .. }]
+        ));
+    }
+    fixture.run(true, vec![click(button, LEFT, true, Modifiers::NONE)]);
+    fixture.run(
+        true,
+        vec![
+            Event::PointerMoved(RIGHT),
+            click(button, RIGHT, false, Modifiers::NONE),
+        ],
+    );
+    assert!(!fixture.requested_paste);
+    assert!(!fixture.menu_open(1));
+    assert!(fixture.drain(0).is_empty());
+    assert!(fixture.drain(1).is_empty());
+
+    for pressed in [true, false] {
+        fixture.run(true, vec![click(button, RIGHT, pressed, Modifiers::NONE)]);
+    }
+    assert!(fixture.requested_paste);
+    assert!(!fixture.menu_open(1));
 }
 
 #[test]

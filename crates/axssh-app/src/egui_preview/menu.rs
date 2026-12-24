@@ -810,7 +810,8 @@ impl super::Workspace {
             }
             Copy | Paste | SelectAll => {
                 if let Some(id) = focus {
-                    edit_from_menu(ctx, self.active_tab_mut(), id, command);
+                    let copy_on_select = self.settings.appearance.copy_selection_on_select;
+                    edit_from_menu(ctx, self.active_tab_mut(), id, command, copy_on_select);
                 }
             }
         }
@@ -829,6 +830,7 @@ pub(super) fn edit_from_menu(
     tab: Option<&mut super::Tab>,
     focus: Id,
     command: Command,
+    copy_on_select: bool,
 ) {
     ctx.memory_mut(|memory| memory.request_focus(focus));
     if let Some(tab) = tab
@@ -838,7 +840,7 @@ pub(super) fn edit_from_menu(
         match command {
             Copy => view.copy_from_menu(),
             Paste => view.paste_from_clipboard(None),
-            _ => view.select_visible_from_menu(),
+            _ => view.select_visible_from_menu(copy_on_select),
         }
         return;
     }

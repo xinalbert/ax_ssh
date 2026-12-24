@@ -238,12 +238,19 @@ impl TerminalView {
         }
     }
 
-    pub(super) fn select_visible_from_menu(&mut self) {
+    pub(super) fn select_visible_from_menu(&mut self, copy_on_select: bool) {
         let frame = self.session.frames.borrow();
         if let Some(frame) = frame.as_ref().filter(|frame| !frame.exited) {
             self.selection =
                 visible_selection(frame.terminal.lines.len(), frame.terminal.max_columns);
             self.last_frame = frame.revision;
+        } else {
+            return;
+        }
+        drop(frame);
+        self.selection_reply = None;
+        if copy_on_select {
+            self.copy_selection(self.last_frame);
         }
     }
 
@@ -531,7 +538,7 @@ impl TerminalView {
         if !was_open {
             self.handle_mouse(ui, response, frame, grid, settings);
         }
-        let menu = if was_open || !self.mouse.remote_right {
+        let menu = if was_open || self.mouse.right_click == mouse::RightClick::Menu {
             response.context_menu(|ui| {
                 let locale = super::i18n::Localizer::current(ui.ctx());
                 if ui
@@ -558,8 +565,7 @@ impl TerminalView {
                     .clicked()
                 {
                     response.request_focus();
-                    self.selection =
-                        visible_selection(frame.terminal.lines.len(), frame.terminal.max_columns);
+                    self.select_visible_from_menu(settings.copy_selection_on_select);
                     ui.close();
                 }
                 if self.can_run_remote_command() {
@@ -644,16 +650,7 @@ impl TerminalView {
                 self.paste_from_clipboard((!text.is_empty()).then_some(text));
             }
             egui::Event::Copy => {
-                if let Some(selection) = self.selection {
-                    let (reply, receive) = oneshot::channel();
-                    if self.send(Intent::Copy {
-                        revision,
-                        selection,
-                        reply,
-                    }) {
-                        self.clipboard = Some(receive);
-                    }
-                }
+                self.copy_selection(revision);
             }
             egui::Event::Key {
                 key,
@@ -677,6 +674,22 @@ impl TerminalView {
             }
             _ => {}
         }
+    }
+
+    fn copy_selection(&mut self, revision: u64) -> bool {
+        let Some(selection) = self.selection else {
+            return false;
+        };
+        let (reply, receive) = oneshot::channel();
+        if self.send(Intent::Copy {
+            revision,
+            selection,
+            reply,
+        }) {
+            self.clipboard = Some(receive);
+            return true;
+        }
+        false
     }
 
     fn paint_rows(
