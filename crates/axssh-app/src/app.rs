@@ -97,7 +97,7 @@ mod sftp_paths;
 mod software_presentation;
 mod ssh_tools;
 mod state;
-mod system_icons;
+use crate::system_icons;
 mod terminal_bridge;
 mod terminal_media;
 mod terminal_presentation;

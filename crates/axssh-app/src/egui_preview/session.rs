@@ -249,6 +249,7 @@ async fn run_session(
     let peer = connection
         .as_ref()
         .map(|(_, endpoint)| endpoint.host.as_str());
+    let mut system_probe = None;
     let mut shell = match launch {
         Launch::Local => Backend::local(options.settings.local_shell, size),
         Launch::Ssh(job) => {
@@ -265,6 +266,7 @@ async fn run_session(
                 .await
             {
                 Ok(connection) => {
+                    system_probe = connection.system_probe;
                     connection
                         .worker
                         .set_latency_foreground(latency.foreground());
@@ -408,6 +410,12 @@ async fn run_session(
                     }
                     Some(Event::X11(status)) => forwarding_status.x11 = Some(status),
                     Some(Event::AgentUnavailable) => forwarding_status.agent_unavailable = true,
+                    Some(Event::SystemRelease(release)) => {
+                        if let Some(probe) = system_probe.take() {
+                            probe.complete(release.as_deref());
+                        }
+                        continue;
+                    }
                     Some(Event::Finished(reason)) => {
                         notice = Some(reason);
                         exited = true;

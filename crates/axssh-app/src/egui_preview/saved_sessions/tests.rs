@@ -9,7 +9,10 @@ fn save_and_connect_hands_off_only_the_persisted_profile_once() {
     let mut saved = SavedSessions::new(config.clone());
     let ctx = egui::Context::default();
     let (send, receive) = oneshot::channel();
-    saved.pending = Some(receive);
+    saved.pending = Some(Pending {
+        result: receive,
+        show_progress: true,
+    });
     let profile = SessionProfile::new("Database", "db.example.test", "alice");
     let save = |profile: SessionProfile, connect| {
         Operation::SaveServer {
@@ -34,7 +37,10 @@ fn save_and_connect_hands_off_only_the_persisted_profile_once() {
 
     let ordinary = SessionProfile::new("Web", "web.example.test", "bob");
     let (send, receive) = oneshot::channel();
-    saved.pending = Some(receive);
+    saved.pending = Some(Pending {
+        result: receive,
+        show_progress: true,
+    });
     assert!(send.send(save(ordinary.clone(), false)).is_ok());
     assert!(saved.poll(&mut sidebar, &ctx).is_none());
     assert_eq!(sidebar.profile(ordinary.id), Some(&ordinary));
@@ -50,7 +56,10 @@ fn save_and_connect_hands_off_only_the_persisted_profile_once() {
     let error = result.err().unwrap();
     assert_eq!(error.to_string(), "could not save sessions");
     let (send, receive) = oneshot::channel();
-    saved.pending = Some(receive);
+    saved.pending = Some(Pending {
+        result: receive,
+        show_progress: true,
+    });
     saved.dialog = Some(Dialog::Server(Box::new(ProfileEditor::new(String::new()))));
     assert!(send.send(Err(error)).is_ok());
     assert!(saved.poll(&mut sidebar, &ctx).is_none());
@@ -274,7 +283,7 @@ async fn importing_copied_server_consumes_only_the_requested_paste() {
     let Outcome::Updated {
         sidebar,
         connect: None,
-    } = saved.pending.take().unwrap().await.unwrap().unwrap()
+    } = saved.pending.take().unwrap().result.await.unwrap().unwrap()
     else {
         panic!("import must update the saved server list");
     };
@@ -442,7 +451,10 @@ fn openssh_drop_invalidates_preview_and_escape_leaves_sessions_unsaved() {
     let result = Operation::PreviewOpenSsh(path).execute(&config);
     let (send, receive) = oneshot::channel();
     assert!(send.send(result).is_ok());
-    saved.pending = Some(receive);
+    saved.pending = Some(Pending {
+        result: receive,
+        show_progress: true,
+    });
     assert!(saved.poll(&mut sidebar, &ctx).is_none());
     let Some(openssh::Dialog::Select(selection)) = &saved.openssh else {
         panic!("expected an OpenSSH dialog");

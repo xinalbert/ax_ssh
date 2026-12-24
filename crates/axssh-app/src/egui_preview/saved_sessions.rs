@@ -15,6 +15,7 @@ use uuid::Uuid;
 
 use super::controls::{self, DialogAction};
 use super::sidebar::{Management, Sidebar};
+use super::system_detection::Detection;
 use crate::credential_tasks::remove_password;
 use crate::session_transfer::{
     MAX_SESSION_TRANSFER_BYTES, SessionImportMode, duplicate_group, duplicate_profile,
@@ -32,9 +33,14 @@ pub(super) struct SavedSessions {
     dialog: Option<Dialog>,
     openssh: Option<openssh::Dialog>,
     error: Option<String>,
-    pending: Option<oneshot::Receiver<Result<Outcome>>>,
+    pending: Option<Pending>,
     importing_clipboard: bool,
     focus_name: bool,
+}
+
+struct Pending {
+    result: oneshot::Receiver<Result<Outcome>>,
+    show_progress: bool,
 }
 
 enum Dialog {
@@ -72,6 +78,7 @@ enum Operation {
     PreviewOpenSsh(PathBuf),
     ImportOpenSsh(Arc<OpenSshImport>),
     SaveForwarding(super::forwarding::Change),
+    SaveSystems(Vec<Detection>),
 }
 
 enum Outcome {
@@ -80,6 +87,7 @@ enum Outcome {
         connect: Option<Uuid>,
     },
     Clipboard(String),
+    SystemsSaved(Option<Box<Sidebar>>),
     InvalidImport,
     OpenSshPreview(OpenSshImport),
     OpenSshImported {
@@ -265,6 +273,21 @@ impl SavedSessions {
         }
     }
 
+    pub(super) fn save_systems(
+        &mut self,
+        detections: Vec<Detection>,
+        ctx: &egui::Context,
+        runtime: &Handle,
+        credential_access: &Arc<Semaphore>,
+    ) {
+        self.submit(
+            Operation::SaveSystems(detections),
+            ctx,
+            runtime,
+            credential_access,
+        );
+    }
+
     fn submit(
         &mut self,
         operation: Operation,
@@ -278,7 +301,10 @@ impl SavedSessions {
             .credential_to_remove()
             .map(|_| credential_access.clone());
         let (send, receive) = oneshot::channel();
-        self.pending = Some(receive);
+        self.pending = Some(Pending {
+            result: receive,
+            show_progress: !matches!(operation, Operation::SaveSystems(_)),
+        });
         self.error = None;
         runtime.spawn(async move {
             let result = async {
@@ -315,7 +341,7 @@ impl SavedSessions {
         ctx: &egui::Context,
     ) -> Option<SessionProfile> {
         let pending = self.pending.as_mut()?;
-        let result = match pending.try_recv() {
+        let result = match pending.result.try_recv() {
             Ok(result) => result,
             Err(oneshot::error::TryRecvError::Empty) => return None,
             Err(error) => Err(error).context("saved-session operation ended early"),
@@ -333,6 +359,16 @@ impl SavedSessions {
             }) => {
                 sidebar.replace_profiles(*updated, ctx);
                 self.openssh = Some(openssh::Dialog::Imported(count));
+            }
+            Ok(Outcome::SystemsSaved(updated)) => {
+                if let Some(updated) = updated {
+                    sidebar.replace_profiles(*updated, ctx);
+                    for viewport in
+                        ctx.input(|input| input.raw.viewports.keys().copied().collect::<Vec<_>>())
+                    {
+                        ctx.request_repaint_of(viewport);
+                    }
+                }
             }
             Ok(Outcome::Clipboard(text)) => {
                 self.dialog = None;
@@ -379,7 +415,10 @@ impl SavedSessions {
         let locale = super::i18n::Localizer::current(ctx);
         let backdrop = egui::Color32::from_black_alpha(100);
         let id = egui::Id::new("saved-session-dialog");
-        if self.pending.is_some() {
+        if let Some(pending) = &self.pending {
+            if !pending.show_progress {
+                return;
+            }
             if ctx.input(|input| input.viewport().close_requested()) {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             }
@@ -605,6 +644,16 @@ impl Operation {
         if let Self::PreviewOpenSsh(path) = &self {
             return Ok(Outcome::OpenSshPreview(read_openssh_import(path)?));
         }
+        if let Self::SaveSystems(detections) = &self {
+            let result = super::system_detection::save(config, detections);
+            return Ok(Outcome::SystemsSaved(match result {
+                Ok(updated) => updated.map(Box::new),
+                Err(error) => {
+                    tracing::warn!(%error, "could not save detected SSH system");
+                    None
+                }
+            }));
+        }
         let mut store = config.load().context("could not read saved sessions")?;
         let remove_credential = self.credential_to_remove().and_then(|profile| {
             let ssh = profile.ssh()?;
@@ -747,7 +796,10 @@ impl Operation {
                 change.original.as_ref(),
                 change.replacement.clone(),
             )?,
-            Self::CopyGroup(_) | Self::CopyServer(_) | Self::PreviewOpenSsh(_) => {
+            Self::CopyGroup(_)
+            | Self::CopyServer(_)
+            | Self::PreviewOpenSsh(_)
+            | Self::SaveSystems(_) => {
                 anyhow::bail!("read-only operation does not modify the store");
             }
         }

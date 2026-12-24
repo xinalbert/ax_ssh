@@ -159,6 +159,12 @@ impl server::Handler for EchoShell {
         session: &mut server::Session,
     ) -> Result<(), Self::Error> {
         match command {
+            command if command.starts_with(b"if [ -r /etc/os-release ];") => {
+                session.channel_success(channel)?;
+                session.data(channel, b"macOS 15.7.7\n".to_vec())?;
+                session.exit_status_request(channel, 0)?;
+                session.close(channel)?;
+            }
             b"fixture-output" => {
                 session.channel_success(channel)?;
                 session.data(channel, b"fixture stdout".to_vec())?;
@@ -259,7 +265,12 @@ async fn saved_ssh_profile_runs_a_shell_and_remote_commands_until_close() {
     });
 
     let workers = Arc::new(Semaphore::new(1));
-    let (job, mut ui) = prepare(profile, Arc::new(Semaphore::new(1))).unwrap();
+    let mut detections = crate::egui_preview::system_detection::Inbox::default();
+    let profile_id = profile.id;
+    let context = eframe::egui::Context::default();
+    let probe = detections.probe(&profile, &context).unwrap();
+    let (mut job, mut ui) = prepare(profile, Arc::new(Semaphore::new(1))).unwrap();
+    job.system_probe = Some(probe);
     let mut session = Session::start(
         &tokio::runtime::Handle::current(),
         workers.clone().try_acquire_owned().unwrap(),
@@ -316,6 +327,20 @@ async fn saved_ssh_profile_runs_a_shell_and_remote_commands_until_close() {
     })
     .await
     .expect("SSH terminal round trip");
+
+    let (id, detected) = timeout(Duration::from_secs(5), async {
+        loop {
+            if let Some(detection) = detections.take_ready().pop() {
+                break detection;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("authenticated release probe");
+    assert_eq!(id, profile_id);
+    assert_eq!(detected.release(), "macOS 15.7.7");
+    assert_eq!(detected.icon_id(), Some("macos-15"));
 
     let restored_port = timeout(Duration::from_secs(5), async {
         loop {

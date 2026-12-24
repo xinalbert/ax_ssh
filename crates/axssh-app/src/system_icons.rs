@@ -67,7 +67,7 @@ fn discover_macos_platform() -> &'static str {
         .unwrap_or("macos")
 }
 
-// Called only from the startup blocking worker; UI mappings read the cache.
+// Called during startup outside the event loop; UI mappings read the cache.
 #[cfg(target_os = "linux")]
 pub(super) fn discover_local_platform() -> &'static str {
     LOCAL_PLATFORM.get_or_init(|| {
@@ -237,7 +237,7 @@ fn macos_platform(product: &str) -> &'static str {
 }
 
 fn versioned_platform(family: &str, matches_alias: impl Fn(&str) -> bool) -> Option<&'static str> {
-    ax_ssh::config::system_icon_choices()
+    axssh_config::config::system_icon_choices()
         .iter()
         .filter(|icon| icon.family == family && icon.id != family && icon.id != "windows-server")
         .flat_map(|icon| icon.aliases.iter().map(move |alias| (icon.id, *alias)))
@@ -248,12 +248,19 @@ fn versioned_platform(family: &str, matches_alias: impl Fn(&str) -> bool) -> Opt
 
 // Older automatic caches can refine their artwork using the stored release.
 pub(super) fn platform_for_detection(
-    system: &ax_ssh::config::SystemDetection,
+    system: &axssh_config::config::SystemDetection,
 ) -> Option<&'static str> {
-    let icon = system.icon_id().and_then(ax_ssh::config::system_icon_id)?;
+    let icon = system
+        .icon_id()
+        .and_then(axssh_config::config::system_icon_id)?;
     if matches!(
         icon,
-        "windows" | "macos" | "opensuse-leap" | "opensuse-tumbleweed" | "ubuntu-studio"
+        "windows"
+            | "windows-server"
+            | "macos"
+            | "opensuse-leap"
+            | "opensuse-tumbleweed"
+            | "ubuntu-studio"
     ) {
         let refined = platform_for_release(system.release());
         if refined
@@ -327,7 +334,7 @@ mod tests {
 
     #[test]
     fn older_linux_icon_caches_refine_without_mutating_the_detection() {
-        use ax_ssh::config::{SessionProfile, SystemDetection};
+        use axssh_config::config::{SessionProfile, SystemDetection};
 
         let profile = SessionProfile::new("Server", "server.example", "alice");
         for (release, icon, expected) in [
@@ -418,6 +425,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "slint-ui")]
     #[test]
     fn classic_windows_flag_decodes_without_fonts_or_a_native_window() {
         let path = std::path::Path::new(env!("AXSSH_REPO_ROOT"))
@@ -429,11 +437,12 @@ mod tests {
         assert!(pixels.as_slice().iter().any(|pixel| pixel.a == 0));
     }
 
+    #[cfg(feature = "slint-ui")]
     #[test]
     fn macos_release_icons_decode_with_color_and_transparency() {
         let root =
             std::path::Path::new(env!("AXSSH_REPO_ROOT")).join("assets/os-icons/macos/releases");
-        for icon in ax_ssh::config::system_icon_choices()
+        for icon in axssh_config::config::system_icon_choices()
             .iter()
             .filter(|icon| icon.id.starts_with("macos-"))
         {

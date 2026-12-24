@@ -206,7 +206,7 @@ def main() -> int:
     try:
         icons = load_catalog(PROJECT_ROOT)
         outputs = {
-            "crates/axssh-app/src/app/system_icons/catalog.rs": rust_catalog(icons),
+            "crates/axssh-app/src/system_icons/catalog.rs": rust_catalog(icons),
             "crates/axssh-config/src/config/system_icons/catalog.rs": domain_catalog(icons),
             "crates/axssh-app/src/egui_preview/sidebar/icons/catalog.rs": egui_icons(icons),
             "crates/axssh-app/ui/components/system-platform-icon.slint": slint_icons(icons),

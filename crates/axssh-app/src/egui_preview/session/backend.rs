@@ -23,6 +23,7 @@ pub(super) enum Event {
     Latency(Observation),
     X11(X11Status),
     AgentUnavailable,
+    SystemRelease(Option<String>),
 }
 
 pub(super) struct RemoteCommand {
@@ -180,6 +181,9 @@ impl Backend {
                 },
                 Self::Ssh(_, events) => match events.recv().await? {
                     SshSessionEvent::Output(chunk) => return Some(Event::Output(chunk)),
+                    SshSessionEvent::SystemRelease(release) => {
+                        return Some(Event::SystemRelease(release));
+                    }
                     SshSessionEvent::ShellExited => {
                         return Some(Event::Finished("Remote shell exited.".into()));
                     }

@@ -34,6 +34,7 @@ mod sftp;
 mod shortcuts;
 mod sidebar;
 mod ssh_prompt;
+mod system_detection;
 mod tab_bar;
 mod terminal;
 mod workspace;
@@ -60,6 +61,8 @@ pub fn run(log_directory: PathBuf, version: &'static str, revision: &'static str
     let checkpoint_config = workspace::checkpoint_config(&config);
     let startup = workspace::load_checkpoint(&checkpoint_config);
     let recent_workspaces = store.recent_workspace_paths().to_vec();
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    crate::system_icons::discover_local_platform();
     let mut sidebar = Sidebar::new(&store);
     sidebar.load_icons();
     let settings = store.settings;
@@ -112,6 +115,7 @@ pub fn run(log_directory: PathBuf, version: &'static str, revision: &'static str
                 settings,
                 sidebar,
                 saved_sessions: SavedSessions::new(config.clone()),
+                system_detection: system_detection::Inbox::default(),
                 config,
                 runtime: handle,
                 permits: workspace_permits,
@@ -155,6 +159,7 @@ struct Workspace {
     config: ConfigStore,
     sidebar: Sidebar,
     saved_sessions: SavedSessions,
+    system_detection: system_detection::Inbox,
     menu: menu::Menu,
     viewport_input: shortcuts::ViewportInput,
     runtime: Handle,
@@ -353,10 +358,21 @@ impl Workspace {
         );
     }
 
+    fn prepare_ssh(
+        &self,
+        ctx: &egui::Context,
+        profile: SessionProfile,
+    ) -> Option<(ssh::Job, ssh::ConnectionUi)> {
+        let probe = self.system_detection.probe(&profile, ctx);
+        let (mut job, ui) = ssh::prepare(profile, self.credential_access.clone())?;
+        job.system_probe = probe;
+        Some((job, ui))
+    }
+
     fn open_ssh(&mut self, ctx: &egui::Context, profile: SessionProfile) {
         let title = profile.name.clone();
         let profile_id = profile.id;
-        if let Some((job, connection_ui)) = ssh::prepare(profile, self.credential_access.clone()) {
+        if let Some((job, connection_ui)) = self.prepare_ssh(ctx, profile) {
             self.open_terminal(
                 ctx,
                 Launch::Ssh(Box::new(job)),
@@ -409,8 +425,7 @@ impl Workspace {
         };
         let title = format!("{} · SFTP", profile.name);
         let profile_id = profile.id;
-        let Some((job, connection_ui)) = ssh::prepare(profile, self.credential_access.clone())
-        else {
+        let Some((job, connection_ui)) = self.prepare_ssh(ctx, profile) else {
             return;
         };
         let Some(permit) = self.reserve_tab() else {
@@ -539,7 +554,7 @@ impl Workspace {
         let (launch, title, prompt) = if let Some(id) = profile {
             let profile = self.sidebar.profile(id)?.clone();
             let title = profile.name.clone();
-            let (job, ui) = ssh::prepare(profile, self.credential_access.clone())?;
+            let (job, ui) = self.prepare_ssh(ctx, profile)?;
             (
                 Launch::Ssh(Box::new(job)),
                 title,
@@ -827,6 +842,20 @@ impl eframe::App for Workspace {
             }
         }
         self.poll_settings(ui.ctx());
+        if !self.saved_sessions.dialog_open()
+            && !self.settings_save_in_progress()
+            && !self.workspace_files.active()
+        {
+            let detections = self.system_detection.take_ready();
+            if !detections.is_empty() {
+                self.saved_sessions.save_systems(
+                    detections,
+                    ui.ctx(),
+                    &self.runtime,
+                    &self.credential_access,
+                );
+            }
+        }
         let palette = self.palette(ui.ctx());
         self.show_menu_bar(ui, &palette);
         self.tabs(ui, &palette);

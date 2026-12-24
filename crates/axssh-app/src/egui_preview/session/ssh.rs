@@ -10,6 +10,8 @@ use axssh_transport::ssh::{
     HostKeyProbe, SshSessionEvent, SshSessionHandle, TrustDecision, probe_host_key,
 };
 use tokio::sync::{Semaphore, mpsc, watch};
+
+use super::super::system_detection::Probe;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -77,6 +79,7 @@ pub(in crate::egui_preview) struct Job {
     status: watch::Sender<Status>,
     responses: mpsc::Receiver<Response>,
     challenge_id: u64,
+    pub(in crate::egui_preview) system_probe: Option<Probe>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -122,6 +125,7 @@ pub(in crate::egui_preview) fn prepare(
             status,
             responses,
             challenge_id: 0,
+            system_probe: None,
         },
         ConnectionUi {
             status: observed,
@@ -143,6 +147,7 @@ pub(in crate::egui_preview) struct Connection {
     pub(in crate::egui_preview) worker: SshSessionHandle,
     pub(in crate::egui_preview) events: mpsc::Receiver<SshSessionEvent>,
     pub(in crate::egui_preview) initial_directory: Option<SftpBrowserEvent>,
+    pub(in crate::egui_preview) system_probe: Option<Probe>,
 }
 
 impl Job {
@@ -262,10 +267,18 @@ impl Job {
                 outcome = await_ready(&mut events, &target) => outcome,
             };
             if let Arrival::Connected(initial_directory) = outcome {
+                let mut system_probe = self.system_probe.take();
+                if system_probe.is_some()
+                    && let Err(error) = worker.request_system_release()
+                {
+                    tracing::debug!(%error, "could not queue SSH system release probe");
+                    system_probe = None;
+                }
                 return Ok(Connection {
                     worker,
                     events,
                     initial_directory,
+                    system_probe,
                 });
             }
             drop(events);

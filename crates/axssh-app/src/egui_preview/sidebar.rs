@@ -202,7 +202,9 @@ impl Sidebar {
                                 .as_deref()
                                 .and_then(system_icon_id)
                                 .or_else(|| {
-                                    profile.cached_system()?.icon_id().and_then(system_icon_id)
+                                    crate::system_icons::platform_for_detection(
+                                        profile.cached_system()?,
+                                    )
                                 }),
                             endpoint,
                             details,
@@ -221,7 +223,7 @@ impl Sidebar {
                 .local_shell_icon_override
                 .as_deref()
                 .and_then(system_icon_id)
-                .or_else(|| system_icon_id(std::env::consts::OS)),
+                .or_else(|| system_icon_id(crate::system_icons::local_platform())),
             compact: false,
             filter: String::new(),
             focus_search: false,

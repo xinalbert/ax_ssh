@@ -503,6 +503,7 @@ async fn moving_and_closing_tabs_preserves_the_live_session_and_other_active_tab
         config: config.clone(),
         sidebar,
         saved_sessions: SavedSessions::new(config),
+        system_detection: Default::default(),
         runtime,
         permits: permits.clone(),
         credential_access: Arc::new(Semaphore::new(1)),

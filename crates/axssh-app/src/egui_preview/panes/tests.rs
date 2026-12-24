@@ -198,6 +198,7 @@ fn workspace_fixture(
         config: config.clone(),
         sidebar: sidebar::Sidebar::new(&SessionStore::default()),
         saved_sessions: SavedSessions::new(config),
+        system_detection: Default::default(),
         runtime,
         permits: Arc::new(Semaphore::new(MAX_TABS as usize)),
         credential_access: Arc::new(Semaphore::new(1)),

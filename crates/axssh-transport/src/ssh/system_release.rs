@@ -36,11 +36,12 @@ pub(super) fn parse(output: &[u8]) -> Option<String> {
                 pretty
             }
         })
-        .or_else(|| match (name, version) {
-            (Some(name), Some(version)) if !name.is_empty() && !version.is_empty() => {
-                Some(format!("{name} {version}"))
-            }
-            _ => None,
+        .or_else(|| {
+            name.filter(|name| !name.is_empty())
+                .map(|name| match version.as_deref() {
+                    Some(version) if !version.is_empty() => format!("{name} {version}"),
+                    _ => name,
+                })
         })
         .or_else(|| {
             text.lines()
@@ -85,6 +86,14 @@ mod tests {
         assert_eq!(
             parse(b"NAME=\"Example 2\"\nPRETTY_NAME=\"Example 2\"\nVERSION_ID=2").as_deref(),
             Some("Example 2")
+        );
+    }
+
+    #[test]
+    fn reads_distribution_name_without_optional_version_fields() {
+        assert_eq!(
+            parse(b"# system release\nID=alpine\nNAME=\"Alpine Linux\"\n").as_deref(),
+            Some("Alpine Linux")
         );
     }
 

@@ -71,7 +71,7 @@ pub(super) fn show(
                     let selected = &mut draft.appearance.local_shell_icon_override;
                     let icon = selected
                         .as_deref()
-                        .or_else(|| config::system_icon_id(std::env::consts::OS));
+                        .or_else(|| config::system_icon_id(crate::system_icons::local_platform()));
                     let slot =
                         Rect::from_min_size(ui.cursor().min + vec2(6.0, 7.0), vec2(18.0, 18.0));
                     let preview =

@@ -100,6 +100,7 @@ async fn run(
         worker,
         mut events,
         initial_directory,
+        mut system_probe,
     } = match job
         .connect(Target::Sftp(options.policy), &updates, wake_ui)
         .await
@@ -165,6 +166,11 @@ async fn run(
                 }
             }
             event = events.recv() => match event {
+                Some(SshSessionEvent::SystemRelease(release)) => {
+                    if let Some(probe) = system_probe.take() {
+                        probe.complete(release.as_deref());
+                    }
+                }
                 Some(SshSessionEvent::SftpWrite(event)) => {
                     if let Err(error) = opener.event(event, &updates) {
                         frame.open_message = Some(format!("Cannot open file: {error:#}"));
