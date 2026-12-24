@@ -38,6 +38,7 @@ impl Fixture {
             frames: [left_frame, right_frame],
             time: 0.0,
         };
+        crate::egui_preview::configure_fonts(&fixture.ctx);
         fixture.run(true, vec![Event::PointerMoved(LEFT)]);
         fixture.drain(0);
         fixture.drain(1);

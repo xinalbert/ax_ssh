@@ -39,6 +39,9 @@ mod terminal;
 mod workspace;
 
 const MAX_TABS: u32 = 8;
+const TERMINAL_FONT: &str = "AxSSH terminal";
+const TERMINAL_BOLD_FONT: &str = "AxSSH terminal bold";
+const TERMINAL_EMOJI_FONT: &str = "AxSSH terminal emoji";
 
 fn application_icon() -> Result<Arc<egui::IconData>> {
     eframe::icon_data::from_png_bytes(include_bytes!(concat!(
@@ -880,6 +883,11 @@ fn apply_theme(ctx: &egui::Context, settings: &AppSettings) {
 
 fn configure_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
+    let terminal_defaults = fonts
+        .families
+        .get(&FontFamily::Monospace)
+        .cloned()
+        .unwrap_or_default();
     let faces = [
         (
             "AxSSH regular",
@@ -900,6 +908,14 @@ fn configure_fonts(ctx: &egui::Context) {
         (
             "AxSSH Nerd fallback",
             include_bytes!("../../../assets/fonts/AxSSH-NerdFontFallback-Regular.ttf").as_slice(),
+        ),
+        (
+            "AxSSH terminal symbols",
+            include_bytes!("../../../assets/fonts/AxSSH-TerminalSymbols-Regular.ttf").as_slice(),
+        ),
+        (
+            "AxSSH Han fallback",
+            include_bytes!("../../../assets/fonts/AxSSH-HanFallback-Regular.otf").as_slice(),
         ),
     ];
     for (name, bytes) in faces {
@@ -927,6 +943,43 @@ fn configure_fonts(ctx: &egui::Context) {
                 "AxSSH Nerd fallback".into(),
             ],
         );
+    }
+    let emoji = FontData::from_static(include_bytes!(
+        "../../../assets/fonts/NotoEmoji-Variable.ttf"
+    ))
+    .tweak(egui::FontTweak {
+        scale: 0.9,
+        ..Default::default()
+    });
+    fonts
+        .font_data
+        .insert(TERMINAL_EMOJI_FONT.into(), Arc::new(emoji));
+    for (family, primary) in [
+        (TERMINAL_FONT, "AxSSH regular"),
+        (TERMINAL_BOLD_FONT, "AxSSH bold"),
+        (TERMINAL_EMOJI_FONT, TERMINAL_EMOJI_FONT),
+    ] {
+        let mut stack = vec![primary.to_owned()];
+        if family == TERMINAL_EMOJI_FONT {
+            stack.push("AxSSH regular".into());
+        }
+        stack.extend(
+            [
+                "AxSSH CJK",
+                "AxSSH Hangul fallback",
+                "AxSSH Nerd fallback",
+                "AxSSH terminal symbols",
+                "AxSSH Han fallback",
+            ]
+            .map(str::to_owned),
+        );
+        if family != TERMINAL_EMOJI_FONT {
+            stack.push(TERMINAL_EMOJI_FONT.into());
+        }
+        stack.extend(terminal_defaults.iter().cloned());
+        fonts
+            .families
+            .insert(FontFamily::Name(family.into()), stack);
     }
     ctx.set_fonts(fonts);
 }

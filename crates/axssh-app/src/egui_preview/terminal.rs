@@ -12,14 +12,14 @@ use eframe::egui::{self, Color32, FontFamily, FontId, Pos2, Rect, Stroke, Vec2};
 use tokio::sync::oneshot;
 
 use super::super::terminal_render::{
-    RenderedTerminalLine, RgbColor, SemanticColorOverrides, TerminalRenderSettings,
+    FontRole, RenderedTerminalLine, RgbColor, SemanticColorOverrides, TerminalRenderSettings,
     TerminalRenderer,
 };
 use super::color;
 use super::session::{Cell, Frame, Intent, Selection, Session, X11Status};
 use super::sidebar::State;
 use super::ssh_prompt::ConnectionPrompt;
-use super::{forwarding, remote_command};
+use super::{TERMINAL_BOLD_FONT, TERMINAL_EMOJI_FONT, TERMINAL_FONT, forwarding, remote_command};
 
 mod mouse;
 
@@ -325,7 +325,10 @@ impl TerminalView {
             self.last_frame = frame.revision;
         }
 
-        let font = FontId::monospace(f32::from(settings.terminal_font_size));
+        let font = FontId::new(
+            f32::from(settings.terminal_font_size),
+            FontFamily::Name(TERMINAL_FONT.into()),
+        );
         let (advance, font_height) =
             ui.fonts_mut(|fonts| (fonts.glyph_width(&font, 'M'), fonts.row_height(&font)));
         let width = advance.max(1.0);
@@ -715,8 +718,10 @@ impl TerminalView {
                     continue;
                 }
                 let mut font = font.clone();
-                if run.bold {
-                    font.family = FontFamily::Name("AxSSH bold".into());
+                if run.font_role == FontRole::Emoji {
+                    font.family = FontFamily::Name(TERMINAL_EMOJI_FONT.into());
+                } else if run.bold {
+                    font.family = FontFamily::Name(TERMINAL_BOLD_FONT.into());
                 }
                 let cell = grid.cell(row, run.column, run.cells);
                 painter.with_clip_rect(cell).text(
@@ -981,11 +986,49 @@ mod tests {
     use super::*;
 
     #[test]
+    fn terminal_font_fallbacks_cover_symbols_han_and_emoji() {
+        let ctx = egui::Context::default();
+        super::super::configure_fonts(&ctx);
+        let mut output = ctx.run_ui(Default::default(), |_| {
+            ctx.fonts_mut(|fonts| {
+                let regular = FontId::new(16.0, FontFamily::Name(TERMINAL_FONT.into()));
+                let bold = FontId::new(16.0, FontFamily::Name(TERMINAL_BOLD_FONT.into()));
+                let emoji = FontId::new(16.0, FontFamily::Name(TERMINAL_EMOJI_FONT.into()));
+                let cell_width = fonts.glyph_width(&regular, 'M');
+                for font in [&regular, &bold] {
+                    for character in ['⣿', '╬', '\u{e0b0}', '∰', '\u{1fb00}', '\u{1cc21}', '𠮷']
+                    {
+                        assert!(
+                            fonts.glyph_width(font, character) > 0.0,
+                            "missing {character} in {font:?}"
+                        );
+                    }
+                    let width = fonts.glyph_width(font, '∰');
+                    assert!((width - cell_width).abs() < 1.0);
+                }
+                // egui's has_glyph also rejects characters in the face that supplies
+                // the replacement glyph. Measure the actual mapped characters.
+                for character in ['😀', '🫠', '🫨'] {
+                    assert!(
+                        fonts.glyph_width(&emoji, character) > 0.0,
+                        "missing {character}"
+                    );
+                }
+                let joined = fonts.layout_no_wrap("👩\u{200d}💻".into(), emoji, Color32::WHITE);
+                assert!(joined.size().x <= cell_width * 2.0 + 1.0);
+                assert_eq!(joined.rows[0].visuals.mesh.vertices.len(), 4);
+            });
+        });
+        output.textures_delta.clear();
+    }
+
+    #[test]
     fn ime_candidate_anchor_follows_the_focused_terminal_cursor() {
         use axssh_terminal::terminal::TerminalModel;
         use egui::{Event, ImeEvent, RawInput, pos2, vec2};
 
         let ctx = egui::Context::default();
+        super::super::configure_fonts(&ctx);
         let settings = AppearanceSettings::default();
         let palette = settings.theme.dark_palette();
         let mut terminal = TerminalModel::new(30, 12, 10);
@@ -1015,7 +1058,10 @@ mod tests {
                 },
                 |ui| {
                     let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(pane));
-                    let font = FontId::monospace(f32::from(settings.terminal_font_size));
+                    let font = FontId::new(
+                        f32::from(settings.terminal_font_size),
+                        FontFamily::Name(TERMINAL_FONT.into()),
+                    );
                     // Measure the character grid the same way a viewer sees it.
                     let (width, font_height) = ui.fonts_mut(|fonts| {
                         (fonts.glyph_width(&font, 'M'), fonts.row_height(&font))

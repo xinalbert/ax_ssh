@@ -19,9 +19,10 @@ fn check_ssh_tool_dialog_routing(forwarding: bool) {
     use axssh_terminal::terminal::TerminalModel;
     use tokio::sync::Semaphore;
 
-    use super::super::{session, ssh_prompt::ConnectionPrompt};
+    use super::super::{configure_fonts, session, ssh_prompt::ConnectionPrompt};
 
     let context = Context::default();
+    configure_fonts(&context);
     let appearance = AppSettings::default().appearance;
     let palette = appearance.theme.dark_palette();
     let profile = SessionProfile::new("Fixture", "example.invalid", "fixture");
