@@ -532,6 +532,15 @@ impl Workspace {
                     saved.settings.sftp_transfers.global_uploads,
                 ));
             }
+            if saved.settings.sftp_transfer_filters != self.settings.sftp_transfer_filters {
+                self.sftp_filters.send_replace(
+                    saved
+                        .settings
+                        .sftp_transfer_filters
+                        .effective_patterns()
+                        .into(),
+                );
+            }
             if let Some(sidebar) = saved.sidebar {
                 self.sidebar.replace_profiles(sidebar, ctx);
             }

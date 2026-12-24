@@ -191,6 +191,9 @@ fn workspace_fixture(
         about: super::super::settings::About::fixture(context),
         viewport_input: Default::default(),
         locale: i18n::Localizer::new("en").unwrap().into(),
+        sftp_filters: tokio::sync::watch::Sender::new(
+            settings.sftp_transfer_filters.effective_patterns().into(),
+        ),
         settings,
         config: config.clone(),
         sidebar: sidebar::Sidebar::new(&SessionStore::default()),

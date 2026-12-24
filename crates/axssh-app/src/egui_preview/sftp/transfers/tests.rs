@@ -143,7 +143,56 @@ async fn recursive_download_keeps_the_batch_until_the_final_root_summary() {
     ));
     assert!(batch.ready_to_finish());
     let (message, destination) = batch.finish();
-    assert!(message.contains("1 completed, 1 skipped"));
+    assert!(message.unwrap().contains("1 completed, 1 skipped"));
+    assert!(matches!(destination, Some((Side::Local, path)) if path == "/local"));
+}
+
+#[tokio::test]
+async fn successful_download_refreshes_the_destination_without_a_notice() {
+    let local = folder("/local", Vec::new());
+    let remote = folder("/remote", vec![entry("/remote/document.txt", false)]);
+    let mut batch = Batch::start(
+        Request::Selection {
+            from: Side::Remote,
+            source_revision: remote.revision,
+            sources: vec!["/remote/document.txt".into()],
+            destination: Destination::capture(&local).unwrap(),
+        },
+        &local,
+        &remote,
+        &[],
+        1,
+    )
+    .unwrap();
+    let Input::Download(file) = batch.next().await else {
+        panic!("expected an admitted download");
+    };
+    let transfer_id = Uuid::new_v4();
+    let path = "/local/document.txt";
+    batch.rows.push(Row::new(
+        transfer_id,
+        file.name,
+        path.into(),
+        false,
+        1,
+        None,
+    ));
+    let mut history = History::default();
+
+    assert!(batch.event(
+        SftpTransferEvent::Completed {
+            transfer_id,
+            local_path: path.into(),
+            total_bytes: 1,
+        },
+        &mut history
+    ));
+    assert!(batch.ready_to_finish());
+    assert_eq!(history.rows()[0].name, "document.txt");
+    assert!(matches!(history.rows()[0].result, Outcome::Success));
+
+    let (message, destination) = batch.finish();
+    assert!(message.is_none());
     assert!(matches!(destination, Some((Side::Local, path)) if path == "/local"));
 }
 

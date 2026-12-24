@@ -46,7 +46,7 @@ pub(super) struct Frame {
 pub(in crate::egui_preview) struct Options {
     pub(in crate::egui_preview) paths: super::WorkspacePaths,
     pub(in crate::egui_preview) policy: SftpTransferPolicy,
-    pub(in crate::egui_preview) filters: Vec<String>,
+    pub(in crate::egui_preview) filters: watch::Receiver<Arc<[String]>>,
 }
 
 pub(in crate::egui_preview) struct Session {
@@ -150,7 +150,7 @@ async fn run(
                 }
             }, if batch.is_some() => {
                 if let Some(batch) = &mut batch {
-                    batch.admit(&worker, input, &options.filters, &mut frame.history);
+                    batch.admit(&worker, input, &mut frame.history);
                 }
             }
             event = events.recv() => match event {
@@ -220,7 +220,7 @@ async fn run(
             && let Some(finished) = batch.take()
         {
             let (message, refresh) = finished.finish();
-            frame.transfer_message = Some(message);
+            frame.transfer_message = message;
             if let Some((side, destination)) = refresh {
                 let current = match side {
                     Side::Local => &frame.local,
@@ -388,15 +388,16 @@ fn start_batch(
     batch: &mut Option<Batch>,
     request: Request,
     frame: &Frame,
-    filters: &[String],
+    filters: &watch::Receiver<Arc<[String]>>,
     policy: SftpTransferPolicy,
 ) -> Result<()> {
     ensure!(batch.is_none(), "A transfer batch is already in progress.");
+    let filters = Arc::clone(&filters.borrow());
     *batch = Some(Batch::start(
         request,
         &frame.local,
         &frame.remote,
-        filters,
+        &filters,
         usize::from(policy.per_tab_transfers),
     )?);
     Ok(())

@@ -23,6 +23,38 @@ fn page(id: Option<u64>, path: &str, name: &str, append: bool) -> SftpBrowserEve
 }
 
 #[test]
+fn open_sftp_worker_uses_updated_filters_for_the_next_batch() {
+    use super::super::transfers::Destination;
+
+    let mut frame = Frame::default();
+    frame.local.complete(Listing {
+        path: "/local".into(),
+        ..Listing::default()
+    });
+    browser_event(&mut frame.remote, page(None, "/remote", "cache.tmp", false));
+    let request = || Request::Selection {
+        from: Side::Remote,
+        source_revision: frame.remote.revision,
+        sources: vec!["/remote/cache.tmp".into()],
+        destination: Destination::capture(&frame.local).unwrap(),
+    };
+    let (published, filters) = watch::channel(Arc::<[String]>::from([]));
+    let policy = SftpTransferPolicy::normalized(2, 0);
+
+    let mut first = None;
+    start_batch(&mut first, request(), &frame, &filters, policy).unwrap();
+    published.send_replace(vec!["*.tmp".into()].into());
+
+    let mut next = None;
+    start_batch(&mut next, request(), &frame, &filters, policy).unwrap();
+    assert_eq!(first.unwrap().view().waiting, 1);
+    let next = next.unwrap();
+    assert!(next.ready_to_finish());
+    assert!(next.finish().0.unwrap().contains("1 skipped"));
+    assert_eq!(frame.remote.listing.entries[0].name, "cache.tmp");
+}
+
+#[test]
 fn navigation_and_paging_apply_only_the_matching_response() {
     let mut directory = Directory::default();
     browser_event(&mut directory, page(None, "/remote", "first", false));

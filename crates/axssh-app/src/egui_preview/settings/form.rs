@@ -1,8 +1,8 @@
 use std::{borrow::Cow, ops::RangeInclusive};
 
 use axssh_config::config::{
-    self, CredentialStorage, SYSTEM_DEFAULT_SHELL, ThemeMode, ThemePalette, ThemePaletteKind,
-    UiLanguage, X11ServerProvider, system_icon_choices,
+    self, CredentialStorage, SYSTEM_DEFAULT_SHELL, SftpTransferFilterSettings, ThemeMode,
+    ThemePalette, ThemePaletteKind, UiLanguage, X11ServerProvider, system_icon_choices,
 };
 use eframe::egui::{self, Align, Layout, Rect, Response, Ui, vec2};
 
@@ -306,6 +306,7 @@ pub(super) fn show(
                     &mut draft.sftp_transfers.rate_limit_mib_per_second,
                     0..=config::MAX_SFTP_RATE_LIMIT_MIB_PER_SECOND,
                 );
+                form.sftp_transfer_filters(&mut draft.sftp_transfer_filters);
             }
             Page::Workspace => {
                 form.group("settings-layout");
@@ -454,6 +455,15 @@ impl Form<'_> {
     }
 
     fn row(&mut self, id: &str, field: impl FnOnce(&mut Ui, f32, egui::Id)) {
+        self.row_with_field_height(id, 32.0, field);
+    }
+
+    fn row_with_field_height(
+        &mut self,
+        id: &str,
+        field_height: f32,
+        field: impl FnOnce(&mut Ui, f32, egui::Id),
+    ) {
         let title = self.locale.text(id);
         let description = self.locale.description(id);
         let page = self.locale.text(self.page.message());
@@ -494,7 +504,7 @@ impl Form<'_> {
         let width = ui.available_width();
         let stacked = width < 480.0;
         let (row, _) = ui.allocate_exact_size(
-            vec2(width, if stacked { 89.0 } else { 56.0 }),
+            vec2(width, field_height + if stacked { 57.0 } else { 24.0 }),
             egui::Sense::hover(),
         );
         let field_width = if stacked {
@@ -505,7 +515,10 @@ impl Form<'_> {
         let field_corner = if stacked {
             row.min + vec2(0.0, 47.0)
         } else {
-            egui::pos2(row.right() - field_width, row.center().y - 16.0)
+            egui::pos2(
+                row.right() - field_width,
+                row.center().y - field_height / 2.0,
+            )
         };
         let label_width = if stacked {
             width
@@ -545,7 +558,10 @@ impl Form<'_> {
         let mut control = ui.new_child(
             egui::UiBuilder::new()
                 .id_salt((id, "field"))
-                .max_rect(Rect::from_min_size(field_corner, vec2(field_width, 32.0)))
+                .max_rect(Rect::from_min_size(
+                    field_corner,
+                    vec2(field_width, field_height),
+                ))
                 .layout(Layout::left_to_right(Align::Center)),
         );
         field(&mut control, field_width, label.id);
@@ -560,6 +576,46 @@ impl Form<'_> {
         self.row(id, |ui, _, label| {
             ui.checkbox(value, "").labelled_by(label);
         });
+    }
+
+    fn sftp_transfer_filters(&mut self, filters: &mut SftpTransferFilterSettings) {
+        self.group("settings-sftp-transfer-filters");
+        self.toggle("settings-sftp-filter-system-files", &mut filters.enabled);
+        self.row("settings-sftp-filter-platform-defaults", |ui, _, label| {
+            ui.add_enabled(
+                filters.enabled,
+                egui::Checkbox::new(&mut filters.use_platform_defaults, ""),
+            )
+            .labelled_by(label);
+        });
+        self.row_with_field_height(
+            "settings-sftp-filter-default-patterns",
+            96.0,
+            |ui, _, label| {
+                let defaults = SftpTransferFilterSettings::platform_default_patterns_text();
+                filter_patterns(ui, label, &mut defaults.as_str(), true);
+            },
+        );
+        self.row_with_field_height(
+            "settings-sftp-filter-custom-patterns",
+            96.0,
+            |ui, _, label| {
+                let mut text = filters.custom_patterns.join("\n");
+                if filter_patterns(ui, label, &mut text, filters.enabled) {
+                    filters.custom_patterns = if text.is_empty() {
+                        Vec::new()
+                    } else {
+                        text.split('\n').map(str::to_owned).collect()
+                    };
+                }
+            },
+        );
+        self.button(
+            "settings-sftp-filter-reset",
+            "settings-sftp-filter-restore",
+            *filters != SftpTransferFilterSettings::default(),
+            |_| *filters = SftpTransferFilterSettings::reset_to_platform_defaults(),
+        );
     }
 
     fn path(&mut self, id: &str, value: &mut String) {
@@ -609,6 +665,36 @@ impl Form<'_> {
             }
         });
     }
+}
+
+fn filter_patterns(
+    ui: &mut Ui,
+    label: egui::Id,
+    text: &mut dyn egui::TextBuffer,
+    enabled: bool,
+) -> bool {
+    // Match the input limit used by the configuration normalizer.
+    const MAX_CHARS: usize = 16 * 1024;
+    let height = ui.available_height();
+    ui.vertical(|ui| {
+        egui::ScrollArea::vertical()
+            .max_height(height)
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.add_enabled(
+                    enabled,
+                    egui::TextEdit::multiline(text)
+                        .font(egui::TextStyle::Monospace)
+                        .desired_rows(5)
+                        .desired_width(f32::INFINITY)
+                        .char_limit(MAX_CHARS),
+                )
+                .labelled_by(label)
+                .changed()
+            })
+            .inner
+    })
+    .inner
 }
 
 fn provider_name(locale: &Localizer, provider: X11ServerProvider) -> Cow<'_, str> {

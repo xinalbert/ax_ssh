@@ -8,7 +8,7 @@ use anyhow::{Context, Result, anyhow};
 use axssh_config::config::{AppSettings, ConfigStore, SessionProfile, ThemeMode, ThemePalette};
 use eframe::egui::{self, Color32, FontData, FontFamily};
 use tokio::runtime::Handle;
-use tokio::sync::Semaphore;
+use tokio::sync::{Semaphore, watch};
 use uuid::Uuid;
 
 use super::terminal_render::TerminalRenderer;
@@ -106,6 +106,9 @@ pub fn run(log_directory: PathBuf, version: &'static str, revision: &'static str
                 ),
                 viewport_input: shortcuts::ViewportInput::default(),
                 locale,
+                sftp_filters: watch::Sender::new(
+                    settings.sftp_transfer_filters.effective_patterns().into(),
+                ),
                 settings,
                 sidebar,
                 saved_sessions: SavedSessions::new(config.clone()),
@@ -146,6 +149,7 @@ pub fn run(log_directory: PathBuf, version: &'static str, revision: &'static str
 
 struct Workspace {
     settings: AppSettings,
+    sftp_filters: watch::Sender<Arc<[String]>>,
     about: settings::About,
     locale: Arc<i18n::Localizer>,
     config: ConfigStore,
@@ -374,7 +378,7 @@ impl Workspace {
                 remote: paths.remote,
             },
             policy: transfers.policy(config.sftp_transfer_policy),
-            filters: self.settings.sftp_transfer_filters.effective_patterns(),
+            filters: self.sftp_filters.subscribe(),
         };
         let title = format!("{} · SFTP", profile.name);
         let profile_id = profile.id;

@@ -496,6 +496,9 @@ async fn moving_and_closing_tabs_preserves_the_live_session_and_other_active_tab
         about: super::super::settings::About::fixture(&context),
         viewport_input: Default::default(),
         locale: super::super::i18n::Localizer::new("en").unwrap().into(),
+        sftp_filters: tokio::sync::watch::Sender::new(
+            settings.sftp_transfer_filters.effective_patterns().into(),
+        ),
         settings,
         config: config.clone(),
         sidebar,

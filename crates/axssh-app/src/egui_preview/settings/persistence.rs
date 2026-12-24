@@ -1,6 +1,7 @@
 use anyhow::{Context, Result, ensure};
 use axssh_config::config::{
-    AppSettings, ConfigStore, WorkspaceSettings, WorkspaceSettingsInput, X11Settings,
+    AppSettings, ConfigStore, SftpTransferFilterSettings, WorkspaceSettings,
+    WorkspaceSettingsInput, X11Settings,
 };
 
 use super::super::{Sidebar, shortcuts::editor};
@@ -35,6 +36,15 @@ pub(super) fn save(
             draft.x11.allow_no_auth,
         );
     }
+    let filters = &mut draft.sftp_transfer_filters;
+    if filters.custom_patterns != original.sftp_transfer_filters.custom_patterns {
+        filters.custom_patterns = SftpTransferFilterSettings::normalized(
+            filters.enabled,
+            filters.use_platform_defaults,
+            &filters.custom_patterns.join("\n"),
+        )
+        .custom_patterns;
+    }
     macro_rules! merge_fields {
         ($($first:ident $(.$field:ident)*),+ $(,)?) => {
             $(merge(
@@ -68,6 +78,9 @@ pub(super) fn save(
         sftp_transfers.per_tab_transfers,
         sftp_transfers.global_uploads,
         sftp_transfers.rate_limit_mib_per_second,
+        sftp_transfer_filters.enabled,
+        sftp_transfer_filters.use_platform_defaults,
+        sftp_transfer_filters.custom_patterns,
         x11.provider,
         x11.app_path,
         x11.windows_app_path,
@@ -136,6 +149,32 @@ fn merge<T: Clone + PartialEq>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saves_normalized_sftp_filter_patterns_and_merges_independent_flags() {
+        let temp = tempfile::tempdir().unwrap();
+        let config = ConfigStore::new(temp.path().join("sessions.json"));
+        let mut store = config.load().unwrap();
+        let original = store.settings.clone();
+        store.settings.sftp_transfer_filters.use_platform_defaults = false;
+        config.save(&store).unwrap();
+
+        let mut draft = original.clone();
+        draft.sftp_transfer_filters.custom_patterns = [" *.tmp ", "*.tmp", "foo/bar", "目录*", ""]
+            .map(str::to_owned)
+            .into();
+        let filters = save(&config, &original, draft)
+            .unwrap()
+            .settings
+            .sftp_transfer_filters;
+        assert_eq!(filters.custom_patterns, ["*.tmp", "目录*"]);
+        assert!(filters.enabled);
+        assert!(!filters.use_platform_defaults);
+        assert_eq!(
+            config.load().unwrap().settings.sftp_transfer_filters,
+            filters
+        );
+    }
 
     #[test]
     fn changing_workspace_mask_persists_and_refreshes_sidebar() {

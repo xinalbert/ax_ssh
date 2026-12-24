@@ -172,6 +172,7 @@ pub(super) struct Batch {
     from: Side,
     destination: String,
     window: usize,
+    filters: Vec<String>,
     downloads: VecDeque<Entry>,
     files: Option<mpsc::Receiver<PreparedLocalUpload>>,
     scan: Option<JoinHandle<Result<UploadDiscoverySummary>>>,
@@ -211,6 +212,7 @@ impl Batch {
             },
             destination,
             window: window.max(1),
+            filters: filters.to_vec(),
             downloads: VecDeque::new(),
             files: None,
             scan: None,
@@ -227,7 +229,7 @@ impl Batch {
         match sources {
             Sources::Upload(paths) => {
                 let destination = batch.destination.clone();
-                let filters = filters.to_vec();
+                let filters = batch.filters.clone();
                 let (send, files) = mpsc::channel(16);
                 batch.files = Some(files);
                 batch.scan = Some(tokio::task::spawn_blocking(move || {
@@ -236,7 +238,7 @@ impl Batch {
             }
             Sources::Download(mut selected) => {
                 let count = selected.len();
-                selected.retain(|entry| !transfer_name_matches_filter(&entry.name, filters));
+                selected.retain(|entry| !transfer_name_matches_filter(&entry.name, &batch.filters));
                 batch.skipped = count - selected.len();
                 if batch.skipped != 0 {
                     batch.first_issue = Some("Some entries matched a transfer filter.".into());
@@ -265,20 +267,25 @@ impl Batch {
             && self.upload.is_none()
     }
 
-    pub(super) fn finish(self) -> (String, Option<(Side, String)>) {
-        let heading = if self.cancelling {
-            "Batch cancelled."
-        } else {
-            "Batch finished."
-        };
-        let mut message = format!(
-            "{heading} {} completed, {} skipped, {} failed.",
-            self.completed, self.skipped, self.failed
-        );
-        if let Some(issue) = self.first_issue {
-            message.push(' ');
-            message.push_str(&issue);
-        }
+    pub(super) fn finish(self) -> (Option<String>, Option<(Side, String)>) {
+        let needs_notice =
+            self.cancelling || self.skipped != 0 || self.failed != 0 || self.first_issue.is_some();
+        let message = needs_notice.then(|| {
+            let heading = if self.cancelling {
+                "Batch cancelled."
+            } else {
+                "Batch finished."
+            };
+            let mut message = format!(
+                "{heading} {} completed, {} skipped, {} failed.",
+                self.completed, self.skipped, self.failed
+            );
+            if let Some(issue) = self.first_issue {
+                message.push(' ');
+                message.push_str(&issue);
+            }
+            message
+        });
         let side = match self.from {
             Side::Local => Side::Remote,
             Side::Remote => Side::Local,
@@ -318,13 +325,7 @@ impl Batch {
         }
     }
 
-    pub(super) fn admit(
-        &mut self,
-        worker: &SshSessionHandle,
-        input: Input,
-        filters: &[String],
-        history: &mut History,
-    ) {
+    pub(super) fn admit(&mut self, worker: &SshSessionHandle, input: Input, history: &mut History) {
         match input {
             Input::FeedClosed => self.files = None,
             Input::ScanFinished(result) => {
@@ -361,7 +362,7 @@ impl Batch {
                     self.id,
                     entry.path,
                     PathBuf::from(&self.destination),
-                    filters.to_vec(),
+                    self.filters.clone(),
                     entry.directory,
                 ) {
                     Ok(()) => {
