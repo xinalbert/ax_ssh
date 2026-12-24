@@ -1,6 +1,6 @@
 [package]
 name = "ax_ssh"
-version = "2026.12.17"
+version = "2026.12.24"
 edition.workspace = true
 rust-version.workspace = true
 description = "A Slint desktop terminal workspace for SSH, Telnet, and serial sessions"
