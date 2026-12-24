@@ -185,6 +185,19 @@ enum TabView {
 }
 
 impl Tab {
+    fn matches_sftp(&self, target: &session::RemotePath) -> bool {
+        self.profile_id == Some(target.profile_id)
+            && matches!(&self.view, TabView::Sftp(view)
+                if view.endpoint == target.endpoint && !matches!(view.connection_state(), sidebar::State::Ended))
+    }
+
+    fn take_remote_path(&mut self) -> Option<session::RemotePath> {
+        match &mut self.view {
+            TabView::Terminal(panes) => panes.take_remote_path(),
+            _ => None,
+        }
+    }
+
     fn tab_entry<'a>(
         &'a self,
         sidebar: &'a Sidebar,
@@ -364,7 +377,20 @@ impl Workspace {
         profile: SessionProfile,
         paths: sftp::WorkspacePaths,
     ) {
+        self.start_sftp(ctx, profile, paths, None);
+    }
+
+    fn start_sftp(
+        &mut self,
+        ctx: &egui::Context,
+        profile: SessionProfile,
+        paths: sftp::WorkspacePaths,
+        link_path: Option<String>,
+    ) {
         let Some(config) = profile.ssh() else {
+            return;
+        };
+        let Some(endpoint) = ssh::Endpoint::from_profile(&profile) else {
             return;
         };
         let transfers = &self.settings.sftp_transfers;
@@ -379,6 +405,7 @@ impl Workspace {
             },
             policy: transfers.policy(config.sftp_transfer_policy),
             filters: self.sftp_filters.subscribe(),
+            link_path,
         };
         let title = format!("{} · SFTP", profile.name);
         let profile_id = profile.id;
@@ -401,6 +428,7 @@ impl Workspace {
             self.next_id,
             title,
             ConnectionPrompt::new(connection_ui),
+            endpoint,
             session,
             initial_paths,
         );
@@ -409,6 +437,33 @@ impl Workspace {
             Some(profile_id),
             Some(repaint),
         );
+    }
+
+    fn open_terminal_path(&mut self, ctx: &egui::Context, target: session::RemotePath) {
+        if self.saved_sessions.dialog_open() || self.workspace_files.active() {
+            return;
+        }
+        let Some(profile) = self.sidebar.profile(target.profile_id) else {
+            return;
+        };
+        if !target.endpoint.matches(profile) {
+            return;
+        }
+        if let Some(tab) = self.views.iter_mut().find(|tab| tab.matches_sftp(&target)) {
+            if let TabView::Sftp(view) = &mut tab.view {
+                view.locate(target.path);
+            }
+            let id = tab.id;
+            self.select(id);
+            detached::focus(ctx, egui::ViewportId::ROOT);
+        } else if !self.locate_in_detached_sftp(ctx, &target) {
+            if self.can_open_tab() {
+                self.start_sftp(ctx, profile.clone(), Default::default(), Some(target.path));
+                detached::focus(ctx, egui::ViewportId::ROOT);
+            } else {
+                self.saved_sessions.show_connection_limit(ctx);
+            }
+        }
     }
 
     fn open_terminal(
@@ -753,6 +808,13 @@ impl eframe::App for Workspace {
         self.restore_detached_tabs(ctx);
         self.split_detached_tabs(ctx);
         self.route_native_menu(ctx);
+        let target = self
+            .active_tab_mut()
+            .and_then(Tab::take_remote_path)
+            .or_else(|| self.take_detached_remote_path());
+        if let Some(target) = target {
+            self.open_terminal_path(ctx, target);
+        }
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {

@@ -299,6 +299,7 @@ transfer-download-folder = Baixando pasta
 transfer-queued = Na fila
 sftp-dropped-upload-title = Enviar itens soltos: { $count }
 sftp-busy = O SFTP está ocupado. Tente novamente.
+sftp-link-entry-unavailable = O item do link não está disponível no diretório remoto.
 ssh-connection = Conexão SSH
 ssh-verify-fingerprint = Confirme esta impressão digital com o administrador do servidor antes de se conectar.
 ssh-trust-once = Confiar uma vez e conectar

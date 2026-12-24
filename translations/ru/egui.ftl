@@ -299,6 +299,7 @@ transfer-download-folder = Загрузка папки
 transfer-queued = В очереди
 sftp-dropped-upload-title = Загрузить перетащенные элементы: { $count }
 sftp-busy = SFTP занят. Повторите попытку.
+sftp-link-entry-unavailable = Элемент по ссылке недоступен в удалённом каталоге.
 ssh-connection = Подключение SSH
 ssh-verify-fingerprint = Перед подключением сверьте этот отпечаток с администратором сервера.
 ssh-trust-once = Доверять один раз и подключиться

@@ -14,6 +14,7 @@ use worker::Intent;
 mod browser;
 mod directory;
 mod drag;
+mod location;
 mod preview;
 mod split;
 mod transfer_panel;
@@ -22,6 +23,10 @@ mod widgets;
 mod worker;
 
 pub(super) use worker::{Options, Session};
+
+pub(super) fn valid_link_path(path: &str) -> bool {
+    path.starts_with('/') && directory::validate_path(path).is_ok()
+}
 
 #[derive(Clone, Default)]
 pub(super) struct WorkspacePaths {
@@ -33,6 +38,7 @@ pub(super) struct SftpView {
     id: u64,
     title: String,
     prompt: ConnectionPrompt,
+    pub(super) endpoint: super::session::ssh::Endpoint,
     session: Option<Session>,
     initial_paths: WorkspacePaths,
     local: Pane,
@@ -51,6 +57,7 @@ impl SftpView {
         id: u64,
         title: String,
         prompt: ConnectionPrompt,
+        endpoint: super::session::ssh::Endpoint,
         session: Session,
         initial_paths: WorkspacePaths,
     ) -> Self {
@@ -58,6 +65,7 @@ impl SftpView {
             id,
             title,
             prompt,
+            endpoint,
             session: Some(session),
             initial_paths,
             local: Pane::default(),
@@ -74,6 +82,12 @@ impl SftpView {
 
     pub(super) fn title(&self) -> &str {
         &self.title
+    }
+
+    pub(super) fn locate(&mut self, path: String) {
+        if let Some(session) = &self.session {
+            self.queue_busy = session.intents.try_send(Intent::Locate(path)).is_err();
+        }
     }
 
     pub(super) fn workspace_paths(&self) -> WorkspacePaths {
@@ -201,6 +215,10 @@ impl SftpView {
                 for message in [
                     frame.error.as_deref(),
                     frame.open_message.as_deref(),
+                    frame
+                        .location_missing
+                        .then(|| locale.text("sftp-link-entry-unavailable"))
+                        .as_deref(),
                     (self.queue_busy && !confirming_drop).then_some(busy.as_ref()),
                     drop_notice.as_deref().filter(|_| !confirming_drop),
                 ]

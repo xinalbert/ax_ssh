@@ -57,18 +57,25 @@ pub(super) enum Intent {
         selection: Selection,
         reply: oneshot::Sender<String>,
     },
-    OpenWebLink {
+    OpenLink {
         revision: u64,
         cell: Cell,
+        reply: oneshot::Sender<RemotePath>,
     },
     RemoteCommand(Request),
     Forwarding(forwarding::Request, forwarding::Reply),
 }
 
+pub(super) struct RemotePath {
+    pub(super) profile_id: uuid::Uuid,
+    pub(super) endpoint: ssh::Endpoint,
+    pub(super) path: String,
+}
+
 pub(super) struct Frame {
     pub(super) revision: u64,
     pub(super) terminal: TerminalSnapshot,
-    pub(super) links: links::WebLinks,
+    pub(super) links: links::Links,
     pub(super) exited: bool,
     pub(super) notice: Option<String>,
     pub(super) paste_failure: Option<clipboard::Failure>,
@@ -235,6 +242,13 @@ async fn run_session(
     terminal.disable_kitty_graphics();
     terminal.set_query_palette(options.palette);
     let mut forwarding = backend::Forwarding::default();
+    let connection = match &launch {
+        Launch::Local => None,
+        Launch::Ssh(job) => job.endpoint().map(|endpoint| (job.profile_id(), endpoint)),
+    };
+    let peer = connection
+        .as_ref()
+        .map(|(_, endpoint)| endpoint.host.as_str());
     let mut shell = match launch {
         Launch::Local => Backend::local(options.settings.local_shell, size),
         Launch::Ssh(job) => {
@@ -265,7 +279,7 @@ async fn run_session(
                     frames.send_replace(Some(Arc::new(Frame {
                         revision: 1,
                         terminal: terminal.snapshot(),
-                        links: links::WebLinks::default(),
+                        links: links::Links::default(),
                         exited: true,
                         notice: Some(notice),
                         paste_failure: None,
@@ -320,7 +334,7 @@ async fn run_session(
                     });
                 }
                 let snapshot = terminal.snapshot();
-                let links = links::WebLinks::from_terminal(&terminal, &snapshot);
+                let links = links::Links::from_terminal(&terminal, &snapshot, peer);
                 let previous = frames.send_replace(Some(Arc::new(Frame {
                     revision,
                     terminal: snapshot,
@@ -450,23 +464,37 @@ async fn run_session(
                         }
                         wake_ui();
                     }
-                    Intent::OpenWebLink { revision: visible_revision, cell } => {
-                        if visible_revision == revision
-                            && browser.as_ref().is_none_or(tokio::task::JoinHandle::is_finished)
+                    Intent::OpenLink { revision: visible_revision, cell, reply } => {
+                        if visible_revision == revision && !exited && !reply.is_closed()
                         {
                             let frame = frames.borrow().clone();
                             if let Some(link) = frame.as_ref().and_then(|frame| frame.links.at(cell))
                                 && (!changed_since_frame || {
                                     let snapshot = terminal.snapshot();
-                                    links::WebLinks::from_terminal(&terminal, &snapshot).at(cell) == Some(link)
+                                    links::Links::from_terminal(&terminal, &snapshot, peer).at(cell) == Some(link)
                                 })
                             {
-                                let url = link.url.clone();
-                                browser = Some(tokio::task::spawn_blocking(move || {
-                                    if open::that_detached(url).is_err() {
-                                        tracing::warn!("Could not open a terminal link in the default browser");
+                                match &link.action {
+                                    links::Action::Web(url) if browser.as_ref().is_none_or(tokio::task::JoinHandle::is_finished) => {
+                                        let url = url.clone();
+                                        browser = Some(tokio::task::spawn_blocking(move || {
+                                            if open::that_detached(url).is_err() {
+                                                tracing::warn!("Could not open a terminal link in the default browser");
+                                            }
+                                        }));
                                     }
-                                }));
+                                    links::Action::RemotePath(path) => {
+                                        if let Some((profile_id, endpoint)) = &connection {
+                                            let _view_closed = reply.send(RemotePath {
+                                                profile_id: *profile_id,
+                                                endpoint: endpoint.clone(),
+                                                path: path.clone(),
+                                            });
+                                            wake_ui();
+                                        }
+                                    }
+                                    links::Action::Web(_) => {}
+                                }
                             }
                         }
                     }
@@ -547,7 +575,7 @@ fn apply_intent(
         Intent::PasteClipboard(_)
         | Intent::Copy { .. }
         | Intent::Select { .. }
-        | Intent::OpenWebLink { .. }
+        | Intent::OpenLink { .. }
         | Intent::RemoteCommand(_)
         | Intent::Forwarding(..) => {
             return Ok(false);

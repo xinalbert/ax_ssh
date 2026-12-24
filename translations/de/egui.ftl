@@ -299,6 +299,7 @@ transfer-download-folder = Ordner wird heruntergeladen
 transfer-queued = In Warteschlange
 sftp-dropped-upload-title = Abgelegte Elemente hochladen: { $count }
 sftp-busy = SFTP ist beschäftigt. Erneut versuchen.
+sftp-link-entry-unavailable = Der verknüpfte Eintrag ist im Remote-Verzeichnis nicht verfügbar.
 ssh-connection = SSH-Verbindung
 ssh-verify-fingerprint = Diesen Fingerabdruck vor dem Verbindungsaufbau mit der Serveradministration abgleichen.
 ssh-trust-once = Einmal vertrauen und verbinden

@@ -1,14 +1,30 @@
 use std::{collections::HashMap, ops::Range};
 
-use axssh_terminal::terminal::{TerminalModel, TerminalSnapshot, TerminalStyledLine};
+use axssh_terminal::terminal::{
+    ShellDirectory, TerminalHyperlink, TerminalModel, TerminalSnapshot, TerminalStyledLine,
+};
 
 use super::Cell;
-use crate::terminal_targets::{browser_url, terminal_urls};
+use crate::terminal_targets::{TerminalTargetSegment, browser_url, terminal_paths, terminal_urls};
+
+#[derive(Clone, PartialEq, Eq)]
+pub(in crate::egui_preview) enum Action {
+    Web(String),
+    RemotePath(String),
+}
+
+impl Action {
+    pub(in crate::egui_preview) fn destination(&self) -> &str {
+        match self {
+            Self::Web(destination) | Self::RemotePath(destination) => destination,
+        }
+    }
+}
 
 #[derive(Default)]
-pub(in crate::egui_preview) struct WebLinks {
+pub(in crate::egui_preview) struct Links {
     rows: Vec<Vec<LinkSpan>>,
-    targets: Vec<WebLink>,
+    targets: Vec<Link>,
 }
 
 struct LinkSpan {
@@ -17,25 +33,29 @@ struct LinkSpan {
 }
 
 #[derive(Clone, PartialEq, Eq)]
-pub(in crate::egui_preview) struct WebLink {
-    pub(in crate::egui_preview) url: String,
+pub(in crate::egui_preview) struct Link {
+    pub(in crate::egui_preview) action: Action,
     pub(in crate::egui_preview) spans: Vec<(usize, Range<usize>)>,
     identity: Option<String>,
 }
 
-impl WebLinks {
+impl Links {
     pub(in crate::egui_preview) fn from_terminal(
         terminal: &TerminalModel,
         snapshot: &TerminalSnapshot,
+        peer: Option<&str>,
     ) -> Self {
         let mut map = Self {
             rows: (0..snapshot.lines.len()).map(|_| Vec::new()).collect(),
             targets: Vec::new(),
         };
         let mut explicit = HashMap::new();
-        let mut may_have_text_urls = false;
+        let mut may_have_text_links = false;
         for (row, line) in snapshot.lines.iter().enumerate() {
-            may_have_text_urls |= line.runs.iter().any(|run| run.text.contains(':'));
+            may_have_text_links |= line
+                .runs
+                .iter()
+                .any(|run| run.text.contains(':') || (peer.is_some() && run.text.contains('/')));
             if line.runs.iter().any(|run| run.hyperlink.is_some()) {
                 let mut column = 0;
                 while column < snapshot.max_columns {
@@ -45,12 +65,27 @@ impl WebLinks {
                         continue;
                     };
                     column = columns.end;
-                    let target =
+                    let action = match terminal.explicit_hyperlink_at_cell(row, columns.start) {
+                        Some(TerminalHyperlink::Web(_)) => browser_url(&uri).map(Action::Web),
+                        Some(TerminalHyperlink::File(file)) => peer
+                            .filter(|peer| {
+                                if !file.host.is_empty() {
+                                    return file.matches_host(peer);
+                                }
+                                columns.clone().all(|col| {
+                                    let directory = terminal.directory_at_cell(row, col);
+                                    !matches!(directory, ShellDirectory::Reported { host, .. } if !host.is_empty())
+                                        || directory.path_for_host(peer).is_some()
+                                })
+                            })
+                            .and_then(|_| remote_path(file.path)),
+                        _ => None,
+                    };
+                    let target = action.map(|action| {
                         *explicit
                             .entry((id.clone(), uri))
-                            .or_insert_with_key(|(_, uri)| {
-                                browser_url(uri).map(|url| map.add_target(url, Some(id)))
-                            });
+                            .or_insert_with(|| map.add_target(action, Some(id)))
+                    });
                     // An explicit destination takes precedence over its visible label.
                     for span in visual_spans(line, columns) {
                         map.add_span(row, span, target);
@@ -58,7 +93,7 @@ impl WebLinks {
                 }
             }
         }
-        if may_have_text_urls {
+        if may_have_text_links {
             let mut row = 0;
             while row < snapshot.lines.len() {
                 let Some(context) = terminal.visible_logical_line_target_context_at_cell(row, 0)
@@ -67,7 +102,18 @@ impl WebLinks {
                     continue;
                 };
                 row = context.rows.last().map_or(row + 1, |last| last.row + 1);
-                for (url, segments) in terminal_urls(&context) {
+                let urls = terminal_urls(&context)
+                    .into_iter()
+                    .map(|(url, segments)| (Action::Web(url), segments));
+                let paths = peer.into_iter().flat_map(|peer| {
+                    terminal_paths(&context)
+                        .into_iter()
+                        .filter_map(move |(path, segments)| {
+                            let action = printed_path(terminal, peer, path, &segments)?;
+                            Some((action, segments))
+                        })
+                });
+                for (action, segments) in urls.chain(paths) {
                     let mut spans = Vec::new();
                     for segment in segments {
                         if let Some((start, end)) = terminal.visible_row_cell_span_for_characters(
@@ -90,7 +136,7 @@ impl WebLinks {
                     {
                         continue;
                     }
-                    let target = map.add_target(url, None);
+                    let target = map.add_target(action, None);
                     for (row, span) in spans {
                         map.add_span(row, span, Some(target));
                     }
@@ -100,7 +146,7 @@ impl WebLinks {
         map
     }
 
-    pub(in crate::egui_preview) fn at(&self, (row, column): Cell) -> Option<&WebLink> {
+    pub(in crate::egui_preview) fn at(&self, (row, column): Cell) -> Option<&Link> {
         let span = self
             .rows
             .get(row)?
@@ -109,10 +155,10 @@ impl WebLinks {
         self.targets.get(span.target?)
     }
 
-    fn add_target(&mut self, url: String, identity: Option<String>) -> usize {
+    fn add_target(&mut self, action: Action, identity: Option<String>) -> usize {
         let id = self.targets.len();
-        self.targets.push(WebLink {
-            url,
+        self.targets.push(Link {
+            action,
             spans: Vec::new(),
             identity,
         });
@@ -133,6 +179,42 @@ impl WebLinks {
         }
         self.rows[row].push(LinkSpan { columns, target });
     }
+}
+
+fn printed_path(
+    terminal: &TerminalModel,
+    peer: &str,
+    path: String,
+    segments: &[TerminalTargetSegment],
+) -> Option<Action> {
+    let first = segments.first()?;
+    let (start, _) =
+        terminal.visible_row_cell_span_for_characters(first.row, first.start, first.end)?;
+    let directory = terminal.directory_at_cell(first.row, start);
+    // Every cell must come from the same reported directory, including after reflow.
+    for segment in segments {
+        let (start, end) = terminal.visible_row_cell_span_for_characters(
+            segment.row,
+            segment.start,
+            segment.end,
+        )?;
+        if (start..end).any(|column| terminal.directory_at_cell(segment.row, column) != directory) {
+            return None;
+        }
+    }
+    if path.starts_with('/') {
+        if !matches!(directory, ShellDirectory::Unreported) {
+            directory.path_for_host(peer)?;
+        }
+        remote_path(path)
+    } else {
+        let cwd = directory.path_for_host(peer)?;
+        remote_path(format!("{}/{}", cwd.trim_end_matches('/'), path))
+    }
+}
+
+fn remote_path(path: String) -> Option<Action> {
+    crate::egui_preview::sftp::valid_link_path(&path).then_some(Action::RemotePath(path))
 }
 
 fn visual_spans(line: &TerminalStyledLine, columns: Range<usize>) -> Vec<Range<usize>> {
@@ -166,18 +248,22 @@ fn visual_spans(line: &TerminalStyledLine, columns: Range<usize>) -> Vec<Range<u
 mod tests {
     use super::*;
 
-    fn links(columns: usize, output: &str) -> WebLinks {
+    fn links(columns: usize, output: &str) -> Links {
+        link_map(columns, output, None)
+    }
+
+    fn link_map(columns: usize, output: &str, peer: Option<&str>) -> Links {
         let mut terminal = TerminalModel::new(columns, 6, 100);
         terminal.process(output.as_bytes());
         let snapshot = terminal.snapshot();
-        WebLinks::from_terminal(&terminal, &snapshot)
+        Links::from_terminal(&terminal, &snapshot, peer)
     }
 
     #[test]
     fn plain_url_wraps_and_stops_at_prose_punctuation() {
         let links = links(20, "网址 https://example.test/a?q=1。后面");
         let url = links.at((0, 5)).unwrap();
-        assert_eq!(url.url, "https://example.test/a?q=1");
+        assert_eq!(url.action.destination(), "https://example.test/a?q=1");
         assert_eq!(url.spans, [(0, 5..20), (1, 0..11)]);
         assert!(std::ptr::eq(links.at((1, 10)).unwrap(), url));
         assert!(links.at((1, 11)).is_none());
@@ -196,10 +282,48 @@ mod tests {
             ),
         );
         let first = links.at((0, 1)).unwrap();
-        assert_eq!(first.url, "https://actual.test/");
+        assert_eq!(first.action.destination(), "https://actual.test/");
         assert_eq!(first.spans, [(0, 0..4), (1, 0..4)]);
         assert_eq!(links.at((2, 3)).unwrap().spans, [(2, 0..5)]);
         assert!(links.at((3, 5)).is_none());
         assert!(links.at((4, 0)).is_none());
+    }
+
+    #[test]
+    fn printed_paths_resolve_against_the_directory_that_produced_the_cells() {
+        let output = concat!(
+            "./before.txt\r\n",
+            "\x1b]7;file://example.test/srv/project\x07src/main.rs:42:7 /var/log\r\n",
+            "\x1b]7;file://other.test/tmp\x07./wrong.txt /var/log\r\n",
+        );
+        let links = link_map(60, output, Some("example.test"));
+        assert!(links.at((0, 0)).is_none());
+        assert_eq!(
+            links.at((1, 2)).unwrap().action.destination(),
+            "/srv/project/src/main.rs"
+        );
+        assert!(links.at((1, 11)).is_none());
+        assert_eq!(links.at((1, 19)).unwrap().action.destination(), "/var/log");
+        assert!(links.at((2, 0)).is_none());
+        assert!(links.at((2, 13)).is_none());
+    }
+
+    #[test]
+    fn file_links_require_the_ssh_peer_and_override_printed_labels() {
+        let output = concat!(
+            "\x1b]8;;file://example.test/srv/a%20b\x07report\x1b]8;;\x07\r\n",
+            "\x1b]8;;file://other.test/elsewhere\x07/srv/label\x1b]8;;\x07\r\n",
+            "\x1b]7;file://other.test/tmp\x07\x1b]8;;file:///srv/hostless\x07report\x1b]8;;\x07\r\n",
+            "\x1b]7;file://example.test/tmp\x07\x1b]8;;file:///srv/hostless\x07report\x1b]8;;\x07",
+        );
+        let links = link_map(60, output, Some("example.test"));
+        assert_eq!(links.at((0, 0)).unwrap().action.destination(), "/srv/a b");
+        assert!(links.at((1, 0)).is_none());
+        assert!(links.at((2, 0)).is_none());
+        assert_eq!(
+            links.at((3, 0)).unwrap().action.destination(),
+            "/srv/hostless"
+        );
+        assert!(link_map(60, output, None).at((0, 0)).is_none());
     }
 }

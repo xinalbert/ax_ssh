@@ -79,6 +79,30 @@ pub(in crate::egui_preview) struct Job {
     challenge_id: u64,
 }
 
+#[derive(Clone, PartialEq, Eq)]
+pub(in crate::egui_preview) struct Endpoint {
+    pub(in crate::egui_preview) host: String,
+    port: u16,
+    username: String,
+}
+
+impl Endpoint {
+    pub(in crate::egui_preview) fn from_profile(profile: &SessionProfile) -> Option<Self> {
+        let ssh = profile.ssh()?;
+        Some(Self {
+            host: ssh.host.clone(),
+            port: ssh.port,
+            username: ssh.username.clone(),
+        })
+    }
+
+    pub(in crate::egui_preview) fn matches(&self, profile: &SessionProfile) -> bool {
+        profile.ssh().is_some_and(|ssh| {
+            self.host == ssh.host && self.port == ssh.port && self.username == ssh.username
+        })
+    }
+}
+
 pub(in crate::egui_preview) fn prepare(
     profile: SessionProfile,
     credential_access: Arc<Semaphore>,
@@ -124,6 +148,10 @@ pub(in crate::egui_preview) struct Connection {
 impl Job {
     pub(in crate::egui_preview) fn profile_id(&self) -> Uuid {
         self.profile.id
+    }
+
+    pub(super) fn endpoint(&self) -> Option<Endpoint> {
+        Endpoint::from_profile(&self.profile)
     }
 
     pub(super) fn enabled_forwards(&self) -> Vec<axssh_transport::ssh::ForwardRule> {

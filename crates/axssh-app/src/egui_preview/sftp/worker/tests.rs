@@ -102,6 +102,61 @@ fn navigation_and_paging_apply_only_the_matching_response() {
 }
 
 #[test]
+fn terminal_file_location_waits_for_its_parent_and_later_page() {
+    let mut frame = Frame::default();
+    let mut location = Some(Location::Path("/remote/report.txt".into()));
+    assert!(Location::next(&mut location, &mut frame, 1).is_none());
+    browser_event(&mut frame.remote, page(None, "/home", "first", false));
+    let action = Location::next(&mut location, &mut frame, 1).unwrap();
+    assert_eq!(
+        frame.remote.request(Side::Remote, action, 1),
+        Some(("/remote".into(), false))
+    );
+    browser_event(
+        &mut frame.remote,
+        page(Some(99), "/elsewhere", "report.txt", false),
+    );
+    assert!(Location::next(&mut location, &mut frame, 2).is_none());
+    browser_event(
+        &mut frame.remote,
+        page(Some(1), "/remote", "something.txt", false),
+    );
+    let action = Location::next(&mut location, &mut frame, 2).unwrap();
+    assert_eq!(
+        frame.remote.request(Side::Remote, action, 2),
+        Some(("/remote".into(), true))
+    );
+    browser_event(
+        &mut frame.remote,
+        page(Some(2), "/remote", "report.txt", true),
+    );
+    assert!(Location::next(&mut location, &mut frame, 3).is_none());
+    assert!(location.is_none());
+    assert_eq!(frame.located_file, Some((3, "/remote/report.txt".into())));
+}
+
+#[test]
+fn terminal_directory_location_enters_the_remote_directory() {
+    let mut frame = Frame::default();
+    browser_event(&mut frame.remote, page(None, "/home", "first", false));
+    let mut location = Some(Location::Path("/remote/results".into()));
+    let parent = Location::next(&mut location, &mut frame, 1).unwrap();
+    frame.remote.request(Side::Remote, parent, 1).unwrap();
+    let mut result = page(Some(1), "/remote", "results", false);
+    if let SftpBrowserEvent::DirectoryPage { entries, .. } = &mut result {
+        entries[0].is_dir = true;
+    }
+    browser_event(&mut frame.remote, result);
+    let action = Location::next(&mut location, &mut frame, 2).unwrap();
+    assert_eq!(
+        frame.remote.request(Side::Remote, action, 2),
+        Some(("/remote/results".into(), false))
+    );
+    assert!(location.is_none());
+    assert!(frame.located_file.is_none());
+}
+
+#[test]
 fn listing_preserves_real_paths_for_directory_navigation_and_file_transfer() {
     let temp = tempfile::tempdir().unwrap();
     std::fs::create_dir(temp.path().join("z directory")).unwrap();

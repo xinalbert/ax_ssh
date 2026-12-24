@@ -307,6 +307,7 @@ sftp-dropped-upload-title =
        *[other] Upload { $count } dropped items
     }
 sftp-busy = SFTP is busy. Try again.
+sftp-link-entry-unavailable = The linked entry is unavailable in the remote directory.
 ssh-connection = SSH connection
 ssh-verify-fingerprint = Verify this fingerprint with the server administrator before connecting.
 ssh-trust-once = Trust once and connect

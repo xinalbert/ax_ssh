@@ -17,6 +17,12 @@ fn viewport_id(tab: u64) -> ViewportId {
     ViewportId::from_hash_of(("axssh-detached-tab", tab))
 }
 
+pub(super) fn focus(ctx: &Context, viewport: ViewportId) {
+    ctx.send_viewport_cmd_to(viewport, egui::ViewportCommand::Minimized(false));
+    ctx.send_viewport_cmd_to(viewport, egui::ViewportCommand::Focus);
+    ctx.request_repaint_of(viewport);
+}
+
 /// Workers can wake whichever viewport currently presents their tab.
 #[derive(Clone)]
 pub(super) struct Repaint {
@@ -63,6 +69,7 @@ struct State {
     native_command: Option<Command>,
     split_request: Option<Direction>,
     settings_requested: Option<Command>,
+    remote_path: Option<super::session::RemotePath>,
     placement: Option<WindowPlacement>,
 }
 
@@ -99,6 +106,7 @@ impl Window {
                 native_command: None,
                 split_request: None,
                 settings_requested: None,
+                remote_path: None,
                 placement,
             })),
         }
@@ -306,6 +314,10 @@ impl State {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(color(&palette.background)))
             .show(ui, |ui| show_tab(tab, ui, appearance, &palette));
+        if let Some(path) = tab.take_remote_path() {
+            self.remote_path = Some(path);
+            ctx.request_repaint_of(ViewportId::ROOT);
+        }
         let focus = ui.memory(|memory| memory.focused());
         let availability = Availability::detached(&ctx, tab, focus, can_split);
         if self.focused != focused || focused && self.input.availability != availability {
@@ -367,6 +379,32 @@ impl Workspace {
         for window in &self.detached {
             window.show(ctx, self);
         }
+    }
+
+    pub(super) fn take_detached_remote_path(&self) -> Option<super::session::RemotePath> {
+        self.detached
+            .iter()
+            .find_map(|window| window.state().remote_path.take())
+    }
+
+    pub(super) fn locate_in_detached_sftp(
+        &self,
+        ctx: &Context,
+        target: &super::session::RemotePath,
+    ) -> bool {
+        for window in &self.detached {
+            let mut state = window.state();
+            if state.exit_requested.is_none()
+                && let Some(tab) = state.tab.as_mut().filter(|tab| tab.matches_sftp(target))
+                && let TabView::Sftp(view) = &mut tab.view
+            {
+                view.locate(target.path.clone());
+                drop(state);
+                focus(ctx, window.id);
+                return true;
+            }
+        }
+        false
     }
 
     pub(super) fn split_detached_tabs(&mut self, ctx: &Context) {

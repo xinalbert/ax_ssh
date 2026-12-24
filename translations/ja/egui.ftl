@@ -299,6 +299,7 @@ transfer-download-folder = フォルダーをダウンロード中
 transfer-queued = 待機中
 sftp-dropped-upload-title = ドロップした { $count } 項目をアップロード
 sftp-busy = SFTP は処理中です。もう一度お試しください。
+sftp-link-entry-unavailable = リンク先の項目はリモートディレクトリにありません。
 ssh-connection = SSH 接続
 ssh-verify-fingerprint = 接続する前に、このフィンガープリントをサーバー管理者に確認してください。
 ssh-trust-once = 今回だけ信頼して接続

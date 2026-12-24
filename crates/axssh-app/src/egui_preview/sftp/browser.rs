@@ -31,6 +31,7 @@ pub(super) struct Pane {
     show_hidden: bool,
     editing: bool,
     focus_path: bool,
+    revealed_file: Option<u64>,
 }
 
 pub(super) struct PaneOutput {
@@ -54,6 +55,24 @@ impl Pane {
             Side::Remote => (&frame.remote, &frame.local),
         };
         self.sync(directory);
+        let reveal = if side == Side::Remote
+            && let Some((id, path)) = &frame.located_file
+            && self.revealed_file != Some(*id)
+            && let Some(entry) = directory
+                .listing
+                .entries
+                .iter()
+                .find(|entry| &entry.path == path)
+        {
+            self.revealed_file = Some(*id);
+            self.show_hidden |= entry.name.starts_with('.');
+            self.selected.clear();
+            self.selected.insert(path.clone());
+            self.anchor = Some(path.clone());
+            Some(path)
+        } else {
+            None
+        };
         let ready = directory.available && directory.pending.is_none();
         let destination = (transfer_idle && directory.transfer_ready())
             .then(|| Destination::capture(target))
@@ -128,152 +147,154 @@ impl Pane {
         bottom_rule(&header_ui, header, color(&palette.border));
 
         let mut list_ui = region(ui, list, "sftp-file-list");
-        let rows = egui::ScrollArea::vertical()
+        let mut scroll = egui::ScrollArea::vertical()
             .id_salt(&directory.listing.path)
-            .auto_shrink([false; 2])
-            .show_rows(&mut list_ui, ROW, entries.len(), |ui, rows| {
-                for index in rows {
-                    let entry = entries[index];
-                    let (_, row) =
-                        ui.allocate_exact_size(vec2(rect.width(), ROW), egui::Sense::hover());
-                    let mut row_ui = region(ui, row.rect, &entry.path);
-                    {
-                        let ui = &mut row_ui;
-                        let selected = self.selected.contains(&entry.path);
-                        let sense = if destination.is_some() && entry.transferable() {
-                            egui::Sense::click_and_drag()
-                        } else {
-                            egui::Sense::click()
-                        };
-                        let select_area = left_part(row.rect, 30.0);
-                        let hit =
-                            Rect::from_min_max(select_area.right_top(), row.rect.right_bottom());
-                        let response = interact(ui, hit, "open", sense, ready);
-                        response.widget_info(|| {
-                            egui::WidgetInfo::selected(
-                                egui::WidgetType::SelectableLabel,
-                                ready,
-                                selected,
-                                &entry.name,
-                            )
-                        });
-                        let hovered =
-                            row.contains_pointer() || response.hovered() || response.has_focus();
-                        let panel = color(&palette.panel);
-                        let accent = color(&palette.accent);
-                        if selected || hovered {
-                            ui.painter().rect_filled(
-                                row.rect,
-                                0,
-                                panel.lerp_to_gamma(accent, if selected { 0.22 } else { 0.10 }),
-                            );
-                        }
-                        let size = if entry.directory {
-                            "–".into()
-                        } else {
-                            bytes(entry.size)
-                        };
-                        let date = if entry.modified.is_empty() {
-                            "–"
-                        } else {
-                            &entry.modified
-                        };
-                        columns.paint(
-                            ui,
-                            row.rect,
-                            [&entry.name, &size, date],
-                            palette,
-                            entry.directory,
-                        );
-                        file_icon(
-                            ui,
-                            pos2(row.rect.left() + 39.0, row.rect.center().y),
-                            entry,
-                            palette,
-                        );
-                        bottom_rule(
-                            ui,
-                            row.rect,
-                            panel.lerp_to_gamma(color(&palette.border), 0.30),
-                        );
-
-                        if checkbox(
-                            ui,
-                            row.rect,
+            .auto_shrink([false; 2]);
+        if let Some(path) = reveal
+            && let Some(index) = entries.iter().position(|entry| &entry.path == path)
+        {
+            let stride = ROW + list_ui.spacing().item_spacing.y;
+            scroll = scroll
+                .vertical_scroll_offset((index as f32 * stride - list.height() * 0.5).max(0.0));
+        }
+        let rows = scroll.show_rows(&mut list_ui, ROW, entries.len(), |ui, rows| {
+            for index in rows {
+                let entry = entries[index];
+                let (_, row) =
+                    ui.allocate_exact_size(vec2(rect.width(), ROW), egui::Sense::hover());
+                let mut row_ui = region(ui, row.rect, &entry.path);
+                {
+                    let ui = &mut row_ui;
+                    let selected = self.selected.contains(&entry.path);
+                    let sense = if destination.is_some() && entry.transferable() {
+                        egui::Sense::click_and_drag()
+                    } else {
+                        egui::Sense::click()
+                    };
+                    let select_area = left_part(row.rect, 30.0);
+                    let hit = Rect::from_min_max(select_area.right_top(), row.rect.right_bottom());
+                    let response = interact(ui, hit, "open", sense, ready);
+                    response.widget_info(|| {
+                        egui::WidgetInfo::selected(
+                            egui::WidgetType::SelectableLabel,
+                            ready,
                             selected,
-                            ready && entry.transferable(),
-                            false,
-                            &locale
-                                .with("sftp-select-file", [("name", entry.name.as_str().into())]),
-                            palette,
-                        ) {
-                            self.pick(
-                                &entries,
-                                index,
-                                true,
-                                ui.input(|input| input.modifiers.shift),
-                            );
-                        }
-                        if response.clicked() && entry.transferable() {
-                            let modifiers = ui.input(|input| input.modifiers);
-                            self.pick(&entries, index, modifiers.command, modifiers.shift);
-                        }
-                        if let Some(destination) = destination.as_ref()
-                            && entry.transferable()
-                            && response.drag_started_by(egui::PointerButton::Primary)
-                        {
-                            let paths = if selected {
-                                self.selected.iter().cloned().collect()
-                            } else {
-                                vec![entry.path.clone()]
-                            };
-                            egui::DragAndDrop::set_payload(
-                                ui.ctx(),
-                                PaneDrag {
-                                    tab,
-                                    from: side,
-                                    source_revision: directory.revision,
-                                    paths,
-                                    destination: destination.clone(),
-                                },
-                            );
-                        }
-                        if ready
-                            && (response.double_clicked()
-                                || (response.has_focus()
-                                    && ui.input(|input| input.key_pressed(egui::Key::Enter))))
-                        {
-                            intent = open_entry(side, entry).or(intent.take());
-                        }
-                        let response = response.on_hover_text(if entry.modified.is_empty() {
-                            entry.name.clone()
-                        } else {
-                            format!("{}\n{size} · {date} UTC", entry.name)
-                        });
-                        response.context_menu(|ui| {
-                            let label = if entry.directory {
-                                locale.text("sftp-open-folder")
-                            } else {
-                                locale.text("sftp-open-file")
-                            };
-                            if ui
-                                .add_enabled(
-                                    ready && entry.transferable(),
-                                    egui::Button::new(label),
-                                )
-                                .clicked()
-                            {
-                                intent = open_entry(side, entry);
-                                ui.close();
-                            }
-                            if ui.button(locale.text("sftp-copy-path")).clicked() {
-                                ui.ctx().copy_text(entry.path.clone());
-                                ui.close();
-                            }
-                        });
+                            &entry.name,
+                        )
+                    });
+                    let hovered =
+                        row.contains_pointer() || response.hovered() || response.has_focus();
+                    let panel = color(&palette.panel);
+                    let accent = color(&palette.accent);
+                    if selected || hovered {
+                        ui.painter().rect_filled(
+                            row.rect,
+                            0,
+                            panel.lerp_to_gamma(accent, if selected { 0.22 } else { 0.10 }),
+                        );
                     }
+                    let size = if entry.directory {
+                        "–".into()
+                    } else {
+                        bytes(entry.size)
+                    };
+                    let date = if entry.modified.is_empty() {
+                        "–"
+                    } else {
+                        &entry.modified
+                    };
+                    columns.paint(
+                        ui,
+                        row.rect,
+                        [&entry.name, &size, date],
+                        palette,
+                        entry.directory,
+                    );
+                    file_icon(
+                        ui,
+                        pos2(row.rect.left() + 39.0, row.rect.center().y),
+                        entry,
+                        palette,
+                    );
+                    bottom_rule(
+                        ui,
+                        row.rect,
+                        panel.lerp_to_gamma(color(&palette.border), 0.30),
+                    );
+
+                    if checkbox(
+                        ui,
+                        row.rect,
+                        selected,
+                        ready && entry.transferable(),
+                        false,
+                        &locale.with("sftp-select-file", [("name", entry.name.as_str().into())]),
+                        palette,
+                    ) {
+                        self.pick(
+                            &entries,
+                            index,
+                            true,
+                            ui.input(|input| input.modifiers.shift),
+                        );
+                    }
+                    if response.clicked() && entry.transferable() {
+                        let modifiers = ui.input(|input| input.modifiers);
+                        self.pick(&entries, index, modifiers.command, modifiers.shift);
+                    }
+                    if let Some(destination) = destination.as_ref()
+                        && entry.transferable()
+                        && response.drag_started_by(egui::PointerButton::Primary)
+                    {
+                        let paths = if selected {
+                            self.selected.iter().cloned().collect()
+                        } else {
+                            vec![entry.path.clone()]
+                        };
+                        egui::DragAndDrop::set_payload(
+                            ui.ctx(),
+                            PaneDrag {
+                                tab,
+                                from: side,
+                                source_revision: directory.revision,
+                                paths,
+                                destination: destination.clone(),
+                            },
+                        );
+                    }
+                    if ready
+                        && (response.double_clicked()
+                            || (response.has_focus()
+                                && ui.input(|input| input.key_pressed(egui::Key::Enter))))
+                    {
+                        intent = open_entry(side, entry).or(intent.take());
+                    }
+                    let response = response.on_hover_text(if entry.modified.is_empty() {
+                        entry.name.clone()
+                    } else {
+                        format!("{}\n{size} · {date} UTC", entry.name)
+                    });
+                    response.context_menu(|ui| {
+                        let label = if entry.directory {
+                            locale.text("sftp-open-folder")
+                        } else {
+                            locale.text("sftp-open-file")
+                        };
+                        if ui
+                            .add_enabled(ready && entry.transferable(), egui::Button::new(label))
+                            .clicked()
+                        {
+                            intent = open_entry(side, entry);
+                            ui.close();
+                        }
+                        if ui.button(locale.text("sftp-copy-path")).clicked() {
+                            ui.ctx().copy_text(entry.path.clone());
+                            ui.close();
+                        }
+                    });
                 }
-            });
+            }
+        });
 
         if entries.is_empty() && ready && !directory.listing.path.is_empty() {
             empty(

@@ -299,6 +299,7 @@ transfer-download-folder = 正在下载文件夹
 transfer-queued = 排队中
 sftp-dropped-upload-title = 上传拖入的 { $count } 个项目
 sftp-busy = SFTP 正忙，请重试。
+sftp-link-entry-unavailable = 远端目录中无法定位链接指向的条目。
 ssh-connection = SSH 连接
 ssh-verify-fingerprint = 连接前，请向服务器管理员核对此指纹。
 ssh-trust-once = 仅本次信任并连接

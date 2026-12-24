@@ -365,6 +365,15 @@ impl TerminalPanes {
             view.set_latency_foreground(window_focused && view.id() == self.focused);
         }
     }
+
+    pub(super) fn take_remote_path(&mut self) -> Option<super::session::RemotePath> {
+        if self.views.iter().any(TerminalView::dialog_open) {
+            return None;
+        }
+        self.views
+            .iter_mut()
+            .find_map(TerminalView::take_remote_path)
+    }
 }
 
 fn divider(

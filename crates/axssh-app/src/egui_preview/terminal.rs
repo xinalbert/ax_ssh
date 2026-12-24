@@ -43,6 +43,7 @@ pub(super) struct TerminalView {
     preedit: String,
     mouse: mouse::State,
     selection_reply: Option<(u64, oneshot::Receiver<Selection>)>,
+    link_reply: Option<oneshot::Receiver<super::session::RemotePath>>,
     input_busy: bool,
 }
 
@@ -74,6 +75,7 @@ impl TerminalView {
             preedit: String::new(),
             mouse: mouse::State::default(),
             selection_reply: None,
+            link_reply: None,
             input_busy: false,
         }
     }
@@ -257,6 +259,7 @@ impl TerminalView {
     pub(super) fn blur(&mut self) {
         self.cancel_mouse();
         self.selection_reply = None;
+        self.link_reply = None;
         self.session.set_visible(false);
         self.set_latency_foreground(false);
         self.focus_on_show = false;
@@ -268,6 +271,24 @@ impl TerminalView {
         if self.focused {
             self.send(Intent::Focus(false));
             self.focused = false;
+        }
+    }
+
+    pub(super) fn take_remote_path(&mut self) -> Option<super::session::RemotePath> {
+        if !self.menu_editable() || self.dialog_open() {
+            self.link_reply = None;
+            return None;
+        }
+        match self.link_reply.as_mut()?.try_recv() {
+            Ok(path) => {
+                self.link_reply = None;
+                Some(path)
+            }
+            Err(oneshot::error::TryRecvError::Empty) => None,
+            Err(oneshot::error::TryRecvError::Closed) => {
+                self.link_reply = None;
+                None
+            }
         }
     }
 
@@ -404,7 +425,7 @@ impl TerminalView {
             let response = response
                 .clone()
                 .on_hover_cursor(egui::CursorIcon::PointingHand);
-            response.on_hover_text_at_pointer(&link.url);
+            response.on_hover_text_at_pointer(link.action.destination());
         }
         if frame.terminal.cursor_visible && !frame.exited {
             let should_blink =

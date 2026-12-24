@@ -12,6 +12,7 @@ use uuid::Uuid;
 use super::directory::{
     Directory, Entry, Listing, Navigate, Side, modified, read_local, sort_entries, validate_path,
 };
+use super::location::Location;
 use super::transfers::{Batch, History, Request, View};
 use crate::egui_preview::session::ssh::{self, Target};
 use crate::{
@@ -23,6 +24,7 @@ pub(super) enum Intent {
     Open(Side, String),
     ClearHistory,
     Navigate(Side, Navigate),
+    Locate(String),
     Transfer(Request),
     Control(Uuid, SftpTransferAction),
     Resolve {
@@ -41,12 +43,15 @@ pub(super) struct Frame {
     pub(super) batch: Option<View>,
     pub(super) history: History,
     pub(super) transfer_message: Option<String>,
+    pub(super) located_file: Option<(u64, String)>,
+    pub(super) location_missing: bool,
 }
 
 pub(in crate::egui_preview) struct Options {
     pub(in crate::egui_preview) paths: super::WorkspacePaths,
     pub(in crate::egui_preview) policy: SftpTransferPolicy,
     pub(in crate::egui_preview) filters: watch::Receiver<Arc<[String]>>,
+    pub(in crate::egui_preview) link_path: Option<String>,
 }
 
 pub(in crate::egui_preview) struct Session {
@@ -111,19 +116,23 @@ async fn run(
     let mut reads = LocalReads::new();
     let mut batch: Option<Batch> = None;
     let mut next_id = 0u64;
+    let mut location = options.link_path.map(Location::Path);
     frame.local.begin_initial_read();
     reads.spawn_blocking(move || read_local(&options.paths.local));
     let mut restored_remote = options.paths.remote;
     if let Some(event) = initial_directory {
         browser_event(&mut frame.remote, event);
     }
-    restore_remote_path(
-        &mut frame,
-        &worker,
-        &mut reads,
-        &mut next_id,
-        &mut restored_remote,
-    );
+    if location.is_none() {
+        restore_remote_path(
+            &mut frame,
+            &worker,
+            &mut reads,
+            &mut next_id,
+            &mut restored_remote,
+        );
+    }
+    advance_location(&mut location, &mut frame, &worker, &mut reads, &mut next_id);
     publish(&updates, wake_ui, &frame);
     let reason = loop {
         tokio::select! {
@@ -194,8 +203,17 @@ async fn run(
                     });
                 }
                 Some(Intent::Navigate(side, action)) => {
+                    if side == Side::Remote {
+                        location = None;
+                        frame.located_file = None;
+                        frame.location_missing = false;
+                    }
                     next_id = next_id.wrapping_add(1);
                     navigate(&mut frame, &worker, &mut reads, side, action, next_id);
+                }
+                Some(Intent::Locate(path)) => {
+                    restored_remote.clear();
+                    location = Some(Location::Path(path));
                 }
                 Some(Intent::Transfer(request)) => {
                     let result = start_batch(&mut batch, request, &frame, &options.filters, options.policy);
@@ -216,6 +234,7 @@ async fn run(
                 None => break None,
             },
         }
+        advance_location(&mut location, &mut frame, &worker, &mut reads, &mut next_id);
         if batch.as_ref().is_some_and(Batch::ready_to_finish)
             && let Some(finished) = batch.take()
         {
@@ -226,7 +245,9 @@ async fn run(
                     Side::Local => &frame.local,
                     Side::Remote => &frame.remote,
                 };
-                if current.listing.path == destination {
+                if current.listing.path == destination
+                    && (side != Side::Remote || location.is_none())
+                {
                     next_id = next_id.wrapping_add(1);
                     navigate(
                         &mut frame,
@@ -250,6 +271,8 @@ async fn run(
         frame.remote.available = false;
         frame.local.pending = None;
         frame.remote.pending = None;
+        frame.located_file = None;
+        frame.location_missing = false;
         frame.batch = None;
         frame.error = Some(reason);
         updates.send_replace(Some(frame));
@@ -268,6 +291,23 @@ async fn run(
     }
     opener.shutdown().await;
     reads.shutdown().await;
+}
+
+fn advance_location(
+    location: &mut Option<Location>,
+    frame: &mut Frame,
+    worker: &SshSessionHandle,
+    reads: &mut LocalReads,
+    next_id: &mut u64,
+) {
+    let id = next_id.wrapping_add(1);
+    if let Some(action) = Location::next(location, frame, id) {
+        *next_id = id;
+        navigate(frame, worker, reads, Side::Remote, action, id);
+        if frame.remote.pending.is_none() {
+            *location = None;
+        }
+    }
 }
 
 fn publish(updates: &watch::Sender<Option<Frame>>, wake_ui: &impl Fn(), frame: &Frame) {

@@ -299,6 +299,7 @@ transfer-download-folder = 폴더 다운로드 중
 transfer-queued = 대기열에 있음
 sftp-dropped-upload-title = 놓은 항목 { $count }개 업로드
 sftp-busy = SFTP가 사용 중입니다. 다시 시도하세요.
+sftp-link-entry-unavailable = 원격 디렉터리에서 링크된 항목을 찾을 수 없습니다.
 ssh-connection = SSH 연결
 ssh-verify-fingerprint = 연결하기 전에 이 지문을 서버 관리자에게 확인하세요.
 ssh-trust-once = 이번만 신뢰하고 연결

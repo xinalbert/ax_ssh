@@ -99,7 +99,11 @@ fn terminal_frame(revision: u64, output: &[u8]) -> Frame {
     let mut terminal = TerminalModel::new(40, 16, 100);
     terminal.process(output);
     let snapshot = terminal.snapshot();
-    let links = crate::egui_preview::session::links::WebLinks::from_terminal(&terminal, &snapshot);
+    let links = crate::egui_preview::session::links::Links::from_terminal(
+        &terminal,
+        &snapshot,
+        Some("example.test"),
+    );
     Frame {
         revision,
         terminal: snapshot,
@@ -121,6 +125,38 @@ fn image_only_paste_reaches_only_the_focused_terminal() {
         [Intent::PasteClipboard(None)]
     ));
     assert!(fixture.drain(1).is_empty());
+}
+
+#[test]
+fn modifier_click_on_remote_path_uses_the_link_route_with_mouse_reporting() {
+    let mut fixture = Fixture::new(b"\x1b[?1000h\x1b[?1006h/srv/project");
+    for pressed in [true, false] {
+        fixture.run_with_modifiers(
+            true,
+            LINK_MODIFIER,
+            vec![click(PointerButton::Primary, LINK, pressed, LINK_MODIFIER)],
+        );
+    }
+    assert!(matches!(
+        fixture.drain(0).as_slice(),
+        [Intent::OpenLink { revision: 1, .. }]
+    ));
+    assert!(fixture.drain(1).is_empty());
+    for pressed in [true, false] {
+        fixture.run(
+            true,
+            vec![click(
+                PointerButton::Primary,
+                LINK,
+                pressed,
+                Modifiers::NONE,
+            )],
+        );
+    }
+    assert!(matches!(
+        fixture.drain(0).as_slice(),
+        [Intent::Mouse { .. }, Intent::Mouse { .. }]
+    ));
 }
 
 #[test]
@@ -147,7 +183,7 @@ fn unrelated_output_between_press_and_release_keeps_the_link_click() {
         if accepted {
             assert!(matches!(
                 intents.as_slice(),
-                [Intent::OpenWebLink { revision: 2, .. }]
+                [Intent::OpenLink { revision: 2, .. }]
             ));
         } else {
             assert!(intents.is_empty());
@@ -176,9 +212,10 @@ fn link_hover_and_activation_take_priority_only_with_the_platform_modifier() {
     );
     assert!(matches!(
         fixture.drain(0).as_slice(),
-        [Intent::OpenWebLink {
+        [Intent::OpenLink {
             revision: 1,
-            cell: (0, _)
+            cell: (0, _),
+            ..
         }]
     ));
     assert!(fixture.drain(1).is_empty());

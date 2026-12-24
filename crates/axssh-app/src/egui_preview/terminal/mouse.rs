@@ -6,7 +6,7 @@ use eframe::egui::{self, Event, Modifiers, PointerButton, Pos2, Response, Ui, Ve
 use tokio::sync::{mpsc, oneshot};
 
 use super::{AppearanceSettings, Frame, Grid, Intent, Selection, TerminalView};
-use crate::egui_preview::session::links::WebLink;
+use crate::egui_preview::session::links::Link;
 
 #[derive(Default)]
 pub(super) struct State {
@@ -34,7 +34,7 @@ pub(super) enum RightClick {
 struct LinkPress {
     origin: Pos2,
     cell: (usize, usize),
-    target: WebLink,
+    target: Link,
     cancelled: bool,
 }
 
@@ -239,10 +239,14 @@ impl TerminalView {
                                         std::ptr::eq(release, down) && down == &press.target
                                     })
                             {
-                                self.send(Intent::OpenWebLink {
+                                let (reply, result) = oneshot::channel();
+                                if self.send(Intent::OpenLink {
                                     revision: frame.revision,
                                     cell: press.cell,
-                                });
+                                    reply,
+                                }) {
+                                    self.link_reply = Some(result);
+                                }
                             }
                             continue;
                         }
