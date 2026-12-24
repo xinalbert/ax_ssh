@@ -57,6 +57,8 @@ Hover over an SSH or SFTP tab or the status dot in a detached window to see the 
 
 In a running local or SSH terminal, scroll to browse history, drag to select text, double-click to select a word, and triple-click to select a logical line. By default, right-click opens the menu for copy, paste, or **Select visible text**.
 
+New output preserves the selection while its rows stay the same. Changes to those rows, scrolling to a different part of the terminal, or changing the grid size clear it.
+
 In **Settings > Terminal > Mouse**, enable **Right-click copy or paste** to copy a selection or paste when there is no selection. **Copy selection on select** copies completed selections and makes a plain right-click paste even when text is selected. **Shift+right-click** always opens the AxSSH menu. Saving applies these options to open terminals, including splits and detached windows.
 
 When a program such as tmux or Vim enables mouse reporting, it receives mouse clicks, motion, and wheel input according to the mode it requests. Hold **Shift** to scroll history or select text. With **Local selection priority** enabled, mouse buttons act locally by default, and holding **Alt/Option** sends them to the program. Wheels still follow the terminal's requested mode.

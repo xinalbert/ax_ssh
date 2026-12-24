@@ -1,6 +1,8 @@
+use std::sync::Arc;
+
 use axssh_terminal::terminal::{
     TerminalMouseButton as Button, TerminalMouseEvent, TerminalMouseEventKind as Kind,
-    TerminalMouseModifiers,
+    TerminalMouseModifiers, TerminalSnapshot,
 };
 use eframe::egui::{self, Event, Modifiers, PointerButton, Pos2, Response, Ui, Vec2};
 use tokio::sync::{mpsc, oneshot};
@@ -84,6 +86,46 @@ impl HeldButton {
 }
 
 impl TerminalView {
+    pub(super) fn update_mouse_selection(
+        &mut self,
+        previous: &TerminalSnapshot,
+        current: &TerminalSnapshot,
+        exited: bool,
+    ) {
+        if exited
+            || previous.viewport_mode != current.viewport_mode
+            || previous.display_offset != current.display_offset
+            || previous.max_columns != current.max_columns
+            || previous.lines.len() != current.lines.len()
+        {
+            self.selection = None;
+            self.selection_reply = None;
+            self.mouse.local_drag = None;
+            return;
+        }
+        // Row identities work even when the watch channel coalesces snapshots.
+        let unchanged = |row| {
+            previous
+                .lines
+                .get(row)
+                .zip(current.lines.get(row))
+                .is_some_and(|(old, new)| Arc::ptr_eq(old, new))
+        };
+        if self
+            .mouse
+            .local_drag
+            .is_some_and(|(row, _)| !unchanged(row))
+        {
+            self.mouse.local_drag = None;
+            self.selection = None;
+        }
+        if let Some(Selection { start, end }) = self.selection
+            && !(start.0.min(end.0)..=start.0.max(end.0)).all(unchanged)
+        {
+            self.selection = None;
+        }
+    }
+
     pub(super) fn cancel_mouse(&mut self) {
         if let Some(held) = self.mouse.held.take() {
             held.release();

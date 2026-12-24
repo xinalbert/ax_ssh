@@ -33,7 +33,7 @@ pub(super) struct TerminalView {
     forwarding: Option<forwarding::Dialog>,
     rows: Vec<(Arc<TerminalStyledLine>, RenderedTerminalLine)>,
     textures: Textures,
-    last_frame: u64,
+    last_frame: Option<Arc<Frame>>,
     metrics: Option<TerminalGridMetrics>,
     selection: Option<Selection>,
     clipboard: Option<oneshot::Receiver<String>>,
@@ -65,7 +65,7 @@ impl TerminalView {
             forwarding: None,
             rows: Vec::new(),
             textures: Textures::default(),
-            last_frame: 0,
+            last_frame: None,
             metrics: None,
             selection: None,
             clipboard: None,
@@ -228,8 +228,10 @@ impl TerminalView {
     }
 
     pub(super) fn copy_from_menu(&mut self) {
-        if self.can_copy() {
-            self.input(egui::Event::Copy, self.last_frame);
+        if self.can_copy()
+            && let Some(frame) = &self.last_frame
+        {
+            self.copy_selection(frame.revision);
         }
     }
 
@@ -241,18 +243,20 @@ impl TerminalView {
     }
 
     pub(super) fn select_visible_from_menu(&mut self, copy_on_select: bool) {
-        let frame = self.session.frames.borrow();
-        if let Some(frame) = frame.as_ref().filter(|frame| !frame.exited) {
-            self.selection =
-                visible_selection(frame.terminal.lines.len(), frame.terminal.max_columns);
-            self.last_frame = frame.revision;
-        } else {
+        let Some(frame) = self
+            .session
+            .frames
+            .borrow()
+            .clone()
+            .filter(|frame| !frame.exited)
+        else {
             return;
-        }
-        drop(frame);
+        };
+        self.selection = visible_selection(frame.terminal.lines.len(), frame.terminal.max_columns);
+        self.last_frame = Some(Arc::clone(&frame));
         self.selection_reply = None;
         if copy_on_select {
-            self.copy_selection(self.last_frame);
+            self.copy_selection(frame.revision);
         }
     }
 
@@ -355,9 +359,10 @@ impl TerminalView {
             )
         });
 
-        if frame.revision != self.last_frame {
-            self.selection = None;
-            self.last_frame = frame.revision;
+        if let Some(previous) = self.last_frame.replace(Arc::clone(&frame))
+            && !Arc::ptr_eq(&previous, &frame)
+        {
+            self.update_mouse_selection(&previous.terminal, &frame.terminal, frame.exited);
         }
 
         let font = FontId::new(

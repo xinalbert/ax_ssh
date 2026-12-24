@@ -98,9 +98,13 @@ impl Fixture {
 fn terminal_frame(revision: u64, output: &[u8]) -> Frame {
     let mut terminal = TerminalModel::new(40, 16, 100);
     terminal.process(output);
+    snapshot_frame(revision, &mut terminal)
+}
+
+fn snapshot_frame(revision: u64, terminal: &mut TerminalModel) -> Frame {
     let snapshot = terminal.snapshot();
     let links = crate::egui_preview::session::links::Links::from_terminal(
-        &terminal,
+        terminal,
         &snapshot,
         Some("example.test"),
     );
@@ -586,6 +590,46 @@ fn right_click_clipboard_respects_mouse_reporting_and_the_press_origin() {
     }
     assert!(fixture.requested_paste);
     assert!(!fixture.menu_open(1));
+}
+
+#[test]
+fn terminal_output_preserves_selection_until_its_rows_change() {
+    let mut fixture = Fixture::new(b"");
+    let mut terminal = TerminalModel::new(40, 16, 100);
+    terminal.process(b"select this text");
+    fixture.frames[0].send_replace(Some(std::sync::Arc::new(snapshot_frame(2, &mut terminal))));
+    fixture.run(true, vec![Event::PointerMoved(LINK)]);
+
+    let button = PointerButton::Primary;
+    let end = LINK + vec2(55.0, 0.0);
+    fixture.run(true, vec![click(button, LINK, true, Modifiers::NONE)]);
+    fixture.run(true, vec![Event::PointerMoved(end)]);
+    fixture.run(true, vec![click(button, end, false, Modifiers::NONE)]);
+    let selected = fixture.panes[0]
+        .0
+        .selection
+        .expect("drag selected the first row");
+    assert_eq!((selected.start.0, selected.end.0), (0, 0));
+
+    terminal.process(b"\r\nnew output on a different row");
+    fixture.frames[0].send_replace(Some(std::sync::Arc::new(snapshot_frame(3, &mut terminal))));
+    fixture.run(true, vec![Event::Copy]);
+    assert!(matches!(
+        fixture.drain(0).as_slice(),
+        [Intent::Copy { revision: 3, selection, .. }]
+            if selection.start == selected.start && selection.end == selected.end
+    ));
+    assert!(fixture.panes[0].0.selection.is_some());
+
+    terminal.process(b"\x1b[1;1Hoverwritten");
+    let _skipped = snapshot_frame(4, &mut terminal);
+    terminal.process(b"\x1b[3;1Hmore output");
+    let latest = snapshot_frame(5, &mut terminal);
+    assert!(!latest.terminal.dirty_rows.contains(&0));
+    fixture.frames[0].send_replace(Some(std::sync::Arc::new(latest)));
+    fixture.run(true, vec![Event::Copy]);
+    assert!(fixture.panes[0].0.selection.is_none());
+    assert!(fixture.drain(0).is_empty());
 }
 
 #[test]
