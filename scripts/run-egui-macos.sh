@@ -28,9 +28,12 @@ fi
 cargo build --locked -p ax_ssh --bin ax_ssh_egui \
     --no-default-features --features egui-preview --target-dir "$target_dir"
 
-mkdir -p "$app_dir/Contents/MacOS" "$app_dir/Contents/Resources"
+resources_dir="$app_dir/Contents/Resources"
+mkdir -p "$app_dir/Contents/MacOS" "$resources_dir/assets/fonts"
 /usr/bin/install -m 0755 "$target_dir/debug/ax_ssh_egui" "$app_dir/Contents/MacOS/ax_ssh_egui"
-cp "$root_dir/assets/ion/terminal_icon_all_formats/terminal_icon.icns" "$app_dir/Contents/Resources/AxSSH.icns"
+cp "$root_dir/assets/ion/terminal_icon_all_formats/terminal_icon.icns" "$resources_dir/AxSSH.icns"
+cp "$root_dir/LICENSE" "$root_dir/THIRD_PARTY_NOTICES.md" "$resources_dir/"
+cp "$root_dir"/assets/fonts/*.txt "$resources_dir/assets/fonts/"
 cat > "$app_dir/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

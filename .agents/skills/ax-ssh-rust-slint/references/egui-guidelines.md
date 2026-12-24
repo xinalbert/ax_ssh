@@ -35,6 +35,11 @@
   character grid. Reuse the domain snapshots and input encoders. When
   snapshots are coalesced, compare the saved row identities or revisions with
   the current rows before reusing cached drawing data.
+- Install the production font definitions in offscreen fixtures that draw a
+  terminal pane. Test visible glyphs at their actual cell widths. In epaint
+  0.36.2, `has_glyph` can reject a glyph whose face also supplies the
+  replacement glyph. The font regression checks the requested glyph advances
+  and the mesh of a joined Emoji sequence.
 - Prefer keyboard-accessible controls and readable labels. Verify the native
   focus and shortcut path before opening or dismissing a modal. Keep secret
   edit buffers transient and clear widget undo state for secret fields.

@@ -61,6 +61,8 @@ Hold **Cmd** on macOS or **Ctrl** on Windows/Linux and hover over a terminal lin
 
 The system input method places its candidate window near the cursor in the focused terminal pane. Composition appears inline, and the session receives the text once you confirm it.
 
+The egui terminal includes font fallbacks for legacy computing graphics, mathematical symbols, less common Han characters such as `𠮷`, and monochrome Emoji such as `🫠` and `🫨`. Box drawing, block elements, Braille and Nerd Font symbols also use bundled glyphs. How closely adjacent glyphs meet depends on the font and display scale. [Bundled fonts](../assets/fonts/README.md)
+
 The egui terminal draws Sixel and OSC 1337 images with Painter and ignores Kitty Graphics commands. Programs that only emit Kitty Graphics will lose inline images. Local shells receive `TERM_PROGRAM=AxSSH`. SSH requests the same value, subject to server policy.
 
 Double-click a file in either SFTP pane or focus it and press Enter to use the operating system’s default application. Common images, text, PDFs, office documents, audio and video are supported. Local files open in place. Remote files up to 8 MiB open as randomly named temporary copies. Changes are never uploaded. Each tab keeps the last eight copies and attempts cleanup on disconnect. Use Download for larger files or permanent copies. Executables, shortcuts and symbolic links cannot be opened directly.

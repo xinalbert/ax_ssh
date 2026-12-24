@@ -74,6 +74,8 @@ The egui pane tree owns layout, focus and divider proportions for a terminal tab
 
 The focused egui terminal pane anchors the system input method's candidate window to the cursor cell. The terminal view uses the same grid and clip for the candidate anchor and inline composition, even when the remote program hides its cursor. The candidate anchor stays within the pane while a resize is pending, and the terminal command queue receives committed text.
 
+The egui terminal embeds its font fallbacks. JetBrains Mono supplies the cell metrics and the terminal snapshot supplies each text run's column and span. The terminal's regular and bold font families use the existing CJK, Hangul and Nerd Font faces, followed by JuliaMono and Noto Sans Mono CJK SC subsets. Runs classified as Emoji prefer the monochrome Noto Emoji face. The view clips text to its grid span. [Font sources and licenses](../assets/fonts/README.md)
+
 The egui terminal view routes pointer gestures using the visible terminal modes and the pointer position at each event. It keeps local selection and wheel accumulation in the pane and reserves space in the pane's bounded input queue for a release before sending a program-bound press. The session worker encodes the event against the live terminal modes and resolves word or logical-line selections against the requested frame revision.
 
 The session worker maps plain HTTP(S) URLs and OSC 8 web links to visible terminal cells. Plain text recognition is shared with Slint. Hover and activation use the same map from the owning pane's frame. A modifier click sends a cell and frame revision to the worker, which checks them before it launches the default browser on the blocking pool.
