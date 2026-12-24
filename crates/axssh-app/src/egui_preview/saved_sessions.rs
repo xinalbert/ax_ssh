@@ -4,7 +4,8 @@ use std::{path::PathBuf, sync::Arc};
 
 use anyhow::{Context, Result, ensure};
 use axssh_config::config::{
-    ConfigStore, OpenSshImport, SessionProfile, SessionStore, read_openssh_import,
+    ConfigStore, OpenSshImport, SessionProfile, SessionStore, SftpTransferPolicy,
+    read_openssh_import,
 };
 use axssh_config::credentials::CredentialStore;
 use eframe::egui;
@@ -46,6 +47,11 @@ enum Dialog {
     DeleteServer(Box<SessionProfile>),
 }
 
+enum EditorAction {
+    Confirm { connect: bool },
+    Cancel,
+}
+
 enum Operation {
     SaveGroup {
         previous: Option<String>,
@@ -57,6 +63,7 @@ enum Operation {
     SaveServer {
         expected: Option<Box<SessionProfile>>,
         profile: Box<SessionProfile>,
+        connect: bool,
     },
     RemoveServer(Box<SessionProfile>),
     CopyGroup(String),
@@ -68,11 +75,17 @@ enum Operation {
 }
 
 enum Outcome {
-    Updated(Box<Sidebar>),
+    Updated {
+        sidebar: Box<Sidebar>,
+        connect: Option<Uuid>,
+    },
     Clipboard(String),
     InvalidImport,
     OpenSshPreview(OpenSshImport),
-    OpenSshImported { sidebar: Box<Sidebar>, count: usize },
+    OpenSshImported {
+        sidebar: Box<Sidebar>,
+        count: usize,
+    },
 }
 
 impl SavedSessions {
@@ -296,13 +309,15 @@ impl SavedSessions {
         });
     }
 
-    pub(super) fn poll(&mut self, sidebar: &mut Sidebar, ctx: &egui::Context) {
-        let Some(pending) = &mut self.pending else {
-            return;
-        };
+    pub(super) fn poll(
+        &mut self,
+        sidebar: &mut Sidebar,
+        ctx: &egui::Context,
+    ) -> Option<SessionProfile> {
+        let pending = self.pending.as_mut()?;
         let result = match pending.try_recv() {
             Ok(result) => result,
-            Err(oneshot::error::TryRecvError::Empty) => return,
+            Err(oneshot::error::TryRecvError::Empty) => return None,
             Err(error) => Err(error).context("saved-session operation ended early"),
         };
         self.pending = None;
@@ -323,9 +338,13 @@ impl SavedSessions {
                 self.dialog = None;
                 ctx.copy_text(text);
             }
-            Ok(Outcome::Updated(updated)) => {
+            Ok(Outcome::Updated {
+                sidebar: updated,
+                connect,
+            }) => {
                 self.dialog = None;
                 sidebar.replace_profiles(*updated, ctx);
+                return sidebar.profile(connect?).cloned();
             }
             Ok(Outcome::InvalidImport) => {
                 self.dialog = None;
@@ -337,6 +356,15 @@ impl SavedSessions {
             }
             Err(error) => self.error = Some(format!("{error:#}")),
         }
+        None
+    }
+
+    pub(super) fn show_connection_limit(&mut self, ctx: &egui::Context) {
+        self.error = Some(
+            super::i18n::Localizer::current(ctx)
+                .text("sidebar-tab-limit")
+                .into_owned(),
+        );
     }
 
     pub(super) fn show(
@@ -345,6 +373,8 @@ impl SavedSessions {
         runtime: &Handle,
         credential_access: &Arc<Semaphore>,
         sidebar: &Sidebar,
+        can_connect: bool,
+        default_sftp_limits: SftpTransferPolicy,
     ) {
         let locale = super::i18n::Localizer::current(ctx);
         let backdrop = egui::Color32::from_black_alpha(100);
@@ -421,20 +451,20 @@ impl SavedSessions {
                 egui::ScrollArea::vertical()
                     .max_height((ctx.content_rect().height() - 136.0).max(72.0))
                     .show(ui, |ui| {
-                        dialog.fields(ui, sidebar, focus_name);
+                        dialog.fields(ui, sidebar, focus_name, default_sftp_limits);
                         if let Some(error) = &self.error {
                             ui.colored_label(ui.visuals().error_fg_color, error);
                         }
                     });
-                controls::dialog_actions(ui, &locale.text(dialog.confirm_message()), true)
+                dialog.actions(ui, can_connect)
             },
         );
         match response.inner {
-            Some(DialogAction::Confirm) => match dialog.operation() {
+            Some(EditorAction::Confirm { connect }) => match dialog.operation(connect) {
                 Ok(operation) => self.submit(operation, ctx, runtime, credential_access),
                 Err(error) => self.error = Some(error.to_string()),
             },
-            Some(DialogAction::Cancel) => self.cancel(),
+            Some(EditorAction::Cancel) => self.cancel(),
             None if response.should_close() => self.cancel(),
             None => {}
         }
@@ -466,7 +496,44 @@ impl Dialog {
         }
     }
 
-    fn fields(&mut self, ui: &mut egui::Ui, sidebar: &Sidebar, focus_name: bool) {
+    fn actions(&self, ui: &mut egui::Ui, can_connect: bool) -> Option<EditorAction> {
+        let locale = super::i18n::Localizer::current(ui.ctx());
+        let confirm = locale.text(self.confirm_message());
+        if !matches!(self, Self::Server(editor) if editor.expected.is_none()) {
+            return controls::dialog_actions(ui, &confirm, true).map(|action| match action {
+                DialogAction::Confirm => EditorAction::Confirm { connect: false },
+                DialogAction::Cancel => EditorAction::Cancel,
+            });
+        }
+
+        controls::dialog_footer(ui, |ui| {
+            let save = controls::primary_button(ui, true, &confirm);
+            let connect = ui
+                .add_enabled(
+                    can_connect,
+                    egui::Button::new(locale.text("saved-save-and-connect")),
+                )
+                .on_disabled_hover_text(locale.text("sidebar-tab-limit"));
+            let cancel = ui.button(locale.text("settings-cancel"));
+            if save.clicked() {
+                Some(EditorAction::Confirm { connect: false })
+            } else if connect.clicked() {
+                Some(EditorAction::Confirm { connect: true })
+            } else if cancel.clicked() {
+                Some(EditorAction::Cancel)
+            } else {
+                None
+            }
+        })
+    }
+
+    fn fields(
+        &mut self,
+        ui: &mut egui::Ui,
+        sidebar: &Sidebar,
+        focus_name: bool,
+        default_sftp_limits: SftpTransferPolicy,
+    ) {
         let locale = super::i18n::Localizer::current(ui.ctx());
         match self {
             Self::Group { name, .. } => {
@@ -475,7 +542,7 @@ impl Dialog {
                     name.request_focus();
                 }
             }
-            Self::Server(editor) => editor.fields(ui, sidebar, focus_name),
+            Self::Server(editor) => editor.fields(ui, sidebar, focus_name, default_sftp_limits),
             Self::DeleteGroup(name) => {
                 ui.label(locale.with(
                     "saved-delete-group-confirm",
@@ -497,7 +564,7 @@ impl Dialog {
         }
     }
 
-    fn operation(&self) -> Result<Operation> {
+    fn operation(&self, connect: bool) -> Result<Operation> {
         Ok(match self {
             Self::Group { previous, name } => Operation::SaveGroup {
                 previous: previous.clone(),
@@ -507,6 +574,7 @@ impl Dialog {
             Self::Server(editor) => Operation::SaveServer {
                 expected: editor.expected.clone(),
                 profile: Box::new(editor.profile()?),
+                connect,
             },
             Self::DeleteServer(profile) => Operation::RemoveServer(profile.clone()),
         })
@@ -520,6 +588,7 @@ impl Operation {
             Self::SaveServer {
                 expected: Some(previous),
                 profile,
+                ..
             } if profile
                 .ssh()
                 .is_some_and(|ssh| ssh.credential_storage.is_none()) =>
@@ -591,7 +660,18 @@ impl Operation {
                 sidebar,
                 count: preview.profiles.len(),
             },
-            _ => Outcome::Updated(sidebar),
+            Self::SaveServer {
+                profile,
+                connect: true,
+                ..
+            } => Outcome::Updated {
+                sidebar,
+                connect: Some(profile.id),
+            },
+            _ => Outcome::Updated {
+                sidebar,
+                connect: None,
+            },
         })
     }
 
@@ -621,7 +701,9 @@ impl Operation {
                     .clone();
                 duplicate_profile(store, &source, &source.group_name)?;
             }
-            Self::SaveServer { expected, profile } => {
+            Self::SaveServer {
+                expected, profile, ..
+            } => {
                 ensure!(
                     find_profile(store, profile.id) == expected.as_deref(),
                     "saved server changed since this editor was opened"

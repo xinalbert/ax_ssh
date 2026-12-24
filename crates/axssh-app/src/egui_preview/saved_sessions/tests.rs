@@ -1,6 +1,156 @@
 use super::*;
 
 #[test]
+fn save_and_connect_hands_off_only_the_persisted_profile_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = ConfigStore::new(dir.path().join("sessions.json"));
+    let store = SessionStore::default();
+    let mut sidebar = Sidebar::new(&store);
+    let mut saved = SavedSessions::new(config.clone());
+    let ctx = egui::Context::default();
+    let (send, receive) = oneshot::channel();
+    saved.pending = Some(receive);
+    let profile = SessionProfile::new("Database", "db.example.test", "alice");
+    let save = |profile: SessionProfile, connect| {
+        Operation::SaveServer {
+            expected: None,
+            profile: Box::new(profile),
+            connect,
+        }
+        .execute(&config)
+    };
+
+    assert!(saved.poll(&mut sidebar, &ctx).is_none());
+    assert!(!config.path().exists());
+    let result = save(profile.clone(), true);
+    assert!(send.send(result).is_ok());
+    assert_eq!(
+        config.load().unwrap().sessions,
+        std::slice::from_ref(&profile)
+    );
+    assert_eq!(saved.poll(&mut sidebar, &ctx), Some(profile.clone()));
+    assert_eq!(sidebar.profile(profile.id), Some(&profile));
+    assert!(saved.poll(&mut sidebar, &ctx).is_none());
+
+    let ordinary = SessionProfile::new("Web", "web.example.test", "bob");
+    let (send, receive) = oneshot::channel();
+    saved.pending = Some(receive);
+    assert!(send.send(save(ordinary.clone(), false)).is_ok());
+    assert!(saved.poll(&mut sidebar, &ctx).is_none());
+    assert_eq!(sidebar.profile(ordinary.id), Some(&ordinary));
+
+    let failed = SessionProfile::new("Other", "other.example.test", "eve");
+    let blocked_config = ConfigStore::new(config.path().join("sessions.json"));
+    let result = Operation::SaveServer {
+        expected: None,
+        profile: Box::new(failed.clone()),
+        connect: true,
+    }
+    .execute(&blocked_config);
+    let error = result.err().unwrap();
+    assert_eq!(error.to_string(), "could not save sessions");
+    let (send, receive) = oneshot::channel();
+    saved.pending = Some(receive);
+    saved.dialog = Some(Dialog::Server(Box::new(ProfileEditor::new(String::new()))));
+    assert!(send.send(Err(error)).is_ok());
+    assert!(saved.poll(&mut sidebar, &ctx).is_none());
+    assert!(saved.dialog.is_some());
+    assert!(saved.error.is_some());
+    assert!(sidebar.profile(failed.id).is_none());
+    assert_eq!(config.load().unwrap().sessions.len(), 2);
+}
+
+#[test]
+fn new_server_actions_fit_and_disable_connection_when_sessions_are_full() {
+    use egui::accesskit::{Action, ActionRequest, TreeId};
+
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    crate::egui_preview::configure_style(&ctx, &Default::default());
+    Arc::new(super::super::i18n::Localizer::new("fr").unwrap()).install(&ctx);
+    let viewport = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(520.0, 360.0));
+    let frame = |dialog: &Dialog, can_connect, events| {
+        let mut action = None;
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(viewport),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                action = controls::dialog(
+                    ui.ctx(),
+                    egui::Id::new("save-server-test"),
+                    "Serveur SSH",
+                    egui::Color32::TRANSPARENT,
+                    |ui| dialog.actions(ui, can_connect),
+                )
+                .inner;
+            },
+        );
+        output.textures_delta.clear();
+        (action, output.platform_output.accesskit_update.unwrap())
+    };
+
+    let new = Dialog::Server(Box::new(ProfileEditor::new(String::new())));
+    frame(&new, true, vec![]);
+    let (_, tree) = frame(&new, true, vec![]);
+    let button = |label| {
+        tree.nodes
+            .iter()
+            .find(|(_, node)| node.label() == Some(label))
+            .unwrap()
+    };
+    let (cancel_id, cancel) = button("Annuler");
+    let cancel = cancel.bounds().unwrap();
+    let (connect_id, connect) = button("Enregistrer et connecter");
+    assert!(!connect.is_disabled());
+    let connect = connect.bounds().unwrap();
+    let save = button("Enregistrer").1.bounds().unwrap();
+    assert!((cancel.y0 - save.y0).abs() <= 1.0);
+    assert!((connect.y0 - save.y0).abs() <= 1.0);
+    assert!(f64::from(viewport.left()) < cancel.x0);
+    assert!(cancel.x1 <= connect.x0 && connect.x1 <= save.x0);
+    assert!(save.x1 < f64::from(viewport.right()));
+
+    let click = |target_node| {
+        vec![egui::Event::AccessKitActionRequest(ActionRequest {
+            action: Action::Click,
+            target_tree: TreeId::ROOT,
+            target_node,
+            data: None,
+        })]
+    };
+    assert!(matches!(
+        frame(&new, true, click(*connect_id)).0,
+        Some(EditorAction::Confirm { connect: true })
+    ));
+    assert!(matches!(
+        frame(&new, true, click(*cancel_id)).0,
+        Some(EditorAction::Cancel)
+    ));
+
+    let (_, tree) = frame(&new, false, vec![]);
+    assert!(tree.nodes.iter().any(|(_, node)| {
+        node.label() == Some("Enregistrer et connecter") && node.is_disabled()
+    }));
+    assert!(
+        tree.nodes
+            .iter()
+            .any(|(_, node)| { node.label() == Some("Enregistrer") && !node.is_disabled() })
+    );
+
+    let profile = SessionProfile::new("Database", "db.example.test", "alice");
+    let edit = Dialog::Server(Box::new(ProfileEditor::edit(&profile)));
+    let (_, tree) = frame(&edit, true, vec![]);
+    assert!(
+        tree.nodes
+            .iter()
+            .all(|(_, node)| { node.label() != Some("Enregistrer et connecter") })
+    );
+}
+
+#[test]
 fn session_actions_persist_only_the_requested_change() {
     let dir = tempfile::tempdir().unwrap();
     let config = ConfigStore::new(dir.path().join("sessions.json"));
@@ -84,7 +234,7 @@ async fn importing_copied_server_consumes_only_the_requested_paste() {
     let exported = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-                saved.poll(&mut sidebar, ui.ctx());
+                assert!(saved.poll(&mut sidebar, ui.ctx()).is_none());
             });
             output.textures_delta.clear();
             for command in output.platform_output.commands {
@@ -121,7 +271,11 @@ async fn importing_copied_server_consumes_only_the_requested_paste() {
     assert_eq!(input.events, std::slice::from_ref(&ordinary_paste));
     saved.receive_import_paste(&mut input, &ctx, &runtime, &access);
     assert_eq!(input.events, [ordinary_paste]);
-    let Outcome::Updated(sidebar) = saved.pending.take().unwrap().await.unwrap().unwrap() else {
+    let Outcome::Updated {
+        sidebar,
+        connect: None,
+    } = saved.pending.take().unwrap().await.unwrap().unwrap()
+    else {
         panic!("import must update the saved server list");
     };
     let updated = config.load().unwrap();
@@ -155,7 +309,7 @@ fn importing_copied_group_renames_conflicts_and_leaves_invalid_imports_unsaved()
     };
     assert!(matches!(
         Operation::ImportClipboard(text).execute(&config).unwrap(),
-        Outcome::Updated(_)
+        Outcome::Updated { connect: None, .. }
     ));
     assert!(matches!(
         Operation::ImportClipboard("other clipboard data".into())
@@ -289,7 +443,7 @@ fn openssh_drop_invalidates_preview_and_escape_leaves_sessions_unsaved() {
     let (send, receive) = oneshot::channel();
     assert!(send.send(result).is_ok());
     saved.pending = Some(receive);
-    saved.poll(&mut sidebar, &ctx);
+    assert!(saved.poll(&mut sidebar, &ctx).is_none());
     let Some(openssh::Dialog::Select(selection)) = &saved.openssh else {
         panic!("expected an OpenSSH dialog");
     };
@@ -305,7 +459,14 @@ fn openssh_drop_invalidates_preview_and_escape_leaves_sessions_unsaved() {
     };
     assert!(selection.preview.is_none());
     ctx.run_ui(egui::RawInput::default(), |ui| {
-        saved.show(ui.ctx(), runtime.handle(), &access, &sidebar);
+        saved.show(
+            ui.ctx(),
+            runtime.handle(),
+            &access,
+            &sidebar,
+            true,
+            SftpTransferPolicy::normalized(2, 0),
+        );
     })
     .textures_delta
     .clear();
@@ -320,7 +481,14 @@ fn openssh_drop_invalidates_preview_and_escape_leaves_sessions_unsaved() {
         ..Default::default()
     };
     ctx.run_ui(escape, |ui| {
-        saved.show(ui.ctx(), runtime.handle(), &access, &sidebar);
+        saved.show(
+            ui.ctx(),
+            runtime.handle(),
+            &access,
+            &sidebar,
+            true,
+            SftpTransferPolicy::normalized(2, 0),
+        );
     })
     .textures_delta
     .clear();

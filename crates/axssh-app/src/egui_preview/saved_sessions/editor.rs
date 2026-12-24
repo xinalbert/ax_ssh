@@ -3,7 +3,8 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, ensure};
 use axssh_config::config::{
     AuthMethod, MAX_HOST_CHARS, MAX_PRIVATE_KEY_PATH_CHARS, MAX_SESSION_NAME_CHARS,
-    MAX_USERNAME_CHARS, SessionProfile, X11ForwardingMode,
+    MAX_SFTP_PER_TAB_TRANSFERS, MAX_SFTP_RATE_LIMIT_MIB_PER_SECOND, MAX_USERNAME_CHARS,
+    MIN_SFTP_PER_TAB_TRANSFERS, SessionProfile, SftpTransferPolicy, X11ForwardingMode,
 };
 use eframe::egui;
 
@@ -27,6 +28,15 @@ struct SshEditor {
     clear_password: bool,
     forward_agent: bool,
     x11_forwarding: X11ForwardingMode,
+    sftp: SftpEditor,
+}
+
+#[derive(Default)]
+struct SftpEditor {
+    remote_path: String,
+    local_path: String,
+    use_custom_limits: bool,
+    limits: Option<SftpTransferPolicy>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -62,6 +72,7 @@ impl ProfileEditor {
                 clear_password: false,
                 forward_agent: false,
                 x11_forwarding: X11ForwardingMode::default(),
+                sftp: SftpEditor::default(),
             }),
         }
     }
@@ -85,6 +96,12 @@ impl ProfileEditor {
                 clear_password: false,
                 forward_agent: ssh.forward_agent,
                 x11_forwarding: ssh.x11_forwarding,
+                sftp: SftpEditor {
+                    remote_path: ssh.sftp_remote_path.clone(),
+                    local_path: ssh.sftp_local_path.clone(),
+                    use_custom_limits: ssh.sftp_transfer_policy.is_some(),
+                    limits: ssh.sftp_transfer_policy,
+                },
             }
         });
         Self {
@@ -95,7 +112,13 @@ impl ProfileEditor {
         }
     }
 
-    pub(super) fn fields(&mut self, ui: &mut egui::Ui, sidebar: &Sidebar, focus_name: bool) {
+    pub(super) fn fields(
+        &mut self,
+        ui: &mut egui::Ui,
+        sidebar: &Sidebar,
+        focus_name: bool,
+        default_limits: SftpTransferPolicy,
+    ) {
         let locale = crate::egui_preview::i18n::Localizer::current(ui.ctx());
         let name = field(
             ui,
@@ -183,6 +206,7 @@ impl ProfileEditor {
             if ssh.forward_agent {
                 ui.label(egui::RichText::new(help).small());
             }
+            ssh.sftp.fields(ui, &locale, default_limits);
         }
     }
 
@@ -232,12 +256,77 @@ impl ProfileEditor {
             ssh.auth = auth;
             ssh.x11_forwarding = editor.x11_forwarding;
             ssh.forward_agent = editor.forward_agent;
+            ssh.sftp_remote_path = editor.sftp.remote_path.trim().to_owned();
+            ssh.sftp_local_path = editor.sftp.local_path.trim().to_owned();
+            ssh.sftp_transfer_policy = editor.sftp.limits.filter(|_| editor.sftp.use_custom_limits);
             if endpoint_changed || user_changed {
                 profile.detected_system = None;
             }
         }
         profile.validate()?;
         Ok(profile)
+    }
+}
+
+impl SftpEditor {
+    fn fields(
+        &mut self,
+        ui: &mut egui::Ui,
+        locale: &crate::egui_preview::i18n::Localizer,
+        default_limits: SftpTransferPolicy,
+    ) {
+        const PATH_CHAR_LIMIT: usize = 4096;
+
+        ui.separator();
+        ui.label(egui::RichText::new(locale.text("saved-sftp-directories")).strong());
+        ui.label(
+            egui::RichText::new(locale.description("saved-sftp-directories"))
+                .small()
+                .weak(),
+        );
+        field(
+            ui,
+            &locale.text("saved-sftp-remote-directory"),
+            &mut self.remote_path,
+            PATH_CHAR_LIMIT,
+        );
+        field(
+            ui,
+            &locale.text("saved-sftp-local-directory"),
+            &mut self.local_path,
+            PATH_CHAR_LIMIT,
+        );
+
+        ui.separator();
+        ui.label(egui::RichText::new(locale.text("saved-sftp-limits")).strong());
+        ui.checkbox(
+            &mut self.use_custom_limits,
+            locale.text("saved-sftp-custom-limits"),
+        );
+        let mut limits = self
+            .limits
+            .filter(|_| self.use_custom_limits)
+            .unwrap_or(default_limits);
+        ui.add_enabled_ui(self.use_custom_limits, |ui| {
+            let bandwidth = ui.label(locale.text("settings-bandwidth-limit"));
+            ui.add(
+                egui::DragValue::new(&mut limits.rate_limit_mib_per_second)
+                    .range(0..=MAX_SFTP_RATE_LIMIT_MIB_PER_SECOND),
+            )
+            .labelled_by(bandwidth.id)
+            .on_hover_text(locale.description("settings-bandwidth-limit"));
+
+            let transfers = ui.label(locale.text("settings-per-tab-transfers"));
+            ui.add(
+                egui::DragValue::new(&mut limits.per_tab_transfers)
+                    .range(MIN_SFTP_PER_TAB_TRANSFERS..=MAX_SFTP_PER_TAB_TRANSFERS),
+            )
+            .labelled_by(transfers.id)
+            .on_hover_text(locale.description("settings-per-tab-transfers"));
+        });
+        if self.use_custom_limits {
+            self.limits = Some(limits);
+        }
     }
 }
 
@@ -291,5 +380,64 @@ mod tests {
         assert_eq!(ssh.host, "other.example.com");
         assert!(ssh.credential_storage.is_none());
         assert!(ssh.host_key_fingerprint.is_none());
+    }
+
+    #[test]
+    fn sftp_profile_edits_round_trip_and_can_return_to_defaults() {
+        use crate::egui_preview::saved_sessions::Operation;
+        use axssh_config::config::{ConfigStore, SessionStore};
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = ConfigStore::new(dir.path().join("sessions.json"));
+        let mut profile = SessionProfile::new("Database", "db.example.test", "alice");
+        let persisted = profile.ssh_mut().unwrap();
+        let previous_limits = SftpTransferPolicy::normalized(4, 16);
+        persisted.sftp_remote_path = "/srv/reports".into();
+        persisted.sftp_local_path = dir.path().to_string_lossy().into_owned();
+        persisted.sftp_transfer_policy = Some(previous_limits);
+        let mut initial = SessionStore::default();
+        initial.upsert(profile.clone());
+        store.save(&initial).unwrap();
+
+        let save = |editor: &ProfileEditor| {
+            let updated = editor.profile().unwrap();
+            Operation::SaveServer {
+                expected: editor.expected.clone(),
+                profile: Box::new(updated),
+                connect: false,
+            }
+            .execute(&store)
+            .unwrap();
+            store.load().unwrap().sessions.remove(0)
+        };
+
+        let mut editor = ProfileEditor::edit(&profile);
+        let sftp = &mut editor.ssh.as_mut().unwrap().sftp;
+        assert_eq!(sftp.remote_path, "/srv/reports");
+        assert_eq!(sftp.local_path, dir.path().to_string_lossy());
+        assert_eq!(sftp.limits, Some(previous_limits));
+        assert!(sftp.use_custom_limits);
+        sftp.remote_path = " ~/incoming files ".into();
+        let local = dir.path().join("new local");
+        sftp.local_path = format!(" {} ", local.display());
+        let limits = SftpTransferPolicy::normalized(3, 8);
+        sftp.limits = Some(limits);
+
+        let updated = save(&editor);
+        let ssh = updated.ssh().unwrap();
+        assert_eq!(ssh.sftp_remote_path, "~/incoming files");
+        assert_eq!(ssh.sftp_local_path, local.to_string_lossy());
+        assert_eq!(ssh.sftp_transfer_policy, Some(limits));
+
+        let mut editor = ProfileEditor::edit(&updated);
+        let sftp = &mut editor.ssh.as_mut().unwrap().sftp;
+        sftp.remote_path.clear();
+        sftp.local_path.clear();
+        sftp.use_custom_limits = false;
+        let reset = save(&editor);
+        let ssh = reset.ssh().unwrap();
+        assert!(ssh.sftp_remote_path.is_empty());
+        assert!(ssh.sftp_local_path.is_empty());
+        assert_eq!(ssh.sftp_transfer_policy, None);
     }
 }

@@ -137,10 +137,7 @@ pub(super) fn dialog_actions_with_cancel(
     confirm_enabled: bool,
     cancel_label: &str,
 ) -> Option<DialogAction> {
-    ui.separator();
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-        ui.spacing_mut().interact_size.y = 30.0;
-        ui.spacing_mut().button_padding.x = 12.0;
+    dialog_footer(ui, |ui| {
         let confirm = primary_button(ui, confirm_enabled, confirm_label);
         let cancel = ui.button(cancel_label);
         if confirm.clicked() {
@@ -150,6 +147,15 @@ pub(super) fn dialog_actions_with_cancel(
         } else {
             None
         }
+    })
+}
+
+pub(super) fn dialog_footer<T>(ui: &mut egui::Ui, buttons: impl FnOnce(&mut egui::Ui) -> T) -> T {
+    ui.separator();
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        ui.spacing_mut().interact_size.y = 30.0;
+        ui.spacing_mut().button_padding.x = 12.0;
+        buttons(ui)
     })
     .inner
 }

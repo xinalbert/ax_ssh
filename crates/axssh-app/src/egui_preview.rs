@@ -752,7 +752,13 @@ impl eframe::App for Workspace {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
-        self.saved_sessions.poll(&mut self.sidebar, ui.ctx());
+        if let Some(profile) = self.saved_sessions.poll(&mut self.sidebar, ui.ctx()) {
+            if self.can_open_tab() {
+                self.open_ssh(ui.ctx(), profile);
+            } else {
+                self.saved_sessions.show_connection_limit(ui.ctx());
+            }
+        }
         self.poll_settings(ui.ctx());
         let palette = self.palette(ui.ctx());
         self.show_menu_bar(ui, &palette);
@@ -841,11 +847,14 @@ impl eframe::App for Workspace {
                 self.close(id);
             }
         }
+        let can_connect = self.can_open_tab();
         self.saved_sessions.show(
             ui.ctx(),
             &self.runtime,
             &self.credential_access,
             &self.sidebar,
+            can_connect,
+            self.settings.sftp_transfers.policy(None),
         );
         self.show_detached(ui.ctx());
         self.show_workspace_files(ui.ctx(), &palette);
