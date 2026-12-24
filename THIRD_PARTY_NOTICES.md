@@ -300,6 +300,16 @@ the license and attribution for the font and the icon sets in the subset.
 AxSSH Hangul Fallback derives from Noto Sans KR under the SIL Open Font
 License 1.1. The notice is in `assets/fonts/LICENSE-NotoSansKR.txt`.
 
+The egui terminal also bundles the following fonts under the SIL Open Font
+License 1.1. The renamed subsets retain their upstream copyright records.
+
+- AxSSH Terminal Symbols derives from JuliaMono v0.63.2. Copyright 2020–2026
+  The JuliaMono Project Authors. See `assets/fonts/LICENSE-JuliaMono.txt`.
+- AxSSH Han Fallback derives from Noto Sans Mono CJK SC 2.004. Copyright
+  2014–2021 Adobe. See `assets/fonts/LICENSE-NotoCJK.txt`.
+- Noto Emoji 3.002 is distributed as the original monochrome variable font.
+  Copyright 2013 Google LLC. See `assets/fonts/LICENSE-NotoEmoji.txt`.
+
 ## Platform File Icons
 
 AxSSH obtains file-type icons from operating-system facilities: AppKit and

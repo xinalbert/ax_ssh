@@ -1,9 +1,9 @@
 # Bundled Application And Terminal Fonts
 
 AxSSH distributes these independently licensed fonts with the application.
-They are not Slint imports. The four JetBrains Mono faces are compiled into the
-executable as the always-available application and Terminal default. The other
-families are read from this directory on a blocking worker. All font bytes are
+In the Slint build, the four JetBrains Mono faces are compiled into the
+executable as the always-available application and Terminal default. Other Slint
+font families are read from this directory on a blocking worker. Font bytes are
 registered through the application `FontRegistry` on the Slint UI thread. The
 selected Terminal family remains primary. Maple Mono NF CN leads the `Hani`
 fallback list, and Iosevka Term leads the Common-script list. AxSSH Nerd Font
@@ -20,6 +20,9 @@ font size; this does not guarantee their ink fits a narrower terminal cell.
 | Iosevka Term | Regular, Bold, Italic, Bold Italic | `LICENSE-Iosevka.txt` |
 | AxSSH Nerd Font Fallback | Regular, terminal fallback only | `LICENSE-NerdFontFallback.txt` |
 | AxSSH Hangul Fallback | Regular, egui fallback from Noto Sans KR | `LICENSE-NotoSansKR.txt` |
+| AxSSH Terminal Symbols | Regular, egui fallback from JuliaMono | `LICENSE-JuliaMono.txt` |
+| AxSSH Han Fallback | Regular, egui fallback from Noto Sans Mono CJK SC | `LICENSE-NotoCJK.txt` |
+| Noto Emoji | Variable, monochrome egui terminal fallback | `LICENSE-NotoEmoji.txt` |
 | JetBrains Mono | Regular, Bold, Italic, Bold Italic | `LICENSE-JetBrainsMono.txt`, `AUTHORS-JetBrainsMono.txt` |
 | Monaspace Neon Var | Variable | `LICENSE-Monaspace.txt` |
 
@@ -45,4 +48,26 @@ and [`NerdFontsSymbolsOnly.zip`](https://github.com/ryanoasis/nerd-fonts/release
 
 ```sh
 python3 scripts/subset_nerd_font.py glyphnames.json NerdFontsSymbolsOnly.zip
+```
+
+## egui terminal fallbacks
+
+The egui preview embeds its font files at build time. Its terminal starts
+with JetBrains Mono, Maple Mono NF CN, the Hangul subset, and the Nerd Font
+subset. The additional faces cover legacy graphics, mathematics and Han code
+points missing from those faces. Runs classified as Emoji try Noto Emoji
+first so its OpenType substitutions can combine sequences such as `👩‍💻`.
+
+| Bundled file | Pinned source |
+| --- | --- |
+| `AxSSH-TerminalSymbols-Regular.ttf` | [JuliaMono-Regular.ttf, v0.63.2](https://github.com/cormullion/juliamono/blob/v0.63.2/JuliaMono-Regular.ttf) |
+| `AxSSH-HanFallback-Regular.otf` | [NotoSansMonoCJKsc-Regular.otf, Sans2.004](https://github.com/notofonts/noto-cjk/blob/Sans2.004/Sans/Mono/NotoSansMonoCJKsc-Regular.otf) |
+| `NotoEmoji-Variable.ttf` | Unmodified [Noto Emoji 3.002 from Google Fonts](https://github.com/google/fonts/tree/8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5/ofl/notoemoji) |
+
+Rebuild the renamed JuliaMono and Noto Sans Mono CJK SC subsets with
+FontTools 4.69.1 and the pinned original files. The generator keeps the
+original copyright and license records.
+
+```sh
+python3 scripts/subset_egui_terminal_fonts.py JuliaMono-Regular.ttf NotoSansMonoCJKsc-Regular.otf
 ```
