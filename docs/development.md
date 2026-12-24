@@ -350,7 +350,7 @@ and review the callbacks forwarded by `crates/axssh-terminal/src/terminal/protoc
   application snapshot. Empty legacy values must retain the `~`/platform-home
   defaults.
 - Keep file-icon platform APIs, theme detection, file reads, and image decoding
-  in `crates/axssh-app/src/app/file_icons.rs` blocking work. Slint may consume only bounded owned
+  in `crates/axssh-app/src/file_icons.rs` blocking work. Both frontends consume bounded owned
   RGBA images from the process-local cache. Remote names are extension/type
   hints, never local paths, and every platform resolver must retain a built-in
   fallback and release native handles deterministically.

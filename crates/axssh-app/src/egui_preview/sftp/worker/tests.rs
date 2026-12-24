@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use axssh_transport::sftp::SftpEntry;
 
 use super::*;
+use crate::file_icons::FileIconKey;
 
 fn page(id: Option<u64>, path: &str, name: &str, append: bool) -> SftpBrowserEvent {
     SftpBrowserEvent::DirectoryPage {
@@ -166,13 +167,73 @@ fn listing_preserves_real_paths_for_directory_navigation_and_file_transfer() {
     let directory = &listing.entries[0];
     assert_eq!(directory.name, "z directory");
     assert!(directory.directory);
+    assert_eq!(directory.icon_key(), FileIconKey::Folder);
     let file = &listing.entries[1];
     assert_eq!(file.name, "a file.txt");
     assert!(file.regular_file);
+    assert_eq!(file.icon_key(), FileIconKey::Extension("txt".into()));
     assert_eq!(file.size, 7);
     assert_eq!(
         PathBuf::from(&file.path),
         temp.path().canonicalize().unwrap().join("a file.txt")
     );
     assert!(read_local(&file.path).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn local_listing_uses_the_link_icon_for_a_symlink_to_a_directory() {
+    let temp = tempfile::tempdir().unwrap();
+    std::fs::create_dir(temp.path().join("folder")).unwrap();
+    std::os::unix::fs::symlink("folder", temp.path().join("link.PDF")).unwrap();
+    let listing = read_local(temp.path().to_str().unwrap()).unwrap();
+    let link = listing
+        .entries
+        .iter()
+        .find(|entry| entry.name == "link.PDF")
+        .unwrap();
+
+    assert_eq!(link.icon_key(), FileIconKey::Symlink);
+    assert!(!link.transferable());
+}
+
+#[test]
+fn remote_listing_preserves_type_hints_for_file_icons() {
+    let mut directory = Directory::default();
+    let mut event = page(None, "/remote", "report.PDF", false);
+    let SftpBrowserEvent::DirectoryPage { entries, .. } = &mut event else {
+        panic!("expected a directory page");
+    };
+    entries.extend([
+        SftpEntry {
+            name: "folder.txt".into(),
+            path: "/remote/folder.txt".into(),
+            is_dir: true,
+            is_symlink: false,
+            size: 0,
+            modified: None,
+        },
+        SftpEntry {
+            name: "shortcut.txt".into(),
+            path: "/remote/shortcut.txt".into(),
+            is_dir: false,
+            is_symlink: true,
+            size: 0,
+            modified: None,
+        },
+    ]);
+    browser_event(&mut directory, event);
+    let key = |name| {
+        directory
+            .listing
+            .entries
+            .iter()
+            .find(|entry| entry.name == name)
+            .unwrap()
+            .icon_key()
+    };
+
+    assert_eq!(key("folder.txt"), FileIconKey::Folder);
+    assert_eq!(key("shortcut.txt"), FileIconKey::Symlink);
+    assert_eq!(key("report.PDF"), FileIconKey::Extension("pdf".into()));
 }

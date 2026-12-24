@@ -9,7 +9,7 @@ const THEME_QUERY_TIMEOUT: Duration = Duration::from_millis(300);
 const THEME_OUTPUT_LIMIT: u64 = 256;
 const THEME_NAME_LIMIT: usize = 64;
 
-pub(in crate::app::file_icons) struct Resolver {
+pub(in crate::file_icons) struct Resolver {
     theme: Mutex<String>,
 }
 
@@ -100,26 +100,29 @@ fn read_icon_file(path: &std::path::Path) -> Option<FileIcon> {
 }
 
 fn decode_svg_icon(encoded: &[u8]) -> Option<FileIcon> {
-    let image = slint::Image::load_from_svg_data(encoded).ok()?;
-    let size = image.size();
-    if size.width == 0
-        || size.height == 0
-        || size.width > MAX_SOURCE_ICON_EDGE
-        || size.height > MAX_SOURCE_ICON_EDGE
-    {
+    use resvg::{tiny_skia, usvg};
+
+    let options = usvg::Options {
+        image_href_resolver: usvg::ImageHrefResolver {
+            resolve_data: Box::new(|_, _, _| None),
+            resolve_string: Box::new(|_, _| None),
+        },
+        ..Default::default()
+    };
+    let tree = usvg::Tree::from_str(std::str::from_utf8(encoded).ok()?, &options).ok()?;
+    let width = tree.size().width();
+    let height = tree.size().height();
+    if width > MAX_SOURCE_ICON_EDGE as f32 || height > MAX_SOURCE_ICON_EDGE as f32 {
         return None;
     }
-    let source = image.to_rgba8()?;
-    let source =
-        image::RgbaImage::from_raw(source.width(), source.height(), source.as_bytes().to_vec())?;
-    let rgba = image::imageops::resize(
-        &source,
-        FILE_ICON_EDGE,
-        FILE_ICON_EDGE,
-        image::imageops::FilterType::Triangle,
-    )
-    .into_raw();
-    FileIcon::from_rgba(FILE_ICON_EDGE, FILE_ICON_EDGE, rgba)
+    let mut pixmap = tiny_skia::Pixmap::new(FILE_ICON_EDGE, FILE_ICON_EDGE)?;
+    let edge = FILE_ICON_EDGE as f32;
+    let transform = tiny_skia::Transform::from_scale(edge / width, edge / height);
+    resvg::render(&tree, transform, &mut pixmap.as_mut());
+    if !pixmap.pixels().iter().any(|pixel| pixel.alpha() != 0) {
+        return None;
+    }
+    FileIcon::from_rgba(FILE_ICON_EDGE, FILE_ICON_EDGE, pixmap.take_demultiplied())
 }
 
 fn detect_icon_theme() -> Option<String> {

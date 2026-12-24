@@ -25,6 +25,8 @@ mod credential_tasks;
 #[cfg(feature = "egui-preview")]
 mod egui_preview;
 #[cfg(any(feature = "slint-ui", feature = "egui-preview"))]
+mod file_icons;
+#[cfg(any(feature = "slint-ui", feature = "egui-preview"))]
 mod file_open;
 #[cfg(any(feature = "slint-ui", feature = "egui-preview"))]
 mod forwarding_rules;

@@ -14,6 +14,7 @@ use worker::Intent;
 mod browser;
 mod directory;
 mod drag;
+mod icons;
 mod location;
 mod preview;
 mod split;
@@ -43,6 +44,8 @@ pub(super) struct SftpView {
     initial_paths: WorkspacePaths,
     local: Pane,
     remote: Pane,
+    icons: icons::Icons,
+    repaint: super::detached::Repaint,
     queue_busy: bool,
     conflict_batch: Option<Uuid>,
     apply_to_batch: bool,
@@ -60,6 +63,7 @@ impl SftpView {
         endpoint: super::session::ssh::Endpoint,
         session: Session,
         initial_paths: WorkspacePaths,
+        repaint: super::detached::Repaint,
     ) -> Self {
         Self {
             id,
@@ -70,6 +74,8 @@ impl SftpView {
             initial_paths,
             local: Pane::default(),
             remote: Pane::default(),
+            icons: icons::Icons::default(),
+            repaint,
             queue_busy: false,
             conflict_batch: None,
             apply_to_batch: false,
@@ -142,6 +148,7 @@ impl SftpView {
 
     pub(super) fn disconnect(&mut self) {
         self.session = None;
+        self.icons = icons::Icons::default();
         self.blur();
     }
 
@@ -233,20 +240,20 @@ impl SftpView {
                 let mut remote_ui = region(ui, panes.remote, "remote-files");
                 let remote = self.remote.show(
                     &mut remote_ui,
-                    self.id,
-                    Side::Remote,
+                    (self.id, Side::Remote),
                     &frame,
                     transfer_idle,
                     palette,
+                    &mut self.icons,
                 );
                 let mut local_ui = region(ui, panes.local, "local-files");
                 let local = self.local.show(
                     &mut local_ui,
-                    self.id,
-                    Side::Local,
+                    (self.id, Side::Local),
                     &frame,
                     transfer_idle,
                     palette,
+                    &mut self.icons,
                 );
                 let mut transfer_ui = region(ui, panes.transfers, "transfers");
                 let transfer = transfer_panel::show(
@@ -272,6 +279,11 @@ impl SftpView {
                 transfer.or(dropped).or(remote.intent).or(local.intent)
             })
             .inner;
+        self.icons.prewarm_visible(
+            &session.runtime,
+            &self.repaint,
+            [frame.local.revision, frame.remote.revision],
+        );
 
         if let Some(upload) = self.dropped_upload.as_ref() {
             match upload.show(

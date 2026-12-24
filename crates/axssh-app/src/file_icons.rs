@@ -10,8 +10,8 @@ use tokio::runtime::Handle;
 pub(super) const FILE_ICON_EDGE: u32 = 24;
 
 const FILE_ICON_BYTE_LEN: usize = FILE_ICON_EDGE as usize * FILE_ICON_EDGE as usize * 4;
-const ICON_CACHE_CAPACITY: usize = 128;
-const PREWARM_KEY_LIMIT: usize = 64;
+pub(super) const ICON_CACHE_CAPACITY: usize = 128;
+pub(super) const PREWARM_KEY_LIMIT: usize = 64;
 const EXTENSION_BYTE_LIMIT: usize = 24;
 const IDENTITY_CHARACTER_LIMIT: usize = 96;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -121,6 +121,7 @@ pub(super) fn global_provider() -> Arc<FileIconProvider> {
         .clone()
 }
 
+#[cfg(feature = "slint-ui")]
 pub(super) fn clear_global_cache() -> usize {
     GLOBAL_FILE_ICON_PROVIDER
         .get()
@@ -136,6 +137,7 @@ pub(super) fn prewarm_async(
 }
 
 impl FileIconProvider {
+    #[cfg(feature = "slint-ui")]
     pub(super) fn revision(&self) -> u64 {
         self.revision.load(Ordering::Acquire)
     }
@@ -223,7 +225,8 @@ impl FileIconProvider {
         report
     }
 
-    pub(super) fn clear_cache(&self) -> usize {
+    #[cfg(any(feature = "slint-ui", test))]
+    fn clear_cache(&self) -> usize {
         if let Ok(mut cache) = self.cache.lock() {
             let released = cache.extension_lru.len();
             *cache = IconCache::new(CacheIdentity::new("uninitialized"), &self.fallbacks);

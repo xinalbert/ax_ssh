@@ -16,6 +16,7 @@ fn entry(path: &str, directory: bool) -> Entry {
         name: path.rsplit('/').next().unwrap().into(),
         path: path.into(),
         directory,
+        symlink: false,
         regular_file: !directory,
         size: 1,
         modified: String::new(),

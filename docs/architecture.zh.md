@@ -130,7 +130,7 @@ egui SSH 终端启动时把已保存的服务器转发选项与当前 X11 设置
 | `crates/axssh-app/src/app/native_file_drop.rs` | Windows 与 Linux 系统文件管理器拖入时的原生光标查询、逻辑坐标转换和安全回退边界 | 文件系统访问、SFTP 状态、transfer queue 或目标选择 |
 | `crates/axssh-app/src/app/workspace.rs` 与 `crates/axssh-app/src/app/workspace/` | 私有 workspace facade，以及按职责拆分的 Tab 生命周期、Session Editor 事务和 profile/group 管理接线 | 生成类型声明、传输实现、持久化 schema 或更宽的公共 API |
 | `crates/axssh-app/src/app/{connection,connection_monitor,terminal_bridge,settings_bridge,view,serial_bridge,sftp_bridge}.rs`、`crates/axssh-app/src/app/{connection,view,sftp_bridge,terminal_bridge}/` | 私有 application bridge 功能接线与内聚的 snapshot/Slint 映射模块，包括协议分发、SSH 信任/认证、直连 worker、串口发现、SFTP 意图、detached opener 调度、pane model 和 settings/options 映射 | 生成类型声明、传输实现或持久化 schema |
-| `crates/axssh-app/src/app/file_icons.rs` 与 `crates/axssh-app/src/app/file_icons/platform/` | 有界的进程内文件图标 key/cache 和自有 RGBA fallback；受 cfg 限定的平台 resolver | Slint model、SFTP session、任意路径检查或持久化缓存状态 |
+| `crates/axssh-app/src/file_icons.rs` 与 `crates/axssh-app/src/file_icons/platform/` | 有界的进程内文件图标 key/cache 和自有 RGBA fallback；受 cfg 限定的平台 resolver | Slint model、SFTP session、任意路径检查或持久化缓存状态 |
 | `crates/axssh-app/src/app/local_files.rs` | 无 UI 状态的本地目录元数据与 regular file 重验 | Slint 类型、文件修改、持久化或 SSH handle |
 | `crates/axssh-app/src/sftp_uploads.rs` | 两套前端共用的流式本地上传扫描 | UI 状态、worker 句柄或网络 I/O |
 | `crates/axssh-app/src/app/state.rs` 与 `crates/axssh-app/src/app/state/` | 与 UI 无关的工作区 Tab、逐 Tab 终端/worker 状态、attempt 转换及测试 | Slint component/model 类型或 russh 协议细节 |
@@ -1328,13 +1328,14 @@ SFTP worker。
 目录页面一次展示完整快照，不显示 More 控件。`russh-sftp` 4.0 的文件和目录句柄以不透明字节保存在 transport crate。
 它内部使用无界 packet sender，因此 AxSSH 把浏览器暴露范围限制为一个 session 和一个在途请求。
 
-每行从 `crates/axssh-app/src/app/file_icons.rs` 接收 24x24 的自有 RGBA 图标。UI 只读取内存结果或内建的目录、
+每行从 `crates/axssh-app/src/file_icons.rs` 接收 24x24 的自有 RGBA 图标。UI 只读取内存结果或内建的目录、
 链接、通用文件 fallback；平台查询与图片解码都在 blocking worker 中运行，每批最多预热 64 个
 唯一 key，进程内最多保留 128 项。macOS 通过 NSWorkspace 查询 UTType 图标，Windows 使用
-合成文件属性调用 Shell API，Linux 将扩展名映射为 MIME 与 freedesktop 图标主题。远端名称不会
-被当成本机路径解析图标，Slint 也不调用平台或文件系统图标 API。provider 由 SFTP 图标预热首次
-创建，而不是在进程启动时创建。关闭最后一个 SFTP Tab 会清除已解析的扩展名图标并让待处理预热
-代次失效；固定 fallback 图标继续保留。
+合成文件属性调用 Shell API，Linux 将扩展名映射为 MIME 与 freedesktop 图标主题。两个前端都
+根据类型提示匹配远端条目的图标。文件列表首次需要图标时初始化 provider。
+
+egui 的 SFTP 双栏共用有界纹理缓存，由后台 worker 预热可见文件类型，完成后刷新标签当前所在窗口。
+关闭标签时释放纹理和待处理批次。Slint 在关闭最后一个 SFTP 标签时清除扩展名图标并使待处理预热代次失效。
 
 Slint bridge 在像素缓存未变化时复用最多 128 个 UI 线程图像值；未变化的文件/传输行及选择/进度更新
 保留 model identity，只通知变化行；文件源快照、选择和图标代次均未变化时直接跳过行格式化与图像转换。

@@ -431,6 +431,7 @@ impl Workspace {
             endpoint,
             session,
             initial_paths,
+            repaint.clone(),
         );
         self.add_tab(
             TabView::Sftp(Box::new(view)),

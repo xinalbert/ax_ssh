@@ -5,10 +5,10 @@ use std::time::Instant;
 
 use slint::Model;
 
-use super::file_icons::{FileIconKey, clear_global_cache, global_provider, prewarm_async};
 use super::local_files::LocalDirectoryEntry;
 use super::state::{SftpTransferDirection, SftpTransferPhase, SftpTransferSnapshot};
 use super::*;
+use crate::file_icons::{FileIconKey, clear_global_cache, global_provider, prewarm_async};
 
 const ICON_PREWARM_PENDING_KEY_LIMIT: usize = 256;
 const ICON_PREWARM_BATCH_KEY_LIMIT: usize = 64;

@@ -7,7 +7,7 @@ pub(in crate::app) use path_display::local_path as local_display_path;
 
 const SLINT_ICON_CACHE_CAPACITY: usize = 128;
 type SlintIconCache =
-    std::collections::HashMap<FileIconKey, (super::super::file_icons::FileIcon, slint::Image)>;
+    std::collections::HashMap<FileIconKey, (crate::file_icons::FileIcon, slint::Image)>;
 
 thread_local! {
     static SLINT_FILE_ICONS: std::cell::RefCell<SlintIconCache> = std::cell::RefCell::new(SlintIconCache::new());

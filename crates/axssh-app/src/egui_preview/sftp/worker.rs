@@ -58,6 +58,7 @@ pub(in crate::egui_preview) struct Session {
     pub(super) intents: mpsc::Sender<Intent>,
     pub(super) frames: watch::Receiver<Option<Frame>>,
     pub(super) latency: Latency,
+    pub(super) runtime: Handle,
 }
 
 impl Session {
@@ -79,6 +80,7 @@ impl Session {
             intents,
             frames,
             latency,
+            runtime: runtime.clone(),
         }
     }
 }
@@ -389,6 +391,7 @@ fn browser_event(directory: &mut Directory, event: SftpBrowserEvent) {
                     name: entry.name,
                     path: entry.path,
                     directory: entry.is_dir,
+                    symlink: entry.is_symlink,
                     regular_file: !entry.is_dir && !entry.is_symlink,
                     size: entry.size,
                     modified: modified(entry.modified.map(i64::from)),

@@ -75,7 +75,6 @@ mod behavior_tests;
 mod connection;
 mod connection_monitor;
 mod diagnostics;
-mod file_icons;
 mod font_bridge;
 mod input;
 mod local_directory_watch;

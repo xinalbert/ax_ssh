@@ -8,7 +8,7 @@ publish.workspace = true
 
 [features]
 default = ["slint-ui"]
-slint-ui = ["dep:i-slint-core", "dep:slint", "dep:slint-build", "dep:softbuffer", "dep:ttf-parser"]
+slint-ui = ["dep:resvg", "dep:i-slint-core", "dep:slint", "dep:slint-build", "dep:softbuffer", "dep:ttf-parser"]
 egui-preview = ["dep:eframe", "dep:fluent-bundle", "dep:resvg"]
 
 [dependencies]

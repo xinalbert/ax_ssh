@@ -29,6 +29,7 @@ fn dragging_a_selected_row_between_rendered_panes_queues_the_selection() {
                 name: name.into(),
                 path: format!("/local/{name}"),
                 directory: false,
+                symlink: false,
                 regular_file: true,
                 size: 4,
                 modified: String::new(),
@@ -60,8 +61,22 @@ fn dragging_a_selected_row_between_rendered_panes_queues_the_selection() {
             |ui| {
                 let (remote, local) = ui.columns(2, |columns| {
                     (
-                        remote.show(&mut columns[0], 12, Side::Remote, &frame, true, &palette),
-                        local.show(&mut columns[1], 12, Side::Local, &frame, true, &palette),
+                        remote.show(
+                            &mut columns[0],
+                            (12, Side::Remote),
+                            &frame,
+                            true,
+                            &palette,
+                            &mut Icons::default(),
+                        ),
+                        local.show(
+                            &mut columns[1],
+                            (12, Side::Local),
+                            &frame,
+                            true,
+                            &palette,
+                            &mut Icons::default(),
+                        ),
                     )
                 });
                 let request = pane_drop(
@@ -117,6 +132,7 @@ fn pane_keeps_the_hidden_filter_out_of_bulk_uploads() {
                 name: name.into(),
                 path: format!("/local/{name}"),
                 directory: false,
+                symlink: false,
                 regular_file: true,
                 size: 4,
                 modified: String::new(),
@@ -138,7 +154,14 @@ fn pane_keeps_the_hidden_filter_out_of_bulk_uploads() {
                 ..egui::RawInput::default()
             },
             |ui| {
-                let pane = local.show(ui, 12, Side::Local, &frame, true, &palette);
+                let pane = local.show(
+                    ui,
+                    (12, Side::Local),
+                    &frame,
+                    true,
+                    &palette,
+                    &mut Icons::default(),
+                );
                 result = Some(pane);
             },
         );
@@ -202,7 +225,14 @@ fn path_editor_submits_on_enter_and_uses_the_unabbreviated_path() {
                 ..egui::RawInput::default()
             },
             |ui| {
-                let output = pane.show(ui, 12, Side::Remote, &frame, true, &palette);
+                let output = pane.show(
+                    ui,
+                    (12, Side::Remote),
+                    &frame,
+                    true,
+                    &palette,
+                    &mut Icons::default(),
+                );
                 intent = output.intent;
             },
         );

@@ -8,6 +8,7 @@ use super::{
     color,
     directory::{Directory, Entry, Navigate, Side},
     drag::PaneDrag,
+    icons::Icons,
     transfers::Destination,
     widgets::{band, bottom_rule, button, bytes, cell, empty, left_part, region, right_part},
     worker::{Frame, Intent},
@@ -43,11 +44,11 @@ impl Pane {
     pub(super) fn show(
         &mut self,
         ui: &mut egui::Ui,
-        tab: u64,
-        side: Side,
+        (tab, side): (u64, Side),
         frame: &Frame,
         transfer_idle: bool,
         palette: &ThemePalette,
+        icons: &mut Icons,
     ) -> PaneOutput {
         let locale = Localizer::current(ui.ctx());
         let (directory, target) = match side {
@@ -210,12 +211,7 @@ impl Pane {
                         palette,
                         entry.directory,
                     );
-                    file_icon(
-                        ui,
-                        pos2(row.rect.left() + 39.0, row.rect.center().y),
-                        entry,
-                        palette,
-                    );
+                    icons.paint(ui, pos2(row.rect.left() + 39.0, row.rect.center().y), entry);
                     bottom_rule(
                         ui,
                         row.rect,
@@ -559,30 +555,6 @@ fn interact(
     } else {
         ui.new_child(egui::UiBuilder::new().max_rect(rect).disabled())
             .interact(rect, id, sense)
-    }
-}
-
-fn file_icon(ui: &egui::Ui, center: egui::Pos2, entry: &Entry, palette: &ThemePalette) {
-    let painter = ui.painter();
-    let muted = color(&palette.muted);
-    if entry.directory {
-        let tint = color(&palette.accent);
-        painter.rect_filled(
-            Rect::from_min_size(center + vec2(-8.0, -7.0), vec2(8.0, 6.0)),
-            2,
-            tint,
-        );
-        painter.rect_filled(Rect::from_center_size(center, vec2(16.0, 12.0)), 2, tint);
-    } else {
-        let page = Rect::from_center_size(center, vec2(12.0, 15.0));
-        painter.rect_stroke(page, 2, Stroke::new(1.0, muted), egui::StrokeKind::Inside);
-        for y in [-2.0, 1.0, 4.0] {
-            painter.hline(
-                center.x - 3.0..=center.x + 3.0,
-                center.y + y,
-                Stroke::new(1.0, muted),
-            );
-        }
     }
 }
 

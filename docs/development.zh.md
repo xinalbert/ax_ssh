@@ -258,8 +258,8 @@ Software presentation 选择器和 pane layout hint 仍只属于 macOS。
 - SSH profile 的 `sftp_remote_path` 与 `sftp_local_path` 只是非敏感初始化输入，不得进入凭据、日志或运行中
   Tab 的 mutation；持久化前校验有界文本，远端值交给 worker-owned browser，本地值只用于初始化
   application snapshot。旧 profile 的空值必须继续使用 `~`/平台 home 默认值。
-- 文件图标平台 API、主题检测、文件读取和图片解码都必须留在 `crates/axssh-app/src/app/file_icons.rs` 的 blocking
-  工作中；Slint 只能接收进程内缓存里的有界自有 RGBA 图片。远端名称只作为扩展名/类型提示，绝不
+- 文件图标平台 API、主题检测、文件读取和图片解码都必须留在 `crates/axssh-app/src/file_icons.rs` 的 blocking
+  工作中；两个前端都从进程内缓存接收有界自有 RGBA 图片。远端名称只作为扩展名/类型提示，绝不
   当成本机路径；每个平台 resolver 都必须保留内建 fallback 并确定性释放 native handle。
 - Telnet 必须明确标记为明文；IAC 协商必须在进入终端前解析和过滤，拒绝不支持的选项，
   只有对端接受后才发送 NAWS。Telnet profile 不得新增凭据持久化。

@@ -159,7 +159,7 @@ See the [development instructions](development.md#egui-workspace-preview) for th
 | `crates/axssh-app/src/app/native_file_drop.rs` | Windows and Linux native cursor lookup for external file-manager drops, with logical-coordinate conversion and safe fallback boundaries | Filesystem access, SFTP state, transfer queue, or target selection |
 | `crates/axssh-app/src/app/workspace.rs` and `crates/axssh-app/src/app/workspace/` | Private workspace facade plus focused Tab lifecycle, Session Editor transaction, and profile/group management wiring | Generated type declaration, transport implementation, persistence schema, or broader public API |
 | `crates/axssh-app/src/app/{connection,connection_monitor,terminal_bridge,settings_bridge,view,serial_bridge,sftp_bridge}.rs`, `crates/axssh-app/src/app/{connection,view,sftp_bridge,terminal_bridge}/` | Private application-bridge feature wiring and cohesive snapshot/Slint mapping modules, including protocol dispatch, SSH trust/authentication, direct workers, serial discovery, SFTP intents, detached opener dispatch, pane models and settings/options mapping | Generated type declaration, transport implementation, or persistence schema |
-| `crates/axssh-app/src/app/file_icons.rs` and `crates/axssh-app/src/app/file_icons/platform/` | Bounded process-local file-icon keys/cache and owned RGBA fallbacks; cfg-scoped platform resolvers | Slint models, SFTP sessions, arbitrary path inspection, or persistent cache state |
+| `crates/axssh-app/src/file_icons.rs` and `crates/axssh-app/src/file_icons/platform/` | Bounded process-local file-icon keys/cache and owned RGBA fallbacks; cfg-scoped platform resolvers | Slint models, SFTP sessions, arbitrary path inspection, or persistent cache state |
 | `crates/axssh-app/src/app/local_files.rs` | Local directory metadata and regular-file revalidation without UI state | Slint types, file mutation, persistence, or SSH handles |
 | `crates/axssh-app/src/sftp_uploads.rs` | Streaming local upload discovery shared by both frontends | UI state, worker handles, or network I/O |
 | `crates/axssh-app/src/app/state.rs` and `crates/axssh-app/src/app/state/` | UI-independent workspace tabs, per-tab terminal/worker state, attempt transitions, and their tests | Slint component/model types or russh protocol details |
@@ -2155,17 +2155,20 @@ snapshot in one update and does not expose a More control.
 transport crate. It has an internal unbounded packet sender, so AxSSH limits the
 browser exposure to one session with one request in flight.
 
-Each row receives a 24x24 owned RGBA icon from `crates/axssh-app/src/app/file_icons.rs`. The UI
+Each row receives a 24x24 owned RGBA icon from `crates/axssh-app/src/file_icons.rs`. The UI
 only reads an in-memory result or a built-in folder, symlink, or generic-file
 fallback. Platform lookups and image decoding run on a blocking worker, prewarm
 at most 64 unique keys per batch, and retain at most 128 process-local entries.
 macOS resolves UTType icons through NSWorkspace, Windows uses synthetic file
 attributes with the Shell API, and Linux maps extensions to MIME and freedesktop
-icon themes. No remote name is treated as a local path for icon resolution, and
-Slint never calls a platform or filesystem icon API. The provider is first
-created by SFTP icon prewarm, not process startup. Closing the final SFTP Tab
-clears resolved extension icons and invalidates pending prewarm generations;
-fixed fallback icons remain available.
+icon themes. Both frontends match remote entries by type hint. The provider
+is initialized when the file lists first need icons.
+
+The egui SFTP tab shares a bounded texture cache across both panes. It prewarms
+visible types on a blocking worker and repaints the tab’s current viewport when
+ready. Closing the tab releases its textures and abandons pending batches.
+The Slint bridge clears resolved extension icons and invalidates pending
+prewarm generations when its last SFTP tab closes.
 
 The Slint bridge reuses up to 128 thread-local image values while their cached
 pixel allocation is unchanged. File/transfer models retain their identity for

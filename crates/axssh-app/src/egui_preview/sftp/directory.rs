@@ -29,12 +29,17 @@ pub(super) struct Entry {
     pub(super) name: String,
     pub(super) path: String,
     pub(super) directory: bool,
+    pub(super) symlink: bool,
     pub(super) regular_file: bool,
     pub(super) size: u64,
     pub(super) modified: String,
 }
 
 impl Entry {
+    pub(super) fn icon_key(&self) -> crate::file_icons::FileIconKey {
+        crate::file_icons::FileIconKey::for_entry(&self.name, self.directory, self.symlink)
+    }
+
     pub(super) fn transferable(&self) -> bool {
         self.regular_file || self.directory
     }
@@ -273,6 +278,7 @@ pub(super) fn read_local(path: &str) -> Result<Listing> {
             name,
             path: path.to_owned(),
             directory: metadata.is_dir(),
+            symlink: metadata.is_symlink(),
             regular_file: metadata.is_file(),
             size: metadata.len(),
             modified: modified(timestamp),
