@@ -6,7 +6,7 @@
 
 use std::sync::LazyLock;
 
-use axssh_terminal::terminal::TerminalTargetContext;
+use axssh_terminal::terminal::{TerminalModel, TerminalSelectionRange, TerminalTargetContext};
 use regex::Regex;
 use url::Url;
 
@@ -32,14 +32,12 @@ pub(super) fn prepare() {
     LazyLock::force(&URL_RULES);
 }
 
-#[cfg(any(feature = "slint-ui", test))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum TerminalTarget {
     Url(String),
     RemotePath(String),
 }
 
-#[cfg(any(feature = "slint-ui", test))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct TerminalTargetSpan {
     pub(super) target: TerminalTarget,
@@ -54,14 +52,33 @@ pub(super) struct TerminalTargetSegment {
     pub(super) end: usize,
 }
 
-#[cfg(any(feature = "slint-ui", test))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct TerminalTargetMatch {
     pub(super) target: TerminalTarget,
     pub(super) segments: Vec<TerminalTargetSegment>,
 }
 
-#[cfg(any(feature = "slint-ui", test))]
+impl TerminalTargetMatch {
+    pub(super) fn selection_range(
+        &self,
+        terminal: &TerminalModel,
+    ) -> Option<TerminalSelectionRange> {
+        let first = self.segments.first()?;
+        let last = self.segments.last()?;
+        let (start_column, _) =
+            terminal.visible_row_cell_span_for_characters(first.row, first.start, first.end)?;
+        let (_, end_column_exclusive) =
+            terminal.visible_row_cell_span_for_characters(last.row, last.start, last.end)?;
+
+        Some(TerminalSelectionRange {
+            start_row: first.row,
+            start_column,
+            end_row: last.row,
+            end_column: end_column_exclusive.checked_sub(1)?,
+        })
+    }
+}
+
 fn terminal_target_span_at_cell(text: &str, column: usize) -> Option<TerminalTargetSpan> {
     if text.chars().any(char::is_control) {
         return None;
@@ -84,7 +101,6 @@ fn terminal_target_span_at_cell(text: &str, column: usize) -> Option<TerminalTar
     })
 }
 
-#[cfg(any(feature = "slint-ui", test))]
 pub(super) fn terminal_target_match_at_context(
     context: &TerminalTargetContext,
 ) -> Option<TerminalTargetMatch> {
@@ -200,7 +216,6 @@ pub(super) fn browser_url(candidate: &str) -> Option<String> {
         .then(|| url.into())
 }
 
-#[cfg(any(feature = "slint-ui", test))]
 fn token_bounds(characters: &[char], column: usize) -> Option<(usize, usize)> {
     if is_token_boundary(characters[column]) {
         return None;
@@ -238,7 +253,6 @@ fn url_candidates(text: &str) -> impl Iterator<Item = (&str, usize, usize)> {
         })
 }
 
-#[cfg(any(feature = "slint-ui", test))]
 fn find_url_target(text: &str, column: usize) -> Option<TerminalTargetSpan> {
     for (candidate, start, end) in url_candidates(text) {
         if !(start..end).contains(&column) {

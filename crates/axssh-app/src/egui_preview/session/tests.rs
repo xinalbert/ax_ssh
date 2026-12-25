@@ -7,6 +7,40 @@ use tokio::time::timeout;
 
 use super::*;
 
+#[test]
+fn terminal_selection_copies_words_paths_and_logical_lines() {
+    let mut terminal = TerminalModel::new(16, 10, 100);
+    terminal.process(
+        concat!(
+            "prefix ./logs/trace.txt:17:4\r\n",
+            "https://example.test/a?q=1, end\r\n",
+            "alpha,beta\r\n",
+            "abcdefghijklmnopqrst\r\n",
+            "tail\r\n",
+            "./中.txt",
+        )
+        .as_bytes(),
+    );
+    for (cell, line, expected) in [
+        ((0, 9), false, "./logs/trace.txt"),
+        ((1, 2), false, "./logs/trace.txt"),
+        ((1, 2), true, "prefix ./logs/trace.txt:17:4"),
+        ((3, 2), false, "https://example.test/a?q=1"),
+        ((4, 1), false, "alpha"),
+        ((4, 5), false, ","),
+        ((6, 1), false, "abcdefghijklmnopqrst"),
+        ((6, 1), true, "abcdefghijklmnopqrst"),
+        ((8, 3), false, "./中.txt"),
+    ] {
+        let Selection { start, end } = Selection::at(&terminal, cell, line).unwrap();
+        assert_eq!(
+            terminal.selection_text(start.0, start.1, end.0, end.1),
+            expected,
+            "cell {cell:?}, line {line}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn preview_reconnects_telnet_on_a_new_input_channel() {
     verify_telnet_reconnect(false).await;

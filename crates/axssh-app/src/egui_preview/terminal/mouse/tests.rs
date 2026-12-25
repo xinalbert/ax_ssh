@@ -684,3 +684,50 @@ fn local_drag_and_multiple_clicks_select_text() {
         ));
     }
 }
+
+#[test]
+fn click_sequence_requires_consecutive_local_primary_clicks_in_one_cell() {
+    let mut fixture = Fixture::new(b"one two three");
+    let view = &fixture.panes[0].0;
+    let rect = fixture
+        .ctx
+        .read_response(view.input_id.unwrap())
+        .unwrap()
+        .rect;
+    let cell_width = view.metrics.unwrap().cell_width() as f32 / fixture.ctx.pixels_per_point();
+    let boundary = rect.left_top() + vec2(8.0 + cell_width, 10.0);
+    let left = boundary - vec2(1.0, 0.0);
+    let adjacent = boundary + vec2(1.0, 0.0);
+    let cases = [
+        (PointerButton::Primary, left, None),
+        (PointerButton::Primary, adjacent, None),
+        (PointerButton::Primary, adjacent, Some(false)),
+        (PointerButton::Secondary, adjacent, None),
+        (PointerButton::Primary, adjacent, None),
+        (PointerButton::Primary, adjacent, Some(false)),
+        (PointerButton::Primary, adjacent, Some(true)),
+        (PointerButton::Primary, adjacent, None),
+        (PointerButton::Primary, RIGHT, None),
+        (PointerButton::Primary, adjacent, None),
+    ];
+    fixture.settings.right_click_copy_or_paste = true;
+    for (button, pos, expected) in cases {
+        fixture.run(
+            true,
+            vec![
+                click(button, pos, true, Modifiers::NONE),
+                click(button, pos, false, Modifiers::NONE),
+            ],
+        );
+        let intents: Vec<_> = fixture
+            .drain(0)
+            .into_iter()
+            .filter_map(|intent| match intent {
+                Intent::Select { line, .. } => Some(line),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(intents, expected.into_iter().collect::<Vec<_>>(), "{pos}");
+        assert!(fixture.drain(1).is_empty());
+    }
+}

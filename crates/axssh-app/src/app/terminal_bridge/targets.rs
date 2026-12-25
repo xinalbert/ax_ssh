@@ -34,20 +34,7 @@ pub(super) fn terminal_url_selection_range(
         return None;
     }
 
-    let first = target_match.segments.first()?;
-    let last = target_match.segments.last()?;
-    let (start_column, _) =
-        terminal.visible_row_cell_span_for_characters(first.row, first.start, first.end)?;
-    let (_, end_column_exclusive) =
-        terminal.visible_row_cell_span_for_characters(last.row, last.start, last.end)?;
-    let end_column = end_column_exclusive.checked_sub(1)?;
-
-    Some(TerminalSelectionRange {
-        start_row: first.row,
-        start_column,
-        end_row: last.row,
-        end_column,
-    })
+    target_match.selection_range(terminal)
 }
 
 enum PaneTarget {

@@ -16,6 +16,7 @@ use backend::{Backend, Event};
 
 use super::forwarding;
 use super::remote_command::{Failure, Outcome, Request};
+use crate::terminal_targets::terminal_target_match_at_context;
 
 mod backend;
 mod clipboard;
@@ -47,6 +48,24 @@ impl Launch {
 pub(super) struct Selection {
     pub(super) start: Cell,
     pub(super) end: Cell,
+}
+
+impl Selection {
+    fn at(terminal: &TerminalModel, (row, column): Cell, line: bool) -> Option<Self> {
+        let range = if line {
+            terminal.line_selection_range(row, column)
+        } else {
+            terminal
+                .visible_logical_line_target_context_at_cell(row, column)
+                .and_then(|context| terminal_target_match_at_context(&context))
+                .and_then(|target| target.selection_range(terminal))
+                .or_else(|| terminal.semantic_selection_range(row, column))
+        }?;
+        Some(Self {
+            start: (range.start_row, range.start_column),
+            end: (range.end_row, range.end_column),
+        })
+    }
 }
 
 pub(super) enum Intent {
@@ -589,19 +608,11 @@ async fn run_session(
                             shell.remote_command(request, &mut command);
                             wake_ui();
                         }
-                        Intent::Select { revision: visible_revision, cell: (row, column), line, reply } => {
-                            if visible_revision == revision && !changed_since_frame {
-                                let range = if line {
-                                    terminal.line_selection_range(row, column)
-                                } else {
-                                    terminal.semantic_selection_range(row, column)
-                                };
-                                if let Some(range) = range {
-                                    let _receiver_closed = reply.send(Selection {
-                                        start: (range.start_row, range.start_column),
-                                        end: (range.end_row, range.end_column),
-                                    });
-                                }
+                        Intent::Select { revision: visible_revision, cell, line, reply } => {
+                            if visible_revision == revision && !changed_since_frame
+                                && let Some(selection) = Selection::at(&terminal, cell, line)
+                            {
+                                let _receiver_closed = reply.send(selection);
                             }
                             wake_ui();
                         }

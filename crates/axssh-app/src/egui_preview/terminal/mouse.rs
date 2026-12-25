@@ -7,13 +7,14 @@ use axssh_terminal::terminal::{
 use eframe::egui::{self, Event, Modifiers, PointerButton, Pos2, Response, Ui, Vec2};
 use tokio::sync::{mpsc, oneshot};
 
-use super::{AppearanceSettings, Frame, Grid, Intent, Selection, TerminalView};
+use super::{AppearanceSettings, Cell, Frame, Grid, Intent, Selection, TerminalView};
 use crate::egui_preview::session::links::Link;
 
 #[derive(Default)]
 pub(super) struct State {
     held: Option<HeldButton>,
-    local_drag: Option<(usize, usize)>,
+    local_press: Option<LocalPress>,
+    local_click: Option<LocalClick>,
     pointer: Option<Pos2>,
     modifiers: Modifiers,
     link_press: Option<LinkPress>,
@@ -46,6 +47,19 @@ struct HeldButton {
     last: Point,
     modifiers: TerminalMouseModifiers,
     consume_alt: bool,
+}
+
+struct LocalPress {
+    cell: Cell,
+    origin: Pos2,
+    began: f64,
+    dragged: bool,
+}
+
+struct LocalClick {
+    cell: Cell,
+    released: f64,
+    count: u8,
 }
 
 #[derive(Clone, Copy)]
@@ -100,7 +114,8 @@ impl TerminalView {
         {
             self.selection = None;
             self.selection_reply = None;
-            self.mouse.local_drag = None;
+            self.mouse.local_press = None;
+            self.mouse.local_click = None;
             return;
         }
         // Row identities work even when the watch channel coalesces snapshots.
@@ -113,11 +128,20 @@ impl TerminalView {
         };
         if self
             .mouse
-            .local_drag
-            .is_some_and(|(row, _)| !unchanged(row))
+            .local_press
+            .as_ref()
+            .is_some_and(|press| !unchanged(press.cell.0))
         {
-            self.mouse.local_drag = None;
+            self.mouse.local_press = None;
             self.selection = None;
+        }
+        if self
+            .mouse
+            .local_click
+            .as_ref()
+            .is_some_and(|click| !unchanged(click.cell.0))
+        {
+            self.mouse.local_click = None;
         }
         if let Some(Selection { start, end }) = self.selection
             && !(start.0.min(end.0)..=start.0.max(end.0)).all(unchanged)
@@ -167,43 +191,58 @@ impl TerminalView {
             response.interact_rect.contains(inverse * pos)
                 && ui.ctx().layer_id_at(pos) == Some(ui.layer_id())
         };
-        let link_cell = |pos: Pos2| {
+        let grid_cell = |pos: Pos2| {
             let local = inverse * pos;
             let cell = point(pos).cell;
             (hit(pos)
                 && grid.bounds.contains(local)
-                && grid.cell(cell.0, cell.1, 1).contains(local)
-                && frame.links.at(cell).is_some())
+                && grid.cell(cell.0, cell.1, 1).contains(local))
             .then_some(cell)
         };
-        let click_distance = ui
-            .ctx()
-            .options(|options| options.input_options.max_click_dist);
-        let (events, pointer_pos, current_mods, right_down, right_released) = ui.input(|input| {
-            let pointer = &input.pointer;
+        let link_cell = |pos| grid_cell(pos).filter(|&cell| frame.links.at(cell).is_some());
+        let selection_cell = |(row, column): Cell| {
+            let column = frame
+                .terminal
+                .lines
+                .get(row)
+                .map_or(column, |line| super::logical_column(line, column));
+            (row, column)
+        };
+        let (click_distance, click_duration, click_delay) = ui.ctx().options(|options| {
+            let input = &options.input_options;
             (
-                input
-                    .events
-                    .iter()
-                    .filter(|event| {
-                        matches!(
-                            event,
-                            Event::PointerButton { .. }
-                                | Event::PointerMoved(_)
-                                | Event::PointerGone
-                                | Event::MouseWheel { .. }
-                                | Event::Key { .. }
-                                | Event::ModifiersChanged(_)
-                        )
-                    })
-                    .cloned()
-                    .collect::<Vec<_>>(),
-                pointer.hover_pos(),
-                input.modifiers,
-                pointer.secondary_down(),
-                pointer.button_released(PointerButton::Secondary),
+                input.max_click_dist,
+                input.max_click_duration,
+                input.max_double_click_delay,
             )
         });
+        let (events, pointer_pos, current_mods, right_down, right_released, time) =
+            ui.input(|input| {
+                let pointer = &input.pointer;
+                (
+                    input
+                        .events
+                        .iter()
+                        .filter(|event| {
+                            matches!(
+                                event,
+                                Event::PointerButton { .. }
+                                    | Event::PointerMoved(_)
+                                    | Event::PointerGone
+                                    | Event::MouseWheel { .. }
+                                    | Event::Key { .. }
+                                    | Event::ModifiersChanged(_)
+                            )
+                        })
+                        .cloned()
+                        .collect::<Vec<_>>(),
+                    pointer.hover_pos(),
+                    input.modifiers,
+                    pointer.secondary_down(),
+                    pointer.button_released(PointerButton::Secondary),
+                    input.time,
+                )
+            });
         if !right_down && !right_released {
             self.mouse.right_click = RightClick::Menu;
         }
@@ -249,9 +288,17 @@ impl TerminalView {
                             // Motion can be dropped when input is busy. Release has its own slot.
                             let _queued = self.session.intents().try_send(motion).is_ok();
                         }
-                    } else if let Some(start) = self.mouse.local_drag {
-                        let end = at.cell;
-                        self.selection = (start != end).then_some(Selection { start, end });
+                    } else if let Some(press) = &mut self.mouse.local_press {
+                        let end = selection_cell(at.cell);
+                        press.dragged |=
+                            press.cell != end || press.origin.distance(next) > click_distance;
+                        self.selection = press.dragged.then_some(Selection {
+                            start: press.cell,
+                            end,
+                        });
+                        if press.dragged {
+                            self.mouse.local_click = None;
+                        }
                     } else if hit(next) && reporting.motion && forwards_button(mods) {
                         let motion =
                             at.intent(Button::None, Kind::Motion, modifiers(mods, local_first), 1);
@@ -318,25 +365,49 @@ impl TerminalView {
                             }
                         }
                         if pressed_button == PointerButton::Primary
-                            && let Some(start) = self.mouse.local_drag.take()
+                            && let Some(press) = self.mouse.local_press.take()
                         {
-                            let end = at.cell;
-                            let triple_click = response.triple_clicked_by(pressed_button);
-                            if start == end
-                                && (triple_click || response.double_clicked_by(pressed_button))
+                            let start = press.cell;
+                            let end = selection_cell(at.cell);
+                            if press.dragged
+                                || start != end
+                                || press.origin.distance(next) > click_distance
                             {
-                                let (reply, receive) = oneshot::channel();
-                                if self.send(Intent::Select {
-                                    revision: frame.revision,
-                                    cell: end,
-                                    line: triple_click,
-                                    reply,
-                                }) {
-                                    self.selection_reply = Some((frame.revision, receive));
+                                self.mouse.local_click = None;
+                                self.selection = Some(Selection { start, end });
+                                self.copy_mouse_selection(frame.revision, settings);
+                            } else if grid_cell(next).is_some()
+                                && time - press.began <= click_duration
+                            {
+                                let count = self
+                                    .mouse
+                                    .local_click
+                                    .take()
+                                    .filter(|click| {
+                                        click.cell == end
+                                            && press.began - click.released < click_delay
+                                    })
+                                    .map_or(1, |click| click.count + 1);
+                                if count < 3 {
+                                    self.mouse.local_click = Some(LocalClick {
+                                        cell: end,
+                                        released: time,
+                                        count,
+                                    });
+                                }
+                                if count >= 2 {
+                                    let (reply, receive) = oneshot::channel();
+                                    if self.send(Intent::Select {
+                                        revision: frame.revision,
+                                        cell: end,
+                                        line: count == 3,
+                                        reply,
+                                    }) {
+                                        self.selection_reply = Some((frame.revision, receive));
+                                    }
                                 }
                             } else {
-                                self.selection = (start != end).then_some(Selection { start, end });
-                                self.copy_mouse_selection(frame.revision, settings);
+                                self.mouse.local_click = None;
                             }
                         }
                         continue;
@@ -346,7 +417,11 @@ impl TerminalView {
                             || response.is_pointer_button_down_on()
                             || response.clicked_by(pressed_button))
                     {
+                        self.mouse.local_click = None;
                         continue;
+                    }
+                    if pressed_button != PointerButton::Primary {
+                        self.mouse.local_click = None;
                     }
                     if pressed_button == PointerButton::Secondary {
                         self.mouse.right_click = if forwards_button(mods) {
@@ -369,6 +444,7 @@ impl TerminalView {
                         && let Some(target) = frame.links.at(cell)
                     {
                         response.request_focus();
+                        self.mouse.local_click = None;
                         self.mouse.link_press = Some(LinkPress {
                             origin: next,
                             cell,
@@ -381,7 +457,8 @@ impl TerminalView {
                         press.cancelled = true;
                         continue;
                     }
-                    if forwards_button(mods) && self.mouse.local_drag.is_none() {
+                    if forwards_button(mods) && self.mouse.local_press.is_none() {
+                        self.mouse.local_click = None;
                         response.request_focus();
                         if self.mouse.held.is_none() {
                             self.press_remote_button(
@@ -395,7 +472,16 @@ impl TerminalView {
                     {
                         self.selection = None;
                         self.selection_reply = None;
-                        self.mouse.local_drag = Some(at.cell);
+                        if let Some(cell) = grid_cell(next) {
+                            self.mouse.local_press = Some(LocalPress {
+                                origin: next,
+                                cell: selection_cell(cell),
+                                began: time,
+                                dragged: false,
+                            });
+                        } else {
+                            self.mouse.local_click = None;
+                        }
                     }
                 }
                 Event::PointerGone => {
@@ -403,7 +489,8 @@ impl TerminalView {
                     if let Some(held) = self.mouse.held.take() {
                         held.release();
                     }
-                    self.mouse.local_drag = None;
+                    self.mouse.local_press = None;
+                    self.mouse.local_click = None;
                     self.mouse.link_press = None;
                     self.mouse.scroll = Vec2::ZERO;
                 }
@@ -423,6 +510,7 @@ impl TerminalView {
                 } => {
                     mods = event_mods;
                     if let Some(at) = pos.filter(|pos| hit(*pos)) {
+                        self.mouse.local_click = None;
                         if let Some(press) = &mut self.mouse.link_press {
                             press.cancelled = true;
                         }
@@ -453,7 +541,7 @@ impl TerminalView {
         }
         self.mouse.link_hover = if modifier_held
             && self.mouse.held.is_none()
-            && self.mouse.local_drag.is_none()
+            && self.mouse.local_press.is_none()
             && self
                 .mouse
                 .link_press
@@ -528,7 +616,7 @@ impl TerminalView {
             } else if axis == 1 && self.send(Intent::Scroll(steps)) {
                 self.selection = None;
                 self.selection_reply = None;
-                self.mouse.local_drag = None;
+                self.mouse.local_press = None;
             }
         }
     }

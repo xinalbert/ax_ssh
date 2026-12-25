@@ -59,7 +59,13 @@ To paste a screenshot into a terminal, use the terminal paste shortcut, **Edit >
 
 Hover over an SSH or SFTP tab or the status dot in a detached window to see the SSH round-trip time and last update. The status dot changes colour with latency, and the tooltip reports when a reading is pending, timed out, expired, or unavailable. The focused connection in the foreground window is sampled every 10 seconds, and other connections every 30 seconds. Split tabs show the root session's reading.
 
-In a running local or SSH terminal, scroll to browse history, drag to select text, double-click to select a word, and triple-click to select a logical line. By default, right-click opens the menu for copy, paste, or **Select visible text**.
+In a running local or SSH terminal, scroll to browse history and drag with the left button to select characters. A single click focuses the pane and clears the selection. For a double-click or triple-click, keep the pointer in the same character cell of the same pane.
+
+- Double-click a word to select it. Double-click a separator such as a comma to select that character. A matched bracket selects the enclosed range with its brackets.
+- Double-click a recognized HTTP(S) URL or printed Unix path to select the full target. For example, `./src/main.rs:42:7` selects `./src/main.rs` when you click the path.
+- Triple-click to select the visible part of the logical line. Words, targets and logical lines can span rows wrapped by the terminal. Copying joins soft wraps and preserves hard line breaks when the selection crosses them.
+
+By default, right-click opens the menu for copy, paste, or **Select visible text**.
 
 New output preserves the selection while its rows stay the same. Changes to those rows, scrolling to a different part of the terminal, or changing the grid size clear it.
 
@@ -993,16 +999,12 @@ motion outside the grid, so one drag is never handled by both AxSSH and the
 remote program. Release reports the current modifier state; cancellation uses
 the last observed pointer state. High-frequency motion keeps only the newest
 cell per display frame, while the final motion is flushed before release.
-When a click does not open a recognized target, left-button double-click selects
-one semantic terminal word using the terminal core's punctuation, whitespace,
-wide-character, and matching-bracket boundaries. The range stays local to the
-pane. Hold Shift while double-clicking or triple-clicking to select locally
-while a remote program has enabled mouse reporting.
-The existing copy-on-select preference applies to semantic selection. A third
-left click in the same short click sequence selects the
-complete logical terminal line, including soft-wrapped cells; the terminal core
-provides the line boundaries. The line selection remains local and uses the same
-reporting, modifier, focus, refresh, and copy rules as the semantic selection.
+In the Slint release, a local double-click selects a word, a separator such as
+a comma, or the full range enclosed by matching brackets. A third left click
+in the same sequence selects the logical line, including soft wraps. Hold
+Shift to select locally when a remote program has enabled mouse reporting.
+Copy-on-select applies to both gestures. The [egui preview](#connect-from-the-egui-preview)
+also recognizes printed paths and URLs when double-clicking.
 Alternate scroll is enabled by the terminal's default mode; DEC mode 1007 can
 explicitly toggle it, and it never takes ownership of button gestures. Moving
 focus to another pane, a divider, or another window

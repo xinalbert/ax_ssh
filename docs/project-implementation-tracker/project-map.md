@@ -15,6 +15,7 @@
 - `crates/axssh-app/src/egui_preview/shortcuts.rs` 负责快捷键解析、终端控制键还原和粘贴焦点校验，`egui_preview/shortcuts/editor.rs` 提供快捷键字段映射和冲突检查。
 - `crates/axssh-app/src/egui_preview/session/clipboard.rs` 负责手动粘贴时的后台剪贴板读取、PNG 附件及清理，远端图片沿用当前 SSH worker 上传，路径交回发起窗格。
 - `crates/axssh-app/src/egui_preview/session/links.rs` 将可见字符格映射到网页和 SSH 路径链接。`egui_preview/terminal/mouse.rs` 处理悬停和修饰键点击，会话 worker 校验实时连接及帧版本。工作区核对 SSH 端点后路由到 SFTP，由 `egui_preview/sftp/location.rs` 按目录请求分页定位。
+- `crates/axssh-app/src/egui_preview/terminal/mouse.rs` 按窗格和字符格累计本地连击。`egui_preview/session.rs` 复用共享目标区间和终端模型生成选区，双击优先选中路径或网页链接，三击按逻辑行展开。复制沿软换行拼接，按硬换行断开。
 - `crates/axssh-app/src/egui_preview/settings.rs` 与 `egui_preview/settings/` 负责设置标签、分类导航、搜索、草稿和后台保存。应用层合并已编辑字段，通过 `ConfigStore` 写原有配置。
 - `crates/axssh-app/src/egui_preview.rs` 将内置 AxSSH 图标交给 eframe。`egui_preview/settings/about.rs` 复用图像并管理构建信息、后台支持动作和诊断剪贴板；macOS 应用菜单与窗口内帮助菜单进入同一设置页。
 - `crates/axssh-app/src/egui_preview/i18n.rs` 内嵌 `translations/<locale>/egui.ftl`，为设置、菜单、标签、侧栏、会话表单、SSH 提示、终端右键菜单和 SFTP 控件提供 Fluent 文案。配置层的 `UiLanguage` 解析 locale。保存成功后，工作区更新 egui 语言资源及 macOS 原生菜单，设置搜索匹配当前语言和英文。

@@ -793,11 +793,28 @@ impl TerminalView {
                 .selection
                 .and_then(|selection| selection_row(selection, row, snapshot.max_columns))
             {
-                painter.rect_filled(
-                    grid.cell(row, column, cells),
-                    0,
-                    to_color(renderer.selection_background()),
-                );
+                let paint = |column, cells| {
+                    painter.rect_filled(
+                        grid.cell(row, column, cells),
+                        0,
+                        to_color(renderer.selection_background()),
+                    );
+                };
+                if source.visual_to_logical.is_empty() || cells == snapshot.max_columns {
+                    paint(column, cells);
+                } else {
+                    let selected = column..column + cells;
+                    let mut start = None;
+                    for visual in 0..=snapshot.max_columns {
+                        if visual < snapshot.max_columns
+                            && selected.contains(&logical_column(source, visual))
+                        {
+                            start.get_or_insert(visual);
+                        } else if let Some(first) = start.take() {
+                            paint(first, visual - first);
+                        }
+                    }
+                }
             }
             for run in &line.runs {
                 if run.text.trim().is_empty() || !blink_on(ctx, run.blink) {
@@ -962,6 +979,13 @@ fn visible_selection(rows: usize, columns: usize) -> Option<Selection> {
         start: (0, 0),
         end: (rows.checked_sub(1)?, columns.checked_sub(1)?),
     })
+}
+
+fn logical_column(line: &axssh_terminal::terminal::TerminalStyledLine, visual: usize) -> usize {
+    line.visual_to_logical
+        .get(visual)
+        .copied()
+        .unwrap_or(visual)
 }
 
 fn selection_row(selection: Selection, row: usize, columns: usize) -> Option<(usize, usize)> {

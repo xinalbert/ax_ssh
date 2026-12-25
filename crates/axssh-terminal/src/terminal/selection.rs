@@ -3,8 +3,8 @@
 use super::*;
 
 use super::render::{
-    append_cell_text, append_occupied_cells, cell_character_count, is_wide_continuation,
-    occupied_end_column,
+    append_cell_text, append_occupied_cells, cell_character_count, cursor_geometry,
+    is_wide_continuation, occupied_end_column,
 };
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line, Point, Side};
@@ -85,6 +85,25 @@ impl TerminalModel {
             return None;
         }
         let point = Point::new(line, Column(column));
+        let point = if selection_type == SelectionType::Semantic {
+            let (point, width) = cursor_geometry(grid, point);
+            let character = grid[point].c;
+            if point.line == line
+                && (character.is_whitespace()
+                    || self.term.semantic_escape_chars().contains(character))
+                && self.term.bracket_search(point).is_none()
+            {
+                return Some(TerminalSelectionRange {
+                    start_row: row,
+                    start_column: point.column.0,
+                    end_row: row,
+                    end_column: (point.column.0 + width - 1).min(line_columns - 1),
+                });
+            }
+            point
+        } else {
+            point
+        };
         let selection = Selection::new(selection_type, point, Side::Left);
         let range = selection.to_range(&self.term)?;
 
@@ -169,9 +188,17 @@ impl TerminalModel {
         if grid.columns() == 0 || row >= grid.screen_lines() {
             return None;
         }
-        let (_, clicked_character) = self.visible_row_text_at_cell(row, column)?;
-
         let display_offset = grid.display_offset() as i32;
+        let line = Line(row as i32 - display_offset);
+        if column >= grid[line].line_size.columns(grid.columns()) {
+            return None;
+        }
+        let (point, _) = cursor_geometry(grid, Point::new(line, Column(column)));
+        if point.line != line {
+            return None;
+        }
+        let (_, clicked_character) = self.visible_row_text_at_cell(row, point.column.0)?;
+
         let mut first_row = row;
         while first_row > 0 {
             let previous_line = Line(first_row as i32 - display_offset - 1);
