@@ -21,15 +21,15 @@ Start with E0 and E1 so that the preview reports accurate terminal capabilities 
 
 ### E1 Sessions, Trust, and Settings
 
-The egui sidebar supports copying, duplicating, and deleting saved servers and groups, creating and renaming groups, and saving basic SSH profile fields. **Save & connect** in the new SSH server dialog opens a terminal after the profile is saved. The File menu can export the sidebar selection to the clipboard, import AxSSH server and group exports, and preview and import OpenSSH profiles. Saving new passwords remains to be migrated.
+The egui sidebar supports copying, duplicating, and deleting saved servers and groups, creating and renaming groups, and saving basic SSH profile fields. **Save & connect** in the new SSH server dialog opens a terminal after the profile is saved. The File menu can export the sidebar selection to the clipboard, import AxSSH server and group exports, and preview and import OpenSSH profiles.
 
 The Settings tab supports category navigation, cross-category search and background saves. General, Appearance, Terminal, SFTP, Workspace, and Shortcuts expose commonly used options.
 Fluent covers Settings, saved session forms, and SSH prompts in all 12 bundled locales. The language setting takes effect after saving, and search accepts the selected language and English.
 
 The SSH profile editor exposes the remote and local starting directories and per-server transfer limits for new SFTP tabs.
 
-- Migrate saving new SSH passwords and verify credential reuse after restart.
-- Reuse configuration transactions, credential reads and writes, and the existing host trust flow. First-time persistent trust binds the observed fingerprint. Changed keys require a dedicated confirmation flow. The normal connection path rejects a changed key, and revocation always rejects the connection.
+- The egui server editor saves new SSH passwords to the configured credential store and accepts separately verified host-key fingerprints. Check reuse after restart.
+- Password and profile writes share a background operation with credential rollback. The connection prompt authorizes the observed fingerprint for that connection. Changed and revoked system trust records continue to block connections.
 - Add live settings preview. Migrate remaining feature settings with E4, E5, and E6.
 
 **Acceptance** covers creating, saving, and connecting to an SSH server from empty configuration, then using the accepted trust and credentials after restart. Test existing configuration with both frontends, revoked keys, cancellation and late replies, recovery from failed credential writes, and exports without credentials or trust records.
@@ -54,14 +54,14 @@ Terminal tabs support nested right and down splits in both windows. Pane IDs, pr
 
 The preview uses the existing workspace format for autosave, file open, Save As, and recent workspaces. It restores windows, layout, visible terminal text, and SFTP paths. Restored connections use the normal authentication and shutdown flow. Native window placement and detached multi-tab groups still need parity.
 
-- Add bounded automatic reconnect and manual recovery. Then connect Telnet and Serial to the editor and terminal adapter, preserving protocol-specific parameters, serial device selection, and cancellation.
+- SSH, Telnet and Serial terminals retry dropped connections with bounded backoff. Closing the terminal stops retries. The profile editor creates and edits Telnet and Serial profiles and lists serial ports on a background worker. A first launch without an egui checkpoint can read the previous Slint workspace. Native serial-device and desktop acceptance is pending.
 
 **Acceptance** covers terminal, transfer, and focus state through pane and window moves. Verify restoration from a valid Slint workspace and handling of damaged or stale entries. Use loopback sessions and native devices to verify disconnect, reconnect, cancellation, and close. An explicit disconnect suppresses automatic reconnect.
 
 ### E4 SFTP File Management and Transfer Recovery
 
-- Migrate remote directory creation, rename, delete, and external editing with upload. Add local open and reveal, directory auto-refresh, sorting, hidden files, resizable splitters, and drag-out to Finder on macOS.
-- Add per-file records and actions for active, failed, and successful transfers. Surface recovery after a dropped connection, reconnect, or restart. Keep current batch pause and resume in the regression suite.
+- Migrate remote directory creation, rename and delete. Add local open and reveal, directory auto-refresh, sorting, hidden files, resizable splitters, and drag-out to Finder on macOS.
+- Use the default app to edit remote files and explicitly upload saved changes. A version conflict preserves the local copy. SFTP can reconnect in the same tab and offer checkpoint recovery, including after workspace restart. Keep batch pause and resume in the regression suite.
 - The SFTP settings expose the platform defaults, custom filename patterns, and a reset action. New batches use the saved filters in open tabs.
 - Remote directory links now enter their destination in the companion SFTP browser for the active SSH pane. Remote file links select and reveal the entry, including when it is on a later page. To complete parity, open linked files automatically using the existing bounded download and system opener after the current connection confirms publication.
 
@@ -89,7 +89,7 @@ The macOS system menu and the in-window menu share actions and shortcut bindings
 
 ### E7 Platform Acceptance and Release Evaluation
 
-- Run egui-only builds, checks, strict Clippy, and applicable native tests on the existing CI target matrix. Continue checking shared changes and Slint compatibility in the default workspace.
+- The existing CI target matrix runs egui-only builds, checks, strict Clippy, dependency inspection and applicable native tests. Record the matrix results before release. Continue checking shared changes and Slint compatibility in the default workspace.
 - Use the actual release paths to verify platform packages, configuration and workspace compatibility, startup and shutdown, real SSH/SFTP, and migrated everyday workflows. Record remaining differences and the release decisions.
 - Once the release workflows and targets pass acceptance and the architecture and release decision is recorded, switch `ax_ssh` from `slint-ui` to egui. Keep the executable name and update CI and packaging together. [Branch and release rules](../../AGENTS.md#frontend-development-on-the-egui-branch)
 - After verifying the packaged egui entry, remove `slint-ui`, the legacy `src/app.rs` and `src/app/` bridge, `.slint` files, Slint code generation, and Slint-only rendering code, dependencies, and patches. Preserve shared settings, translations, and assets used by egui. Verify that the normal, build, and dev dependency graphs exclude `slint`, `slint-build`, and `i-slint-*`.

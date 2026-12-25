@@ -13,7 +13,9 @@ cargo run --locked
 
 ### Connect from the egui preview
 
-Start the [egui preview](development.md#egui-workspace-preview) and click a saved SSH server in the sidebar. The preview supports password, private key and SSH agent authentication, including existing passwords in the platform keyring or encrypted vault. To connect to a previously unknown host, verify the displayed fingerprint and choose **Trust once and connect**. The prompt applies to the current connection. Resolve changed or revoked host keys from the Slint frontend. Close the tab to disconnect.
+Start the [egui preview](development.md#egui-workspace-preview) and choose a saved connection in the sidebar. SSH supports passwords, private keys and SSH agents. In **Edit Server**, enter a new password to save it in the configured credential store. To pin a host, enter the SHA256 fingerprint you verified with the server administrator. **Trust once and connect** in the connection prompt applies to that connection. Changed or revoked system host keys still block the connection.
+
+Choose **Telnet** or **Serial** when creating a connection. Telnet sends data in plain text. For Serial, use **Find serial ports** and select the device, or enter its port name. Set the baud rate, data bits, stop bits, parity and flow control before connecting. After an unexpected terminal disconnect, AxSSH retries the same saved connection with increasing delays. Closing its tab or pane stops the retries.
 
 Click **+** at the right of the tab bar to find a saved connection or open **Local Shell**. Press Enter to open the sole search result. Drag tabs to reorder them and scroll over the tab bar to see overflow. Hover over a tab to read its full title and connection status. Tab width follows the workspace setting, and terminal titles can update from the running shell.
 
@@ -90,6 +92,10 @@ In **Edit Server**, use **SFTP directories** to choose where new SFTP tabs open 
 Right-click a saved server and choose **Open SFTP** to browse remote files on the left and local files on the right. Double-click a folder, use Back, Forward or Parent directory, or click the path to edit it and press Enter. Hover over a shortened path or filename to read it in full. Each pane can show dotfiles with **Hidden**, copy its current path and refresh its list. **Load more** shows any remaining remote pages. Check rows to select files and folders, or use the header checkbox for all visible, loaded entries. Cmd/Ctrl-click toggles a row and Shift-click selects a range. **Upload** and **Download** copy the selection to the other pane’s displayed directory. Folder uploads create the relative directories needed by the files they find.
 
 Both file lists use this computer’s system icons for folders, symbolic links and file types. A built-in icon appears while the system icon loads or when it is unavailable.
+
+For supported remote files, use **Edit remote file** to open a private copy. Save in the default app, then choose **Upload changes**. AxSSH checks that the remote file still matches the version you opened. The local copy is retained if uploading fails or when you choose **Close edit**.
+
+After an SFTP disconnect, choose **Reconnect SFTP**. Use **Recover transfer** to resume from a recorded checkpoint on the same tab. Quitting the application preserves available checkpoints for the restored workspace. If publication may already have completed, inspect the destination before retrying.
 
 Drag either divider to resize the panes. **Transferring** shows the active batch with progress, estimated speed and ETA when available. **All tasks** offers batch pause, resume and cancel. **Failed** and **Success** show the most recent 100 file outcomes for the tab, with failure details on hover. After a batch ends, **Transferring** shows a notice only if entries were skipped, the batch was cancelled, or an issue occurred. Use the **…** menu to clear the recorded outcomes. For an existing destination file, choose **Skip**, **Keep both** or **Overwrite**. **Apply to this batch** reuses that choice for the remaining conflicts in the batch. Close the tab to disconnect and cancel the active batch.
 

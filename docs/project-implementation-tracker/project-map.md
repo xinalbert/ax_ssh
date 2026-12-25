@@ -2,11 +2,13 @@
 
 ## 项目概览
 
-- `egui` 分支的 `egui-preview` feature 提供本地 PTY、已保存 SSH 会话和独立 SFTP 标签。`crates/axssh-app/src/egui_preview.rs` 负责工作区布局和主题，`egui_preview/session.rs` 负责有界终端会话和快照发布，`egui_preview/session/ssh.rs` 与 `egui_preview/ssh_prompt.rs` 接线终端和 SFTP 的临时主机信任、认证和弹窗。`egui_preview/sftp.rs` 接入 SFTP 标签并分派交互，`egui_preview/sftp/{browser,split,transfer_panel}.rs` 负责双栏、分隔线和传输面板，`egui_preview/sftp/{directory,worker}.rs` 负责有界列表、目录请求和 SFTP worker 生命周期，`egui_preview/sftp/transfers.rs` 负责批次入队、进度、控制和有界结果历史，`egui_preview/sftp/preview.rs` 负责本地打开与远端限长临时副本，`file_open.rs` 负责共享的系统打开检查，`egui_preview/sftp/drag.rs` 负责双栏命中与系统拖入确认。`crates/axssh-app/src/credential_reads.rs` 为两个前端提供同一后台凭据读取入口。默认入口与发布流程走 Slint。
+- `egui` 分支的 `egui-preview` feature 提供本地 PTY、SSH、Telnet、串口和独立 SFTP 标签。`crates/axssh-app/src/egui_preview.rs` 负责工作区布局和主题，`egui_preview/session.rs` 负责有界终端会话和快照发布，`egui_preview/session/ssh.rs` 与 `egui_preview/ssh_prompt.rs` 接线终端和 SFTP 的临时主机信任、认证和弹窗。`egui_preview/sftp.rs` 接入 SFTP 标签并分派交互，`egui_preview/sftp/{browser,split,transfer_panel}.rs` 负责双栏、分隔线和传输面板，`egui_preview/sftp/{directory,worker}.rs` 负责有界列表、目录请求和 SFTP worker 生命周期，`egui_preview/sftp/transfers.rs` 负责批次入队、进度、控制和有界结果历史，`egui_preview/sftp/preview.rs` 负责本地打开与远端限长临时副本，`file_open.rs` 负责共享的系统打开检查，`egui_preview/sftp/drag.rs` 负责双栏命中与系统拖入确认。`crates/axssh-app/src/credential_reads.rs` 为两个前端提供同一后台凭据读取入口。默认入口与发布流程走 Slint。
 
 - `crates/axssh-app/src/egui_preview/menu.rs` 定义工作区菜单命令和启用条件。Mac 系统菜单由 `crates/axssh-app/src/egui_preview/menu/macos.rs` 接入，窗口内菜单共用命令。
 - `crates/axssh-app/src/session_transfer.rs` 管理两个前端的服务器与分组剪贴板格式、导入校验、命名和脱敏。egui 主窗口拦截显式导入的粘贴事件，由 `egui_preview/saved_sessions.rs` 在后台写入会话配置。
-- `egui_preview/saved_sessions/editor.rs` 提供 SSH 服务器编辑草稿，包括 SFTP 远端和本地起始目录及服务器专用传输限制。保存使用原有会话配置字段和后台事务，新建 SFTP 标签复用现有启动参数。
+- `egui_preview/saved_sessions/editor.rs` 提供 SSH 编辑草稿和 SFTP 默认项，`editor/direct.rs` 提供 Telnet、串口参数及设备选择。后台保存操作复用凭据写入及回滚，主机指纹由编辑器独立保存。
+- `egui_preview/session/reconnect.rs` 管理重连退避和磁盘配置复核，`session/backend.rs` 适配本地、SSH、Telnet 和串口 worker；不同连接尝试使用独立终端输入队列。
+- `egui_preview/sftp/edit.rs` 管理单个远端编辑及明确上传，两套前端共用 `remote_edit_files.rs` 和 `local_file_identity.rs`。SFTP worker 按标签检查点 ID 启用传输恢复，transport 用实际认证身份和原始目标复核记录。
 - `crates/axssh-app/src/egui_preview/tab_bar.rs` 负责窗口空白区拖动、标签排序、拖出手势与分离和返回按钮。macOS 的 `egui_preview/macos_window.rs` 将标签手势交给 egui，并补回内容区外的释放位置。`egui_preview/detached.rs` 负责独立 viewport、输入分派、worker 唤醒、归还标签与原生窗口焦点。
 - `crates/axssh-app/src/egui_preview/workspace.rs` 与 `egui_preview/workspace/files.rs` 管理 egui 检查点、显式工作区文件操作和恢复。复用配置层的快照版本、校验和原子写入，恢复连接沿用常规 SSH 认证。
 - `crates/axssh-app/src/egui_preview/panes.rs` 管理单个终端标签的窗格树、比例、焦点和子窗格关闭。标签栏与 Pane 菜单发送分屏意图，工作区为新增窗格创建有界的独立会话。

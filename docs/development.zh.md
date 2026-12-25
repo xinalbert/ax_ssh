@@ -134,7 +134,7 @@ cargo run --locked --no-default-features --features egui-preview --bin ax_ssh_eg
 
 默认 `cargo run` 和当前发布打包仍通过 `slint-ui` 使用现有 Slint 可执行程序。修改界面或共享代码时，按 [项目约束](../AGENTS.md#frontend-development-on-the-egui-branch) 单独核对 egui 依赖图并运行 Clippy。
 
-预览可以启动真实的本地终端，也可以点击侧栏中的已保存 SSH 会话连接。已接入标签、窗口缩放、回滚、拖选、复制粘贴和 IME 输入。关闭 SSH 标签即可断开连接。字体使用自带 JetBrains Mono，并用 Maple Mono 和 Nerd Font 补字。已保存服务器旁的 SFTP 按钮打开远端和本地两栏，支持目录导航、远端分页、多选和文件或目录树的批量上传下载。传输区提供批次进度、暂停、继续、取消及重名处理。两栏之间可拖放上传下载。从系统文件管理器拖入后可确认目标并上传。拖出到系统文件管理器、文件编辑和传输恢复仍使用 Slint。macOS 系统菜单和 Windows、Linux 窗口内菜单提供当前可用的会话和工作区命令。预览已支持终端分屏、独立窗口和工作区检查点。Telnet 和 Serial 留待后续迁移。焦点、输入法和字符格效果应在原生窗口中与 Slint 对照验收。
+预览支持本地终端、已保存的 SSH、Telnet 和串口连接、独立 SFTP 标签、分屏和独立窗口。SFTP 支持批量传输、明确上传的远端编辑和检查点恢复。拖出到系统文件管理器仍由 Slint 提供。egui 尚无自己的检查点时，会在启动时读取共用格式的工作区快照。CI 目标矩阵单独构建和检查 egui，并在原生 runner 上运行应用测试。焦点、输入法和字符格效果仍需在原生桌面核对。
 
 ## Renderer 选择
 
