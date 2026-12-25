@@ -288,7 +288,7 @@ async fn saved_ssh_profile_runs_a_shell_and_remote_commands_until_close() {
         }
     });
 
-    let workers = Arc::new(Semaphore::new(1));
+    let workers = tokio::sync::watch::Sender::new(());
     let mut detections = crate::egui_preview::system_detection::Inbox::default();
     let profile_id = profile.id;
     let context = eframe::egui::Context::default();
@@ -299,7 +299,7 @@ async fn saved_ssh_profile_runs_a_shell_and_remote_commands_until_close() {
     let refresh = watch::Sender::new(RefreshPolicy::new(&settings.appearance, true));
     let mut session = Session::start(
         &tokio::runtime::Handle::current(),
-        workers.clone().try_acquire_owned().unwrap(),
+        workers.subscribe(),
         TerminalOptions::new(
             &settings,
             TerminalQueryPalette::default(),
@@ -494,9 +494,8 @@ async fn saved_ssh_profile_runs_a_shell_and_remote_commands_until_close() {
         Outcome::Failed(Failure::Disconnected)
     );
     assert!(session.latency.snapshot().is_none());
-    let _permit = timeout(Duration::from_secs(5), workers.acquire())
+    timeout(Duration::from_secs(5), workers.closed())
         .await
-        .unwrap()
         .unwrap();
     let _released = TcpListener::bind(("127.0.0.1", restored_port))
         .await

@@ -4,10 +4,12 @@ use eframe::egui;
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
-use super::{MAX_TABS, Sidebar};
+use super::Sidebar;
 use crate::system_icons::platform_for_release;
 
 pub(super) type Detection = (Uuid, SystemDetection);
+
+const DETECTION_QUEUE_CAPACITY: usize = 8;
 
 pub(super) struct Inbox {
     send: mpsc::Sender<Detection>,
@@ -16,7 +18,7 @@ pub(super) struct Inbox {
 
 impl Default for Inbox {
     fn default() -> Self {
-        let (send, receive) = mpsc::channel(MAX_TABS as usize);
+        let (send, receive) = mpsc::channel(DETECTION_QUEUE_CAPACITY);
         Self { send, receive }
     }
 }

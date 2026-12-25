@@ -477,14 +477,6 @@ impl SavedSessions {
         None
     }
 
-    pub(super) fn show_connection_limit(&mut self, ctx: &egui::Context) {
-        self.error = Some(
-            super::i18n::Localizer::current(ctx)
-                .text("sidebar-tab-limit")
-                .into_owned(),
-        );
-    }
-
     pub(super) fn show(
         &mut self,
         ctx: &egui::Context,

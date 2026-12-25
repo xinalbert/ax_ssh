@@ -2,7 +2,6 @@ use std::sync::Arc;
 #[cfg(unix)]
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use tokio::sync::Semaphore;
 use tokio::time::timeout;
 
 use super::*;
@@ -51,10 +50,10 @@ async fn live_terminal_applies_saved_refresh_policy_and_flushes_on_activation() 
     let mut settings = AppSettings::default();
     settings.appearance.unfocused_terminal_refresh_fps = 1;
     let refresh = watch::Sender::new(RefreshPolicy::new(&settings.appearance, false));
-    let workers = Arc::new(Semaphore::new(1));
+    let workers = tokio::sync::watch::Sender::new(());
     let mut session = Session::start(
         &tokio::runtime::Handle::current(),
-        workers.clone().try_acquire_owned().unwrap(),
+        workers.subscribe(),
         TerminalOptions::new(
             &settings,
             TerminalQueryPalette::default(),
@@ -111,9 +110,8 @@ async fn live_terminal_applies_saved_refresh_policy_and_flushes_on_activation() 
         );
     }
     session.disconnect();
-    let _permit = timeout(Duration::from_secs(5), workers.acquire())
+    timeout(Duration::from_secs(5), workers.closed())
         .await
-        .unwrap()
         .unwrap();
 }
 
@@ -186,10 +184,10 @@ async fn verify_telnet_reconnect(stop_automatic: bool) {
         refresh.subscribe(),
     );
     options.reconnect_config = Some(config);
-    let workers = Arc::new(Semaphore::new(1));
+    let workers = tokio::sync::watch::Sender::new(());
     let mut session = Session::start(
         &tokio::runtime::Handle::current(),
-        workers.clone().try_acquire_owned().unwrap(),
+        workers.subscribe(),
         options,
         launch,
         String::new(),
@@ -234,19 +232,8 @@ async fn verify_telnet_reconnect(stop_automatic: bool) {
                 }
                 session.frames.changed().await.unwrap();
             };
-            let slot = workers.clone().try_acquire_owned().unwrap();
+            assert_eq!(workers.receiver_count(), 1);
             assert!(session.recover(manual, reconnect::Action::Retry));
-            stage = "wait for connection limit feedback";
-            let busy = loop {
-                if let Some(frame) = session.frames.borrow_and_update().as_ref()
-                    && matches!(frame.recovery, Some(reconnect::Offer::Busy))
-                {
-                    break frame.revision;
-                }
-                session.frames.changed().await.unwrap();
-            };
-            drop(slot);
-            assert!(session.recover(busy, reconnect::Action::Retry));
         }
         stage = "accept reconnect";
         let (mut second, _) = listener.accept().await.unwrap();
@@ -281,7 +268,7 @@ async fn verify_telnet_reconnect(stop_automatic: bool) {
         assert!(!received.windows(5).any(|bytes| bytes == b"stale"));
         session.disconnect();
         stage = "wait for worker shutdown";
-        let _permit = workers.acquire().await.unwrap();
+        workers.closed().await;
     })
     .await
     .unwrap_or_else(|_| {
@@ -310,12 +297,12 @@ async fn preview_publishes_local_pty_output_and_releases_worker_on_close() {
         },
         ..AppSettings::default()
     };
-    let workers = Arc::new(Semaphore::new(1));
+    let workers = tokio::sync::watch::Sender::new(());
     let wakes = Arc::new(AtomicUsize::new(0));
     let refresh = watch::Sender::new(RefreshPolicy::new(&settings.appearance, true));
     let mut session = Session::start(
         &tokio::runtime::Handle::current(),
-        workers.clone().try_acquire_owned().unwrap(),
+        workers.subscribe(),
         TerminalOptions::new(
             &settings,
             TerminalQueryPalette::default(),
@@ -416,8 +403,7 @@ async fn preview_publishes_local_pty_output_and_releases_worker_on_close() {
     assert_eq!(wakes.load(Ordering::Relaxed), 3);
 
     drop(session);
-    let _permit = timeout(Duration::from_secs(9), workers.acquire())
+    timeout(Duration::from_secs(9), workers.closed())
         .await
-        .expect("closing the preview released the worker")
-        .unwrap();
+        .expect("closing the preview released the worker");
 }

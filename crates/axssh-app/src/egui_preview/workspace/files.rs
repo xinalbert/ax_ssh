@@ -10,7 +10,7 @@ use tokio::sync::oneshot;
 
 use super::{Workspace, valid_path};
 use crate::egui_preview::{
-    MAX_TABS, color,
+    color,
     controls::{self, DialogAction},
     menu::Command,
 };
@@ -143,7 +143,7 @@ impl Workspace {
             }
         }
         if self.workspace_files.replacing() {
-            if self.permits.available_permits() == MAX_TABS as usize {
+            if self.session_tasks.receiver_count() == 0 {
                 if let Some(snapshot) = self.workspace_files.restore.take() {
                     let placement = super::main_placement(&snapshot);
                     if let Some(placement) = placement {

@@ -140,7 +140,6 @@ impl ProfileTab {
                         can_save && can_connect,
                         egui::Button::new(locale.text("saved-save-and-connect")),
                     )
-                    .on_disabled_hover_text(locale.text("sidebar-tab-limit"))
                     .clicked();
             let cancel = ui.button(locale.text("settings-cancel"));
             if save.clicked() {
@@ -169,11 +168,7 @@ impl Workspace {
             self.close(id);
         }
         if let Some(profile) = completion.connect {
-            if self.can_open_tab() {
-                self.open_profile(ctx, profile);
-            } else {
-                self.saved_sessions.show_connection_limit(ctx);
-            }
+            self.open_profile(ctx, profile);
         }
     }
 

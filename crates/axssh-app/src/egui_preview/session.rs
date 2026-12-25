@@ -10,7 +10,7 @@ use axssh_terminal::terminal::{
     TerminalKey, TerminalModel, TerminalModifiers, TerminalMouseEvent, TerminalQueryPalette,
     TerminalSnapshot, TerminalViewportMode,
 };
-use tokio::sync::{OwnedSemaphorePermit, mpsc, oneshot, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::{Instant, sleep_until};
 
 use backend::{Backend, Event};
@@ -176,7 +176,7 @@ impl Session {
 
     pub(super) fn start(
         runtime: &tokio::runtime::Handle,
-        permit: OwnedSemaphorePermit,
+        task_lifetime: watch::Receiver<()>,
         options: TerminalOptions,
         launch: Launch,
         restored_text: String,
@@ -194,7 +194,6 @@ impl Session {
             run_session(
                 options,
                 launch,
-                permit,
                 decisions,
                 &wake_ui,
                 visibility,
@@ -206,6 +205,7 @@ impl Session {
                 },
             )
             .await;
+            drop(task_lifetime);
             wake_ui();
         });
         Self {
@@ -300,7 +300,6 @@ impl TerminalOptions {
 async fn run_session(
     mut options: TerminalOptions,
     mut launch: Launch,
-    permit: OwnedSemaphorePermit,
     mut decisions: mpsc::Receiver<(u64, reconnect::Action)>,
     wake_ui: &impl Fn(),
     mut visibility: watch::Receiver<bool>,
@@ -344,8 +343,6 @@ async fn run_session(
     let mut revision = 0_u64;
     let mut attempts = 0;
     let mut attempt = 0;
-    let slots = Arc::clone(permit.semaphore());
-    let mut permit = Some(permit);
     let reconnectable = options.reconnect_config.is_some() && launch.profile_id().is_some();
     let mut disconnected: Option<(String, bool)> = None;
     loop {
@@ -363,12 +360,7 @@ async fn run_session(
             loop {
                 let until = match offer {
                     reconnect::Offer::Backoff { until, .. } => Some(until),
-                    _ => {
-                        if permit.take().is_some() {
-                            wake_ui();
-                        }
-                        None
-                    }
+                    _ => None,
                 };
                 publish_ended(
                     &frames,
@@ -389,14 +381,10 @@ async fn run_session(
                 }
                 if until.is_some() {
                     attempts += 1;
-                    break;
-                }
-                if let Ok(slot) = Arc::clone(&slots).try_acquire_owned() {
-                    permit = Some(slot);
+                } else {
                     attempts = 0;
-                    break;
                 }
-                offer = reconnect::Offer::Busy;
+                break;
             }
             let result = reconnect::load_profile(config, id, &frames).await;
             if frames.is_closed() {

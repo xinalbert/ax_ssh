@@ -11,7 +11,7 @@ use axssh_transport::sftp::{
 };
 use axssh_transport::ssh::{SshSessionEvent, SshSessionHandle};
 use tokio::runtime::Handle;
-use tokio::sync::{OwnedSemaphorePermit, mpsc, watch};
+use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 use uuid::Uuid;
 
@@ -83,7 +83,7 @@ pub(in crate::egui_preview) struct Session {
 impl Session {
     pub(in crate::egui_preview) fn start(
         runtime: &Handle,
-        permit: OwnedSemaphorePermit,
+        task_lifetime: watch::Receiver<()>,
         job: ssh::Job,
         options: Options,
         wake_ui: impl Fn() + Send + Sync + 'static,
@@ -105,7 +105,7 @@ impl Session {
                 preserve_for_worker,
             )
             .await;
-            drop(permit);
+            drop(task_lifetime);
             wake_ui();
         });
         Self {

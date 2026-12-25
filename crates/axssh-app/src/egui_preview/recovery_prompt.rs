@@ -41,7 +41,6 @@ pub(super) fn show(
         ))
     } else {
         match offer {
-            Offer::Busy => Some(locale.text("connection-retry-busy")),
             Offer::Closing => Some(locale.text("connection-retry-closing")),
             _ => None,
         }
@@ -49,7 +48,7 @@ pub(super) fn show(
     let stop = countdown.map(|_| locale.text("connection-stop-retrying"));
     let retry = match offer {
         Offer::Backoff { .. } => Some(locale.text("connection-retry-now")),
-        Offer::Retry | Offer::Busy => Some(locale.text("connection-retry")),
+        Offer::Retry => Some(locale.text("connection-retry")),
         _ => None,
     };
 

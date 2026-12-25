@@ -44,8 +44,6 @@ mod terminal;
 mod terminal_fonts;
 mod workspace;
 
-const MAX_TABS: u32 = 8;
-
 const TERMINAL_FONT: &str = "AxSSH terminal";
 const TERMINAL_BOLD_FONT: &str = "AxSSH terminal bold";
 const TERMINAL_EMOJI_FONT: &str = "AxSSH terminal emoji";
@@ -82,8 +80,8 @@ pub fn run(log_directory: PathBuf, version: &'static str, revision: &'static str
         .thread_name("axssh-egui-worker")
         .build()?;
     let handle = runtime.handle().clone();
-    let permits = Arc::new(Semaphore::new(MAX_TABS as usize));
-    let workspace_permits = permits.clone();
+    let session_tasks = watch::Sender::new(());
+    let workspace_tasks = session_tasks.clone();
     let icon = application_icon()?;
     let viewport = workspace::restore_size(
         tab_bar::window_options(),
@@ -128,7 +126,7 @@ pub fn run(log_directory: PathBuf, version: &'static str, revision: &'static str
                 system_detection: system_detection::Inbox::default(),
                 config,
                 runtime: handle,
-                permits: workspace_permits,
+                session_tasks: workspace_tasks,
                 credential_access: Arc::new(Semaphore::new(1)),
                 views: Vec::new(),
                 detached: Vec::new(),
@@ -149,15 +147,14 @@ pub fn run(log_directory: PathBuf, version: &'static str, revision: &'static str
     );
     let (stopped, saved) = runtime.block_on(async {
         tokio::join!(
-            tokio::time::timeout(Duration::from_secs(25), permits.acquire_many(MAX_TABS)),
+            tokio::time::timeout(Duration::from_secs(25), session_tasks.closed()),
             tokio::time::timeout(Duration::from_secs(25), writer),
         )
     });
     runtime.shutdown_timeout(Duration::from_secs(1));
     gui.map_err(|error| anyhow!("egui workspace failed: {error}"))?;
     saved.context("workspace checkpoint writer timed out")???;
-    let _all_sessions_stopped =
-        stopped.map_err(|_| anyhow!("workspace session cleanup timed out"))??;
+    stopped.context("workspace session cleanup timed out")?;
     Ok(())
 }
 
@@ -174,7 +171,8 @@ struct Workspace {
     menu: menu::Menu,
     viewport_input: shortcuts::ViewportInput,
     runtime: Handle,
-    permits: Arc<Semaphore>,
+    // Each terminal or SFTP worker holds a receiver until it finishes cleanup.
+    session_tasks: watch::Sender<()>,
     credential_access: Arc<Semaphore>,
     views: Vec<Tab>,
     detached: Vec<detached::Window>,
@@ -427,6 +425,9 @@ impl Workspace {
         link_path: Option<String>,
         checkpoint_id: Option<Uuid>,
     ) {
+        if !self.can_open_tab() {
+            return;
+        }
         let Some(config) = profile.ssh() else {
             return;
         };
@@ -458,17 +459,19 @@ impl Workspace {
         let Some((job, connection_ui)) = self.prepare_ssh(ctx, profile) else {
             return;
         };
-        let Some(permit) = self.reserve_tab() else {
-            return;
-        };
         axssh_transport::sftp::configure_global_upload_limit(usize::from(
             self.settings.sftp_transfers.global_uploads,
         ));
         let repaint = detached::Repaint::new(ctx, self.next_id);
         let wake = repaint.clone();
         let initial_paths = options.paths.clone();
-        let session =
-            sftp::Session::start(&self.runtime, permit, job, options, move || wake.request());
+        let session = sftp::Session::start(
+            &self.runtime,
+            self.session_tasks.subscribe(),
+            job,
+            options,
+            move || wake.request(),
+        );
         let view = sftp::SftpView::new(
             self.next_id,
             title,
@@ -503,18 +506,14 @@ impl Workspace {
             self.select(id);
             detached::focus(ctx, egui::ViewportId::ROOT);
         } else if !self.locate_in_detached_sftp(ctx, &target) {
-            if self.can_open_tab() {
-                self.start_sftp(
-                    ctx,
-                    profile.clone(),
-                    Default::default(),
-                    Some(target.path),
-                    None,
-                );
-                detached::focus(ctx, egui::ViewportId::ROOT);
-            } else {
-                self.saved_sessions.show_connection_limit(ctx);
-            }
+            self.start_sftp(
+                ctx,
+                profile.clone(),
+                Default::default(),
+                Some(target.path),
+                None,
+            );
+            detached::focus(ctx, egui::ViewportId::ROOT);
         }
     }
 
@@ -526,16 +525,16 @@ impl Workspace {
         prompt: Option<ConnectionPrompt>,
         profile_id: Option<Uuid>,
     ) {
-        let repaint = detached::Repaint::new(ctx, self.next_id);
-        if let Some(view) =
-            self.start_terminal(ctx, launch, title, prompt, repaint.clone(), String::new())
-        {
-            self.add_tab(
-                TabView::Terminal(panes::TerminalPanes::new(view)),
-                profile_id,
-                Some(repaint),
-            );
+        if !self.can_open_tab() {
+            return;
         }
+        let repaint = detached::Repaint::new(ctx, self.next_id);
+        let view = self.start_terminal(ctx, launch, title, prompt, repaint.clone(), String::new());
+        self.add_tab(
+            TabView::Terminal(panes::TerminalPanes::new(view)),
+            profile_id,
+            Some(repaint),
+        );
     }
 
     fn start_terminal(
@@ -546,8 +545,7 @@ impl Workspace {
         prompt: Option<ConnectionPrompt>,
         repaint: detached::Repaint,
         history: String,
-    ) -> Option<TerminalView> {
-        let permit = self.reserve_tab()?;
+    ) -> TerminalView {
         let profile_id = launch.profile_id();
         let appearance = &self.settings.appearance;
         let render = render_settings(appearance, &self.palette(ctx), ctx.theme());
@@ -557,16 +555,15 @@ impl Workspace {
             self.terminal_refresh.subscribe(),
         );
         options.reconnect_config = Some(self.config.clone());
-        let session = Session::start(&self.runtime, permit, options, launch, history, move || {
-            repaint.request()
-        });
-        Some(TerminalView::new(
-            self.next_id,
-            profile_id,
-            title,
-            session,
-            prompt,
-        ))
+        let session = Session::start(
+            &self.runtime,
+            self.session_tasks.subscribe(),
+            options,
+            launch,
+            history,
+            move || repaint.request(),
+        );
+        TerminalView::new(self.next_id, profile_id, title, session, prompt)
     }
 
     fn can_split(&self, tab: &Tab) -> bool {
@@ -586,6 +583,9 @@ impl Workspace {
         profile: Option<Uuid>,
         repaint: detached::Repaint,
     ) -> Option<TerminalView> {
+        if !self.can_open_tab() {
+            return None;
+        }
         let (launch, title, prompt) = if let Some(id) = profile {
             let profile = self.sidebar.profile(id)?.clone();
             let title = profile.name.clone();
@@ -598,7 +598,7 @@ impl Workspace {
                 None,
             )
         };
-        let view = self.start_terminal(ctx, launch, title, prompt, repaint, String::new())?;
+        let view = self.start_terminal(ctx, launch, title, prompt, repaint, String::new());
         self.next_id += 1;
         Some(view)
     }
@@ -616,13 +616,6 @@ impl Workspace {
         {
             panes.split(view, direction);
         }
-    }
-
-    fn reserve_tab(&self) -> Option<tokio::sync::OwnedSemaphorePermit> {
-        if !self.can_open_tab() {
-            return None;
-        }
-        self.permits.clone().try_acquire_owned().ok()
     }
 
     fn active_tab(&self) -> Option<&Tab> {
@@ -657,7 +650,7 @@ impl Workspace {
     }
 
     fn can_open_tab(&self) -> bool {
-        !self.workspace_files.replacing() && self.permits.available_permits() > 0
+        !self.workspace_files.replacing()
     }
 
     fn select(&mut self, id: u64) {

@@ -181,7 +181,7 @@ fn workspace_fixture(
     use axssh_config::config::SessionStore;
     use tokio::sync::Semaphore;
 
-    use super::super::{MAX_TABS, SavedSessions, i18n, sidebar, workspace};
+    use super::super::{SavedSessions, i18n, sidebar, workspace};
 
     let mut settings = AppSettings::default();
     settings.terminal.local_shell = "/bin/sh".into();
@@ -205,7 +205,7 @@ fn workspace_fixture(
         saved_sessions: SavedSessions::new(config),
         system_detection: Default::default(),
         runtime,
-        permits: Arc::new(Semaphore::new(MAX_TABS as usize)),
+        session_tasks: tokio::sync::watch::Sender::new(()),
         credential_access: Arc::new(Semaphore::new(1)),
         views: Vec::new(),
         detached: Vec::new(),
@@ -219,6 +219,78 @@ fn workspace_fixture(
     context.set_embed_viewports(false);
     super::super::configure_style(context, &workspace.settings);
     (workspace, writer)
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn opens_and_restores_more_than_eight_connections_to_one_server() {
+    use std::time::Duration;
+
+    use axssh_config::config::{ConfigStore, ConnectionProfile, SessionProfile, SessionStore};
+    use tokio::{net::TcpListener, time::timeout};
+
+    use super::super::{sidebar::Sidebar, workspace};
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut profile = SessionProfile::new_telnet("Loopback", "127.0.0.1");
+    let ConnectionProfile::Telnet(telnet) = &mut profile.connection else {
+        panic!("expected a Telnet profile");
+    };
+    telnet.port = listener.local_addr().unwrap().port();
+    let temp = tempfile::tempdir().unwrap();
+    let config = ConfigStore::new(temp.path().join("sessions.json"));
+    let checkpoint = workspace::checkpoint_config(&config);
+    let context = Context::default();
+    let mut store = SessionStore::default();
+    store.upsert(profile.clone());
+    config.save(&store).unwrap();
+
+    let count = 10;
+    let (mut workspace, writer) = workspace_fixture(&context, config.clone());
+    workspace.sidebar = Sidebar::new(&store);
+    for _ in 0..count {
+        workspace.open_profile(&context, profile.clone());
+    }
+    assert_eq!(workspace.views.len(), count);
+    let tasks = workspace.session_tasks.clone();
+    let mut peers = Vec::new();
+    for _ in 0..count {
+        peers.push(
+            timeout(Duration::from_secs(5), listener.accept())
+                .await
+                .unwrap()
+                .unwrap()
+                .0,
+        );
+    }
+    drop(workspace);
+    timeout(Duration::from_secs(5), tasks.closed())
+        .await
+        .unwrap();
+    writer.await.unwrap().unwrap();
+    drop(peers);
+
+    let snapshot = checkpoint.load_workspace().unwrap().unwrap();
+    let (mut workspace, writer) = workspace_fixture(&context, config);
+    workspace.sidebar = Sidebar::new(&store);
+    workspace.restore_workspace(&context, snapshot);
+    assert_eq!(workspace.views.len(), count);
+    let tasks = workspace.session_tasks.clone();
+    let mut peers = Vec::new();
+    for _ in 0..count {
+        peers.push(
+            timeout(Duration::from_secs(5), listener.accept())
+                .await
+                .unwrap()
+                .unwrap()
+                .0,
+        );
+    }
+    drop(workspace);
+    timeout(Duration::from_secs(5), tasks.closed())
+        .await
+        .unwrap();
+    writer.await.unwrap().unwrap();
 }
 
 #[cfg(unix)]
@@ -345,20 +417,20 @@ async fn splitting_and_closing_a_pane_keeps_the_original_terminal_tab() {
 
     use axssh_config::config::ConfigStore;
 
-    use super::super::{MAX_TABS, TabView, menu::Command};
+    use super::super::{TabView, menu::Command};
 
     let temp = tempfile::tempdir().unwrap();
     let config = ConfigStore::new(temp.path().join("sessions.json"));
     let context = Context::default();
     let (mut workspace, writer) = workspace_fixture(&context, config);
-    let permits = workspace.permits.clone();
+    let session_tasks = workspace.session_tasks.clone();
     let appearance = workspace.settings.appearance.clone();
     let palette = appearance.theme.dark_palette();
     workspace.open_local(&context);
     workspace.activate_menu_command(&context, None, Command::SplitRight);
     assert_eq!(workspace.views.len(), 1);
     assert_eq!(workspace.active, Some(1));
-    assert_eq!(permits.available_permits(), MAX_TABS as usize - 2);
+    assert_eq!(session_tasks.receiver_count(), 2);
 
     let mut output = context.run_ui(RawInput::default(), |ui| {
         workspace.activate_menu_command(ui.ctx(), None, Command::DetachTab);
@@ -454,7 +526,7 @@ async fn splitting_and_closing_a_pane_keeps_the_original_terminal_tab() {
     output.textures_delta.clear();
     assert!(workspace.detached.is_empty());
     assert_eq!(workspace.active, Some(1));
-    assert_eq!(permits.available_permits(), MAX_TABS as usize - 2);
+    assert_eq!(session_tasks.receiver_count(), 2);
     assert_eq!(
         output.viewport_output[&egui::ViewportId::ROOT].commands,
         [
@@ -480,12 +552,12 @@ async fn splitting_and_closing_a_pane_keeps_the_original_terminal_tab() {
     assert_eq!(frame(panes), Some(1));
     assert_eq!(panes.root().id(), 1);
     tokio::time::timeout(Duration::from_secs(5), async {
-        while permits.available_permits() != MAX_TABS as usize - 1 {
+        while session_tasks.receiver_count() != 1 {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
     .await
-    .expect("only the closed pane should release its worker permit");
+    .expect("only the closed pane should stop its worker");
     drop(workspace);
     writer.await.unwrap().unwrap();
     let saved = super::super::workspace::checkpoint_config(&ConfigStore::new(
@@ -505,13 +577,13 @@ async fn close_tab_shortcut_disconnects_a_detached_tab() {
 
     use axssh_config::config::ConfigStore;
 
-    use super::super::{MAX_TABS, menu::Command};
+    use super::super::menu::Command;
 
     let temp = tempfile::tempdir().unwrap();
     let context = Context::default();
     let config = ConfigStore::new(temp.path().join("sessions.json"));
     let (mut workspace, writer) = workspace_fixture(&context, config);
-    let permits = workspace.permits.clone();
+    let session_tasks = workspace.session_tasks.clone();
     workspace.open_local(&context);
     let mut output = context.run_ui(RawInput::default(), |ui| {
         workspace.activate_menu_command(ui.ctx(), None, Command::DetachTab);
@@ -551,13 +623,9 @@ async fn close_tab_shortcut_disconnects_a_detached_tab() {
     assert!(workspace.detached.is_empty());
     assert!(workspace.views.is_empty());
     assert_eq!(workspace.active, None);
-    tokio::time::timeout(Duration::from_secs(5), async {
-        while permits.available_permits() != MAX_TABS as usize {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("closing the detached tab should release its worker permit");
+    tokio::time::timeout(Duration::from_secs(5), session_tasks.closed())
+        .await
+        .expect("closing the detached tab should stop its worker");
     drop(workspace);
     writer.await.unwrap().unwrap();
 }
@@ -665,7 +733,7 @@ async fn server_editors_reuse_tabs_and_save_only_the_originating_draft() {
     let context = Context::default();
     let (mut workspace, writer) = workspace_fixture(&context, config.clone());
     workspace.sidebar = super::super::sidebar::Sidebar::new(&store);
-    let permits = workspace.permits.available_permits();
+    let running = workspace.session_tasks.receiver_count();
 
     workspace.activate_menu_command(&context, None, Command::NewServer);
     let new = workspace.active.unwrap();
@@ -683,7 +751,7 @@ async fn server_editors_reuse_tabs_and_save_only_the_originating_draft() {
             .iter()
             .all(|tab| { matches!(tab.view, TabView::ProfileEditor(_)) && !tab.can_detach() })
     );
-    assert_eq!(workspace.permits.available_permits(), permits);
+    assert_eq!(workspace.session_tasks.receiver_count(), running);
 
     workspace.profile_editor_action(&context, new, EditorAction::Confirm { connect: false });
     assert!(!workspace.saved_sessions.editor_busy(new));

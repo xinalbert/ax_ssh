@@ -208,6 +208,10 @@ async fn write_checkpoints(
         if last.as_ref() == Some(&snapshot) {
             continue;
         }
+        if let Err(error) = snapshot.validate() {
+            tracing::warn!(%error, "Keeping the last valid egui workspace checkpoint");
+            continue;
+        }
         let config = config.clone();
         let saved = tokio::task::spawn_blocking(move || {
             config.save_workspace(&snapshot)?;
@@ -481,7 +485,7 @@ impl Workspace {
                         prompt,
                         repaint.clone(),
                         terminal_text(&entry.terminal_text),
-                    )?;
+                    );
                     self.next_id += 1;
                     Some(view)
                 })?;
@@ -563,7 +567,7 @@ impl<'a> WindowTabs<'a> {
     }
 
     fn in_launch_order(&self) -> impl Iterator<Item = Uuid> + '_ {
-        // Give the active group first claim on the bounded worker slots.
+        // Start the active group before connecting the background tabs.
         self.active
             .filter(|id| self.order.contains(id))
             .into_iter()

@@ -14,7 +14,6 @@ pub(in crate::egui_preview) enum Offer {
     Closing,
     Retry,
     Backoff { until: Instant, attempt: u8 },
-    Busy,
     Unavailable,
 }
 

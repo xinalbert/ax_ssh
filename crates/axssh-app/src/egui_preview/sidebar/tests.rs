@@ -479,11 +479,11 @@ async fn moving_and_closing_tabs_preserves_the_live_session_and_other_active_tab
     use tokio::runtime::Handle;
     use tokio::sync::Semaphore;
 
-    use super::super::{MAX_TABS, SavedSessions, Workspace, workspace};
+    use super::super::{SavedSessions, Workspace, workspace};
 
     let mut settings = AppSettings::default();
     settings.terminal.local_shell = "/bin/sh".into();
-    let permits = Arc::new(Semaphore::new(MAX_TABS as usize));
+    let session_tasks = tokio::sync::watch::Sender::new(());
     let (sidebar, _, _) = sidebar_with_profiles();
     let context = egui::Context::default();
     let temp = tempfile::tempdir().unwrap();
@@ -508,7 +508,7 @@ async fn moving_and_closing_tabs_preserves_the_live_session_and_other_active_tab
         saved_sessions: SavedSessions::new(config),
         system_detection: Default::default(),
         runtime,
-        permits: permits.clone(),
+        session_tasks: session_tasks.clone(),
         credential_access: Arc::new(Semaphore::new(1)),
         views: Vec::new(),
         detached: Vec::new(),
@@ -540,7 +540,7 @@ async fn moving_and_closing_tabs_preserves_the_live_session_and_other_active_tab
     );
     let child = workspace.detached[0].id;
     assert!(output.viewport_output[&child].viewport_ui_cb.is_some());
-    assert_eq!(permits.available_permits(), MAX_TABS as usize - 3);
+    assert_eq!(session_tasks.receiver_count(), 3);
 
     let mut close_input = egui::RawInput::default();
     close_input.viewports.insert(
@@ -579,17 +579,15 @@ async fn moving_and_closing_tabs_preserves_the_live_session_and_other_active_tab
     assert_eq!(workspace.active, Some(3));
     workspace.close(3);
     assert_eq!(workspace.active, None);
-    let _all_stopped =
-        tokio::time::timeout(Duration::from_secs(10), permits.acquire_many(MAX_TABS))
-            .await
-            .unwrap()
-            .unwrap();
+    tokio::time::timeout(Duration::from_secs(10), session_tasks.closed())
+        .await
+        .unwrap();
     drop(workspace);
     writer.await.unwrap().unwrap();
 }
 
 #[test]
-fn right_click_targets_the_list_group_and_server_even_when_tabs_are_full() {
+fn right_click_targets_the_list_group_and_server_while_connections_are_disabled() {
     for compact in [false, true] {
         let context = egui::Context::default();
         context.enable_accesskit();

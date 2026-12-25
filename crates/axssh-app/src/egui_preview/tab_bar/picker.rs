@@ -48,7 +48,7 @@ pub(super) fn show(
         add.clone().on_hover_text(if can_open {
             open_connection.clone()
         } else {
-            locale.text("tab-limit")
+            locale.text("workspace-working")
         });
     }
 

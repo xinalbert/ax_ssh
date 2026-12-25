@@ -75,3 +75,33 @@ async fn checkpoint_uses_final_worker_text_and_leaves_slint_snapshot_intact() {
     assert_eq!(load_startup_checkpoint(&compat, &config), Some(restored));
     assert_eq!(load_checkpoint(&compat), Some(empty));
 }
+
+#[tokio::test]
+async fn an_over_limit_layout_keeps_the_last_valid_checkpoint() {
+    let temp = tempfile::tempdir().unwrap();
+    let config = ConfigStore::new(temp.path().join("sessions.json"));
+    let saved = WorkspaceSnapshot {
+        version: WORKSPACE_SNAPSHOT_VERSION,
+        ..Default::default()
+    };
+    config.save_workspace(&saved).unwrap();
+    let (checkpoint, writer) = Checkpoint::new(&Handle::current(), config.clone());
+    let snapshot = WorkspaceSnapshot {
+        tabs: (0..257)
+            .map(|_| WorkspaceTabSnapshot {
+                id: Uuid::new_v4(),
+                kind: "terminal".into(),
+                ..Default::default()
+            })
+            .collect(),
+        ..saved.clone()
+    };
+    checkpoint.sender.send_replace(Some(Capture {
+        snapshot,
+        histories: Vec::new(),
+        shutting_down: true,
+    }));
+    drop(checkpoint);
+    writer.await.unwrap().unwrap();
+    assert_eq!(config.load_workspace().unwrap(), Some(saved));
+}

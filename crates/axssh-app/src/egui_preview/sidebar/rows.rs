@@ -449,7 +449,7 @@ impl Tree<'_> {
                     .color(self.colors.muted),
             );
             if !self.can_connect {
-                ui.weak(self.locale.text("sidebar-tab-limit"));
+                ui.weak(self.locale.text("workspace-working"));
             }
         });
         self.colors.row(ui, &connect, card, selected, self.compact);
