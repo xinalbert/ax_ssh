@@ -224,6 +224,8 @@ pub struct AppearanceSettings {
     pub focused_terminal_refresh_fps: u16,
     #[serde(default = "default_unfocused_terminal_refresh_fps")]
     pub unfocused_terminal_refresh_fps: u16,
+    #[serde(default = "default_true")]
+    pub limit_egui_background_terminal_refresh: bool,
     #[serde(default)]
     pub terminal_semantic_colors: TerminalSemanticColors,
     #[serde(default = "default_true")]
@@ -298,6 +300,7 @@ impl AppearanceSettings {
                 input.unfocused_terminal_refresh_fps,
                 default_unfocused_terminal_refresh_fps,
             ),
+            limit_egui_background_terminal_refresh: true,
             terminal_semantic_colors: TerminalSemanticColors::normalized(
                 input.terminal_semantic_colors,
             ),
@@ -350,8 +353,10 @@ impl AppearanceSettings {
             .as_deref()
             .and_then(crate::config::system_icon_id)
             .map(str::to_owned);
+        let limit_background_refresh = self.limit_egui_background_terminal_refresh;
         *self = Self::normalized_with_theme(input, theme);
         self.local_shell_icon_override = icon;
+        self.limit_egui_background_terminal_refresh = limit_background_refresh;
     }
 }
 
@@ -377,6 +382,7 @@ impl Default for AppearanceSettings {
             local_shell_icon_override: None,
             focused_terminal_refresh_fps: default_focused_terminal_refresh_fps(),
             unfocused_terminal_refresh_fps: default_unfocused_terminal_refresh_fps(),
+            limit_egui_background_terminal_refresh: true,
             terminal_semantic_colors: TerminalSemanticColors::default(),
             bright_bold_text: true,
             right_click_copy_or_paste: false,

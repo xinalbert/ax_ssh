@@ -499,6 +499,9 @@ async fn moving_and_closing_tabs_preserves_the_live_session_and_other_active_tab
         sftp_filters: tokio::sync::watch::Sender::new(
             settings.sftp_transfer_filters.effective_patterns().into(),
         ),
+        terminal_refresh: tokio::sync::watch::Sender::new(
+            super::super::session::RefreshPolicy::new(&settings.appearance, true),
+        ),
         settings,
         config: config.clone(),
         sidebar,

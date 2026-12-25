@@ -2,7 +2,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axssh_config::config::{
-    AppSettings, ConfigStore, SerialConfig, TelnetConfig, TerminalSettings, X11Settings,
+    AppSettings, AppearanceSettings, ConfigStore, SerialConfig, TelnetConfig, TerminalSettings,
+    X11Settings,
 };
 use axssh_core::terminal_dimensions::{TerminalGridMetrics, TerminalSize};
 use axssh_terminal::terminal::{
@@ -222,7 +223,8 @@ impl Session {
     }
 
     pub(super) fn set_visible(&self, visible: bool) {
-        self.visible.send_replace(visible);
+        self.visible
+            .send_if_modified(|current| std::mem::replace(current, visible) != visible);
     }
 
     pub(super) fn recover(&self, revision: u64, action: reconnect::Action) -> bool {
@@ -237,31 +239,66 @@ impl Session {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct RefreshPolicy {
+    pub(super) app_active: bool,
+    foreground: Duration,
+    background: Duration,
+}
+
+impl RefreshPolicy {
+    pub(super) fn new(settings: &AppearanceSettings, app_active: bool) -> Self {
+        let interval = |fps: u16| Duration::from_secs(1) / u32::from(fps.max(1));
+        let foreground = interval(settings.focused_terminal_refresh_fps);
+        let background = if settings.limit_egui_background_terminal_refresh {
+            foreground.max(interval(settings.unfocused_terminal_refresh_fps))
+        } else {
+            foreground
+        };
+        Self {
+            app_active,
+            foreground,
+            background,
+        }
+    }
+
+    fn interval(self, visible: bool) -> Duration {
+        if !visible {
+            Duration::from_millis(250)
+        } else if self.app_active {
+            self.foreground
+        } else {
+            self.background
+        }
+    }
+}
+
 pub(super) struct TerminalOptions {
     settings: TerminalSettings,
     pub(super) reconnect_config: Option<ConfigStore>,
     x11: X11Settings,
     palette: TerminalQueryPalette,
-    focused: Duration,
-    hidden: Duration,
+    refresh: watch::Receiver<RefreshPolicy>,
 }
 
 impl TerminalOptions {
-    pub(super) fn new(settings: &AppSettings, palette: TerminalQueryPalette) -> Self {
-        let interval = |fps: u16| Duration::from_secs(1) / u32::from(fps.clamp(1, 60));
+    pub(super) fn new(
+        settings: &AppSettings,
+        palette: TerminalQueryPalette,
+        refresh: watch::Receiver<RefreshPolicy>,
+    ) -> Self {
         Self {
             settings: settings.terminal.clone(),
             reconnect_config: None,
             x11: settings.x11.clone(),
             palette,
-            focused: interval(settings.appearance.focused_terminal_refresh_fps),
-            hidden: interval(settings.appearance.unfocused_terminal_refresh_fps),
+            refresh,
         }
     }
 }
 
 async fn run_session(
-    options: TerminalOptions,
+    mut options: TerminalOptions,
     mut launch: Launch,
     permit: OwnedSemaphorePermit,
     mut decisions: mpsc::Receiver<(u64, reconnect::Action)>,
@@ -448,7 +485,9 @@ async fn run_session(
         inputs.send_replace(send);
         let connected_at = Instant::now();
         let mut changed_since_frame = true;
-        let mut next_frame = Instant::now();
+        let mut last_frame = None;
+        let mut visible = *visibility.borrow_and_update();
+        let mut refresh = *options.refresh.borrow_and_update();
         let mut notice = None;
         let mut clipboard = clipboard::Clipboard::default();
         let mut paste_failure = None;
@@ -462,6 +501,8 @@ async fn run_session(
 
         loop {
             let sync_remaining = terminal.synchronized_output_remaining();
+            let next_frame =
+                last_frame.map_or_else(Instant::now, |last| last + refresh.interval(visible));
             let deadline = sync_remaining
                 .map(|remaining| next_frame.max(Instant::now() + remaining))
                 .unwrap_or(next_frame);
@@ -474,7 +515,15 @@ async fn run_session(
                 }
                 result = visibility.changed() => {
                     if result.is_err() { break; }
-                    if *visibility.borrow_and_update() { next_frame = Instant::now(); }
+                    visible = *visibility.borrow_and_update();
+                    if visible { last_frame = None; }
+                }
+                _ = options.refresh.changed(), if options.refresh.has_changed().is_ok() => {
+                    let latest = *options.refresh.borrow_and_update();
+                    if visible && !refresh.app_active && latest.app_active {
+                        last_frame = None;
+                    }
+                    refresh = latest;
                 }
                 _ = sleep_until(deadline), if changed_since_frame => {
                     if sync_remaining.is_some() {
@@ -502,15 +551,15 @@ async fn run_session(
                         title: title.clone(),
                     })));
                     if exited { latency.disconnected(); }
-                    let visible = *visibility.borrow();
+                    let visible_now = *visibility.borrow();
                     // The tab bar displays title and connection changes for hidden sessions.
-                    if visible || exited || previous.is_none_or(|frame| {
+                    if visible_now || exited || previous.is_none_or(|frame| {
                         frame.title != title || frame.forwarding != forwarding_status
                     }) {
                         wake_ui();
                     }
                     changed_since_frame = false;
-                    next_frame = Instant::now() + if visible { options.focused } else { options.hidden };
+                    last_frame = Some(Instant::now());
                     if exited { break; }
                 }
                 foreground = latency.foreground_changed(), if !exited => {

@@ -220,6 +220,24 @@ pub(super) fn show(
                     "settings-copy-selection-on-select",
                     &mut draft.appearance.copy_selection_on_select,
                 );
+                form.group("settings-terminal-refresh");
+                let fps_range = config::MIN_TERMINAL_REFRESH_FPS..=config::MAX_TERMINAL_REFRESH_FPS;
+                form.number(
+                    "settings-foreground-refresh-rate",
+                    &mut draft.appearance.focused_terminal_refresh_fps,
+                    fps_range.clone(),
+                );
+                form.toggle(
+                    "settings-limit-background-refresh",
+                    &mut draft.appearance.limit_egui_background_terminal_refresh,
+                );
+                if draft.appearance.limit_egui_background_terminal_refresh {
+                    form.number(
+                        "settings-background-refresh-rate",
+                        &mut draft.appearance.unfocused_terminal_refresh_fps,
+                        fps_range,
+                    );
+                }
             }
             Page::X11 => {
                 let settings = &mut draft.x11;

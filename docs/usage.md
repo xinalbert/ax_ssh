@@ -59,6 +59,8 @@ To paste a screenshot into a terminal, use the terminal paste shortcut, **Edit >
 
 Hover over an SSH or SFTP tab or the status dot in a detached window to see the SSH round-trip time and last update. The status dot changes colour with latency, and the tooltip reports when a reading is pending, timed out, expired, or unavailable. The focused connection in the foreground window is sampled every 10 seconds, and other connections every 30 seconds. Split tabs show the root session's reading.
 
+In **Settings > Terminal > Refresh rate**, choose the terminal output refresh limits for the foreground and background. The defaults are 60 FPS in the foreground and 4 FPS when you switch to another app. Switching tabs, panes, or AxSSH windows keeps the foreground rate. Hidden tabs coalesce their output without waking the window for text alone. Turn off **Limit background refresh** to use the foreground rate in both cases. Saving applies the changes to open terminals.
+
 In a running local or SSH terminal, scroll to browse history and drag with the left button to select characters. A single click focuses the pane and clears the selection. For a double-click or triple-click, keep the pointer in the same character cell of the same pane.
 
 - Double-click a word to select it. Double-click a separator such as a comma to select that character. A matched bracket selects the enclosed range with its brackets.

@@ -12,7 +12,7 @@ use tokio::{
     time::timeout,
 };
 
-use super::super::{Intent, Launch, Session, TerminalOptions};
+use super::super::{Intent, Launch, RefreshPolicy, Session, TerminalOptions};
 use super::*;
 use crate::egui_preview::{
     forwarding,
@@ -295,10 +295,16 @@ async fn saved_ssh_profile_runs_a_shell_and_remote_commands_until_close() {
     let probe = detections.probe(&profile, &context).unwrap();
     let (mut job, mut ui) = prepare(profile, Arc::new(Semaphore::new(1))).unwrap();
     job.system_probe = Some(probe);
+    let settings = AppSettings::default();
+    let refresh = watch::Sender::new(RefreshPolicy::new(&settings.appearance, true));
     let mut session = Session::start(
         &tokio::runtime::Handle::current(),
         workers.clone().try_acquire_owned().unwrap(),
-        TerminalOptions::new(&AppSettings::default(), TerminalQueryPalette::default()),
+        TerminalOptions::new(
+            &settings,
+            TerminalQueryPalette::default(),
+            refresh.subscribe(),
+        ),
         Launch::Ssh(Box::new(job)),
         String::new(),
         || {},

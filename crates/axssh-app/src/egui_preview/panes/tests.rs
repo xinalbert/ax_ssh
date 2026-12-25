@@ -196,6 +196,9 @@ fn workspace_fixture(
         sftp_filters: tokio::sync::watch::Sender::new(
             settings.sftp_transfer_filters.effective_patterns().into(),
         ),
+        terminal_refresh: tokio::sync::watch::Sender::new(
+            super::super::session::RefreshPolicy::new(&settings.appearance, true),
+        ),
         settings,
         config: config.clone(),
         sidebar: sidebar::Sidebar::new(&SessionStore::default()),
@@ -216,6 +219,123 @@ fn workspace_fixture(
     context.set_embed_viewports(false);
     super::super::configure_style(context, &workspace.settings);
     (workspace, writer)
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn switching_tabs_paints_the_selection_and_terminal_in_the_same_frame() {
+    use axssh_config::config::{ConfigStore, SessionProfile, SessionStore};
+    use axssh_terminal::terminal::TerminalModel;
+    use eframe::App;
+
+    use super::super::{Session, TabView, configure_fonts, session, sidebar::Sidebar};
+
+    let temp = tempfile::tempdir().unwrap();
+    let config = ConfigStore::new(temp.path().join("sessions.json"));
+    let context = Context::default();
+    context.enable_accesskit();
+    configure_fonts(&context);
+    let (mut workspace, writer) = workspace_fixture(&context, config);
+    let profiles = ["First terminal", "Second terminal"]
+        .map(|name| SessionProfile::new(name, "example.invalid", "fixture"));
+    workspace.sidebar = Sidebar::new(&SessionStore {
+        sessions: profiles.to_vec(),
+        ..Default::default()
+    });
+    let snapshot = |revision, text: &str| {
+        let mut terminal = TerminalModel::new(40, 3, 10);
+        terminal.process(text.as_bytes());
+        session::Frame {
+            revision,
+            attempt: 1,
+            terminal: terminal.snapshot(),
+            links: Default::default(),
+            exited: false,
+            notice: None,
+            recovery: None,
+            paste_failure: None,
+            forwarding: Default::default(),
+            title: None,
+        }
+    };
+    let mut sessions = Vec::new();
+    for (index, profile) in profiles.iter().enumerate() {
+        let (session, updates, input) = Session::fixture(snapshot(1, "INITIAL CONTENT"));
+        let view = TerminalView::new(
+            index as u64 + 1,
+            Some(profile.id),
+            profile.name.clone(),
+            session,
+            None,
+        );
+        workspace.add_tab(
+            TabView::Terminal(TerminalPanes::new(view)),
+            Some(profile.id),
+            None,
+        );
+        sessions.push((updates, input));
+    }
+    workspace.select(1);
+    let mut eframe = eframe::Frame::_new_kittest();
+    let mut render = |events| {
+        context.run_ui(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 600.0))),
+                events,
+                ..Default::default()
+            },
+            |ui| workspace.ui(ui, &mut eframe),
+        )
+    };
+    let node = |output: &egui::FullOutput, label: &str| {
+        output
+            .platform_output
+            .accesskit_update
+            .as_ref()
+            .unwrap()
+            .nodes
+            .iter()
+            .find(|(_, node)| node.label() == Some(label) && node.toggled().is_some())
+            .map(|(id, node)| (*id, node.toggled()))
+            .unwrap_or_else(|| panic!("missing {label}"))
+    };
+    let click = |target_node| {
+        vec![Event::AccessKitActionRequest(
+            egui::accesskit::ActionRequest {
+                action: egui::accesskit::Action::Click,
+                target_tree: egui::accesskit::TreeId::ROOT,
+                target_node,
+                data: None,
+            },
+        )]
+    };
+    let mut output = render(vec![]);
+    output.textures_delta.clear();
+    let second = node(&output, "Second terminal").0;
+    let first_sidebar = node(&output, "Switch to tab 1 First terminal").0;
+    for (target, index, content) in [(second, 1, "β"), (first_sidebar, 0, "α")] {
+        // This fixture has no worker. Switching must use the published snapshot.
+        sessions[index]
+            .0
+            .send_replace(Some(std::sync::Arc::new(snapshot(2, content))));
+        let mut output = render(click(target));
+        output.textures_delta.clear();
+        for (tab, profile) in profiles.iter().enumerate() {
+            let selected = Some(if tab == index {
+                egui::accesskit::Toggled::True
+            } else {
+                egui::accesskit::Toggled::False
+            });
+            assert_eq!(node(&output, &profile.name).1, selected);
+            let label = format!("Switch to tab {} {}", tab + 1, profile.name);
+            assert_eq!(node(&output, &label).1, selected);
+        }
+        assert!(output.shapes.iter().any(|shape| {
+            matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == content)
+        }));
+    }
+    drop(workspace);
+    writer.await.unwrap().unwrap();
 }
 
 #[cfg(unix)]

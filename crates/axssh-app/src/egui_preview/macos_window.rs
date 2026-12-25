@@ -7,13 +7,17 @@ use anyhow::{Context, Result};
 use eframe::egui::{self, Event, PointerButton, Pos2, RawInput};
 use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel};
 use objc2::{MainThreadMarker, msg_send, sel};
-use objc2_app_kit::{NSEvent, NSView};
+use objc2_app_kit::{NSApplication, NSEvent, NSView};
 use raw_window_handle::{HasWindowHandle as _, RawWindowHandle};
 
 const CONTENT_CLASS: &CStr = c"AxSSHEguiTitleBarContentView";
 
 thread_local! {
     static OUTSIDE_RELEASE: Cell<Option<Pos2>> = const { Cell::new(None) };
+}
+
+pub(super) fn application_active() -> Option<bool> {
+    MainThreadMarker::new().map(|marker| NSApplication::sharedApplication(marker).isActive())
 }
 
 pub(super) fn configure_tab_bar(creation: &eframe::CreationContext<'_>) -> Result<()> {

@@ -25,12 +25,17 @@
   the receiver for the latest owned frame. Parse terminal output and run
   filesystem, credential, and network work on the appropriate background
   task. Use `Context::request_repaint` to wake the UI when a visible snapshot
-  is available. Keep the existing focused and hidden refresh policies.
+  is available. Use application activation for foreground refresh and view
+  visibility for hidden output coalescing.
 - Use stable application IDs for tabs, panes, dialogs, and repeated rows.
   Keep widget state local to its view. Submit intents after explicit user
   actions and scope asynchronous results to the originating tab or attempt.
   Cancel and retire the worker when its view closes, including pending trust
   and credential prompts.
+- If navigation changes the active tab partway through a root pass, request
+  another pass before drawing the active content so navigation and content
+  agree in the submitted frame. Register detached viewports in every root
+  pass, including discarded passes, so egui retains their window state.
 - Draw recovery controls within the affected terminal pane or SFTP tab. Bind
   retry decisions to the displayed recovery state. Keep terminal input queues
   specific to a single live attempt so input from the old session cannot reach

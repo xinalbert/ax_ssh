@@ -8,6 +8,116 @@ use tokio::time::timeout;
 use super::*;
 
 #[test]
+fn refresh_policy_distinguishes_background_windows_and_hidden_tabs() {
+    let mut settings = AppearanceSettings {
+        focused_terminal_refresh_fps: 120,
+        unfocused_terminal_refresh_fps: 10,
+        ..AppearanceSettings::default()
+    };
+    let foreground = Duration::from_secs(1) / 120;
+    let background = Duration::from_millis(100);
+    let hidden = Duration::from_millis(250);
+    for (active, limit, visible_interval) in [
+        (true, true, foreground),
+        (false, true, background),
+        (true, false, foreground),
+        (false, false, foreground),
+    ] {
+        settings.limit_egui_background_terminal_refresh = limit;
+        let policy = RefreshPolicy::new(&settings, active);
+        assert_eq!(policy.interval(true), visible_interval);
+        assert_eq!(policy.interval(false), hidden);
+    }
+    settings.limit_egui_background_terminal_refresh = true;
+    settings.focused_terminal_refresh_fps = 5;
+    assert_eq!(
+        RefreshPolicy::new(&settings, false).interval(true),
+        Duration::from_millis(200)
+    );
+}
+
+#[tokio::test]
+async fn live_terminal_applies_saved_refresh_policy_and_flushes_on_activation() {
+    use axssh_config::config::{ConnectionProfile, SessionProfile};
+    use tokio::net::TcpListener;
+    use tokio::time::{pause, sleep};
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut profile = SessionProfile::new_telnet("Telnet", "127.0.0.1");
+    let ConnectionProfile::Telnet(telnet) = &mut profile.connection else {
+        panic!("expected a Telnet profile");
+    };
+    telnet.port = listener.local_addr().unwrap().port();
+    let mut settings = AppSettings::default();
+    settings.appearance.unfocused_terminal_refresh_fps = 1;
+    let refresh = watch::Sender::new(RefreshPolicy::new(&settings.appearance, false));
+    let workers = Arc::new(Semaphore::new(1));
+    let mut session = Session::start(
+        &tokio::runtime::Handle::current(),
+        workers.clone().try_acquire_owned().unwrap(),
+        TerminalOptions::new(
+            &settings,
+            TerminalQueryPalette::default(),
+            refresh.subscribe(),
+        ),
+        Launch::Telnet(profile.id, telnet.clone()),
+        String::new(),
+        || {},
+    );
+    let (_peer, _) = timeout(Duration::from_secs(5), listener.accept())
+        .await
+        .unwrap()
+        .unwrap();
+    timeout(Duration::from_secs(5), session.frames.changed())
+        .await
+        .unwrap()
+        .unwrap();
+    pause();
+
+    for (columns, app_active, limit) in [(80, false, false), (90, true, true)] {
+        settings.appearance.limit_egui_background_terminal_refresh = true;
+        refresh.send_replace(RefreshPolicy::new(&settings.appearance, false));
+        let before = session
+            .frames
+            .borrow_and_update()
+            .as_ref()
+            .unwrap()
+            .revision;
+        session
+            .intents()
+            .send(Intent::Resize(
+                TerminalGridMetrics::from_physical_cells(columns, 24, 8.0, 16.0).unwrap(),
+            ))
+            .await
+            .unwrap();
+        sleep(Duration::from_millis(20)).await;
+        assert_eq!(session.frames.borrow().as_ref().unwrap().revision, before);
+
+        settings.appearance.limit_egui_background_terminal_refresh = limit;
+        refresh.send_replace(RefreshPolicy::new(&settings.appearance, app_active));
+        timeout(Duration::from_millis(50), session.frames.changed())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            session
+                .frames
+                .borrow()
+                .as_ref()
+                .unwrap()
+                .terminal
+                .max_columns,
+            columns
+        );
+    }
+    session.disconnect();
+    let _permit = timeout(Duration::from_secs(5), workers.acquire())
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+#[test]
 fn terminal_selection_copies_words_paths_and_logical_lines() {
     let mut terminal = TerminalModel::new(16, 10, 100);
     terminal.process(
@@ -68,8 +178,13 @@ async fn verify_telnet_reconnect(stop_automatic: bool) {
     let mut store = SessionStore::default();
     store.upsert(profile);
     config.save(&store).unwrap();
-    let mut options =
-        TerminalOptions::new(&AppSettings::default(), TerminalQueryPalette::default());
+    let settings = AppSettings::default();
+    let refresh = watch::Sender::new(RefreshPolicy::new(&settings.appearance, true));
+    let mut options = TerminalOptions::new(
+        &settings,
+        TerminalQueryPalette::default(),
+        refresh.subscribe(),
+    );
     options.reconnect_config = Some(config);
     let workers = Arc::new(Semaphore::new(1));
     let mut session = Session::start(
@@ -197,10 +312,15 @@ async fn preview_publishes_local_pty_output_and_releases_worker_on_close() {
     };
     let workers = Arc::new(Semaphore::new(1));
     let wakes = Arc::new(AtomicUsize::new(0));
+    let refresh = watch::Sender::new(RefreshPolicy::new(&settings.appearance, true));
     let mut session = Session::start(
         &tokio::runtime::Handle::current(),
         workers.clone().try_acquire_owned().unwrap(),
-        TerminalOptions::new(&settings, TerminalQueryPalette::default()),
+        TerminalOptions::new(
+            &settings,
+            TerminalQueryPalette::default(),
+            refresh.subscribe(),
+        ),
         Launch::Local,
         String::new(),
         {

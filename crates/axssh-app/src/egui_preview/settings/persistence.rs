@@ -71,6 +71,9 @@ pub(super) fn save(
         appearance.terminal_text_brightness_percent,
         appearance.terminal_semantic_highlighting,
         appearance.terminal_cursor_blink,
+        appearance.focused_terminal_refresh_fps,
+        appearance.unfocused_terminal_refresh_fps,
+        appearance.limit_egui_background_terminal_refresh,
         appearance.bright_bold_text,
         appearance.terminal_mouse_local_selection_priority,
         appearance.right_click_copy_or_paste,
@@ -188,6 +191,21 @@ mod tests {
                 .copy_selection_on_select
         );
         assert!(updated.settings.appearance.right_click_copy_or_paste);
+    }
+
+    #[test]
+    fn saves_terminal_refresh_rates_and_background_toggle() {
+        let temp = tempfile::tempdir().unwrap();
+        let config = ConfigStore::new(temp.path().join("sessions.json"));
+        let original = config.load().unwrap().settings;
+        assert!(original.appearance.limit_egui_background_terminal_refresh);
+        let mut draft = original.clone();
+        draft.appearance.focused_terminal_refresh_fps = 120;
+        draft.appearance.unfocused_terminal_refresh_fps = 8;
+        draft.appearance.limit_egui_background_terminal_refresh = false;
+        let saved = save(&config, &original, draft.clone()).unwrap();
+        assert_eq!(saved.settings.appearance, draft.appearance);
+        assert_eq!(config.load().unwrap().settings.appearance, draft.appearance);
     }
 
     #[test]

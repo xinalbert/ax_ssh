@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use super::terminal_render::TerminalRenderer;
 use saved_sessions::SavedSessions;
-use session::{Launch, Session, ssh};
+use session::{Launch, RefreshPolicy, Session, ssh};
 use sidebar::{Action, Kind, Sidebar};
 use ssh_prompt::ConnectionPrompt;
 use terminal::{TerminalView, render_settings};
@@ -118,6 +118,10 @@ pub fn run(log_directory: PathBuf, version: &'static str, revision: &'static str
                 sftp_filters: watch::Sender::new(
                     settings.sftp_transfer_filters.effective_patterns().into(),
                 ),
+                terminal_refresh: watch::Sender::new(RefreshPolicy::new(
+                    &settings.appearance,
+                    true,
+                )),
                 settings,
                 sidebar,
                 saved_sessions: SavedSessions::new(config.clone()),
@@ -160,6 +164,7 @@ pub fn run(log_directory: PathBuf, version: &'static str, revision: &'static str
 struct Workspace {
     settings: AppSettings,
     sftp_filters: watch::Sender<Arc<[String]>>,
+    terminal_refresh: watch::Sender<RefreshPolicy>,
     about: settings::About,
     locale: Arc<i18n::Localizer>,
     config: ConfigStore,
@@ -549,6 +554,7 @@ impl Workspace {
         let mut options = session::TerminalOptions::new(
             &self.settings,
             TerminalRenderer::new(render).query_palette(),
+            self.terminal_refresh.subscribe(),
         );
         options.reconnect_config = Some(self.config.clone());
         let session = Session::start(&self.runtime, permit, options, launch, history, move || {
@@ -803,11 +809,27 @@ impl Drop for Workspace {
     }
 }
 
+fn application_active(input: &egui::RawInput) -> bool {
+    #[cfg(target_os = "macos")]
+    if let Some(active) = macos_window::application_active() {
+        return active;
+    }
+    input.focused
+        || input
+            .viewports
+            .iter()
+            .any(|(id, viewport)| *id != input.viewport_id && viewport.focused == Some(true))
+}
+
 impl eframe::App for Workspace {
     fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
         // eframe refreshes this window's native state before running its UI,
         // including the first pass before a Focused event may have arrived.
         input.focused = input.viewport().focused.unwrap_or(input.focused);
+        let app_active = application_active(input);
+        self.terminal_refresh.send_if_modified(|policy| {
+            std::mem::replace(&mut policy.app_active, app_active) != app_active
+        });
         if input.viewport_id != egui::ViewportId::ROOT {
             if let Some(window) = self
                 .detached
@@ -876,11 +898,21 @@ impl eframe::App for Workspace {
         }
         let palette = self.palette(ui.ctx());
         self.show_menu_bar(ui, &palette);
+        let drawn_active = self.active;
         self.tabs(ui, &palette);
         let sidebar = self
             .sidebar
             .panel(ui, &palette, self.settings.workspace.sidebar_width);
         sidebar.show(ui, |ui| self.sidebar(ui, &palette));
+        if self.active != drawn_active {
+            // Repaint navigation with the new selection before drawing its content.
+            ui.ctx().request_discard("workspace tab selection changed");
+            if ui.ctx().will_discard() {
+                // Deferred viewports must stay registered on every root pass.
+                self.show_detached(ui.ctx());
+                return;
+            }
+        }
         let can_save_settings =
             !self.saved_sessions.dialog_open() && !self.workspace_files.active();
         let forwarding_targets = if self

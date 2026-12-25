@@ -544,6 +544,11 @@ impl Workspace {
             if let Some(sidebar) = saved.sidebar {
                 self.sidebar.replace_profiles(sidebar, ctx);
             }
+            self.terminal_refresh.send_if_modified(|current| {
+                let saved =
+                    super::RefreshPolicy::new(&saved.settings.appearance, current.app_active);
+                std::mem::replace(current, saved) != saved
+            });
             self.settings = saved.settings;
         }
     }

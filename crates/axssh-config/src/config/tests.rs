@@ -477,6 +477,7 @@ fn appearance_settings_normalize_application_and_terminal_fonts() {
             local_shell_icon_override: None,
             focused_terminal_refresh_fps: 60,
             unfocused_terminal_refresh_fps: 4,
+            limit_egui_background_terminal_refresh: true,
             terminal_semantic_colors: TerminalSemanticColors {
                 link: "#17A8CD".into(),
                 success: "#21CD8B".into(),
@@ -541,6 +542,7 @@ fn appearance_settings_normalize_application_and_terminal_fonts() {
             local_shell_icon_override: None,
             focused_terminal_refresh_fps: 60,
             unfocused_terminal_refresh_fps: 4,
+            limit_egui_background_terminal_refresh: true,
             terminal_semantic_colors: TerminalSemanticColors::default(),
             bright_bold_text: true,
             right_click_copy_or_paste: false,
@@ -656,6 +658,12 @@ fn legacy_appearance_migrates_into_versioned_settings() {
     assert!(store.settings.appearance.terminal_compact_rendering);
     assert!(!store.settings.appearance.terminal_row_render_cache);
     assert!(store.settings.appearance.terminal_cursor_blink);
+    assert!(
+        store
+            .settings
+            .appearance
+            .limit_egui_background_terminal_refresh
+    );
     assert!(store.settings.appearance.bright_bold_text);
     assert!(!store.settings.appearance.right_click_copy_or_paste);
     assert!(!store.settings.appearance.copy_selection_on_select);
