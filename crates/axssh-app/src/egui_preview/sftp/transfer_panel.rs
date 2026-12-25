@@ -1,12 +1,12 @@
 use crate::egui_preview::i18n::Localizer;
 use axssh_config::config::ThemePalette;
 use axssh_transport::sftp::SftpTransferAction;
-use eframe::egui::{self, Rect, pos2, vec2};
+use eframe::egui::{self, Rect, pos2, vec2, widget_style::Classes};
 
 use super::{
     color,
     transfers::{Outcome, Row, View},
-    widgets::{band, bottom_rule, button, bytes, cell, empty, left_part, region, right_part},
+    widgets::{band, bottom_rule, button, bytes, cell, empty, region, right_part},
     worker::{Frame, Intent},
 };
 
@@ -203,52 +203,69 @@ fn show_toolbar(
     ui.painter().rect_filled(rect, 0, color(&palette.panel_alt));
     bottom_rule(ui, rect, color(&palette.border));
     let controls = rect.shrink2(vec2(8.0, 3.0));
-    let wide = rect.width() >= 690.0;
-    let more = right_part(controls, 28.0);
-    let actions = right_part(
-        Rect::from_min_max(controls.min, more.left_bottom()),
-        if wide { 312.0 } else { 82.0 },
-    );
-    let filters = Rect::from_min_max(controls.min, actions.left_bottom());
-    let mut intent = None;
-    let mut left = filters.left();
-
-    for (index, (choice, name)) in [
-        (Filter::Active, "transfer-count-active"),
-        (Filter::Failed, "transfer-count-failed"),
-        (Filter::Success, "transfer-count-success"),
+    let gap = 3.0;
+    let [active, failed, success] = counts;
+    let filters = [
+        (Filter::Active, "transfer-count-active", active),
+        (Filter::Failed, "transfer-count-failed", failed),
+        (Filter::Success, "transfer-count-success", success),
     ]
-    .into_iter()
-    .enumerate()
-    {
-        let label = locale.with(name, [("count", counts[index].into())]);
-        let desired: f32 = if choice == Filter::Active {
-            130.0
-        } else {
-            100.0
-        };
-        let width = desired.min(if choice == Filter::Active {
-            filters.width() * 0.44
-        } else {
-            filters.width() * 0.28
-        });
-        let slot = Rect::from_min_size(pos2(left, filters.top()), vec2(width, controls.height()));
+    .map(|(choice, key, count)| (choice, locale.with(key, [("count", count.into())])));
+    let batch_label = locale.text("transfer-all");
+    let actions = ACTIONS.map(|(key, action)| (locale.text(key), action));
+
+    let style = ui
+        .style()
+        .button_style(&Classes::default(), Default::default());
+    let padding = if ui.visuals().button_frame {
+        style.frame.total_margin().sum().x
+    } else {
+        0.0
+    };
+    let measure = |label: &str| {
+        let text = ui.painter().layout_no_wrap(
+            label.to_owned(),
+            style.text_style.font_id.clone(),
+            egui::Color32::PLACEHOLDER,
+        );
+        (text.size().x + padding).ceil()
+    };
+    let filter_widths = filters.each_ref().map(|(_, label)| measure(label));
+    let batch_width = measure(&batch_label);
+    let action_widths = actions.each_ref().map(|(label, _)| measure(label));
+    let inline_width = action_widths.iter().map(|width| width + gap).sum::<f32>();
+    let more = right_part(controls, measure("…").max(28.0));
+    let available = (more.left() - controls.left() - gap * (filters.len() + 1) as f32).max(0.0);
+    let compact_width = filter_widths.iter().sum::<f32>() + batch_width;
+    let inline = compact_width + inline_width <= available;
+    // Preserve complete filter labels before reserving space for inline shortcuts.
+    let scale = (available / compact_width).min(1.0);
+    let slot = |left, width| {
+        Rect::from_min_size(pos2(left, controls.top()), vec2(width, controls.height()))
+    };
+    let mut intent = None;
+    let mut left = controls.left();
+
+    for ((choice, label), width) in filters.into_iter().zip(filter_widths) {
+        let slot = slot(left, width * scale);
         if button(ui, slot, &label, true, *filter == choice)
             .on_hover_text(label)
             .clicked()
         {
             *filter = choice;
         }
-        left = slot.right();
+        left = slot.right() + gap;
     }
 
-    let (batch_menu, action_width) = (left_part(actions, 82.0), 76.0);
-    let menu = button(ui, batch_menu, &locale.text("transfer-all"), true, false);
+    let batch_width = batch_width * scale;
+    let inline_width = if inline { inline_width } else { 0.0 };
+    let batch_menu = slot(more.left() - gap - inline_width - batch_width, batch_width);
+    let menu = button(ui, batch_menu, &batch_label, true, false).on_hover_text(batch_label);
     egui::Popup::menu(&menu).show(|ui| {
-        for (label, action) in ACTIONS {
-            let command = control(frame.batch.as_ref(), action);
+        for (label, action) in &actions {
+            let command = control(frame.batch.as_ref(), *action);
             if ui
-                .add_enabled(command.is_some(), egui::Button::new(locale.text(label)))
+                .add_enabled(command.is_some(), egui::Button::new(label.as_ref()))
                 .clicked()
             {
                 intent = command;
@@ -256,19 +273,15 @@ fn show_toolbar(
             }
         }
     });
-    if wide {
-        for (index, (label, action)) in ACTIONS.into_iter().enumerate() {
-            let slot = Rect::from_min_size(
-                pos2(
-                    batch_menu.right() + 2.0 + action_width * index as f32,
-                    controls.top(),
-                ),
-                vec2(action_width - 3.0, controls.height()),
-            );
+    if inline {
+        let mut left = batch_menu.right() + gap;
+        for ((label, action), width) in actions.into_iter().zip(action_widths) {
+            let slot = slot(left, width);
             let command = control(frame.batch.as_ref(), action);
-            if button(ui, slot, &locale.text(label), command.is_some(), false).clicked() {
+            if button(ui, slot, &label, command.is_some(), false).clicked() {
                 intent = command;
             }
+            left = slot.right() + gap;
         }
     }
     let menu =
@@ -408,5 +421,67 @@ impl Columns {
                 header,
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+
+    #[test]
+    fn transfer_toolbar_only_elides_labels_after_folding_batch_actions() {
+        let ctx = egui::Context::default();
+        crate::egui_preview::configure_style(&ctx, &Default::default());
+        let palette = ThemePalette::default();
+        let render = |width, counts| {
+            let bounds = Rect::from_min_size(pos2(0.0, 0.0), vec2(width, TOOLBAR));
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(bounds),
+                    ..Default::default()
+                },
+                |ui| {
+                    let mut ui = region(ui, bounds, "toolbar-test");
+                    show_toolbar(
+                        &mut ui,
+                        &mut Filter::Active,
+                        counts,
+                        &Frame::default(),
+                        &palette,
+                    );
+                },
+            );
+            output.textures_delta.clear();
+            output
+                .shapes
+                .into_iter()
+                .filter_map(|shape| match shape.shape {
+                    egui::Shape::Text(text) => {
+                        Some((text.galley.text().to_owned(), text.galley.elided))
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+
+        let wide = render(1100.0, [0, 0, 0]);
+        assert!(wide.contains(&("Transferring (0)".into(), false)));
+        assert!(wide.contains(&("Pause".into(), false)));
+
+        let compact = render(530.0, [0, 0, 0]);
+        for label in ["Transferring (0)", "Failed (0)", "Success (0)", "All tasks"] {
+            assert!(compact.contains(&(label.into(), false)), "{compact:?}");
+        }
+        assert!(!compact.iter().any(|(label, _)| label == "Pause"));
+        let narrow = render(270.0, [0, 0, 0]);
+        assert!(narrow.contains(&("Transferring (0)".into(), true)));
+
+        let locale = Arc::new(Localizer::new("pt-BR").unwrap());
+        locale.install(&ctx);
+        let label = locale.with("transfer-count-active", [("count", 12_345usize.into())]);
+        let localized = render(1100.0, [12_345, 24, 76]);
+        assert!(localized.contains(&(label.into_owned(), false)));
     }
 }

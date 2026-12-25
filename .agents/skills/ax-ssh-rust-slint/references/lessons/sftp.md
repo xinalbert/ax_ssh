@@ -23,3 +23,13 @@
 - Verify — `sftp_resume_to_exact_destination_reuses_the_checkpoint_prefix`
   reconnects a loopback session, checks the continuation offset and compares
   the published file with the complete remote contents.
+
+## SFTP transfer toolbar — counts elided with unused space
+
+- Scope and trigger — egui transfer filters and batch actions share one row.
+- Cause — fixed button caps and a fixed breakpoint can elide localized labels
+  even when the toolbar has room.
+- Action — measure labels using the button style and budget for gaps. Move
+  inline actions into the batch menu before shrinking the filters.
+- Verify — the transfer toolbar regression checks painted labels at wide,
+  compact, and narrow widths, with a longer translation and larger count.
