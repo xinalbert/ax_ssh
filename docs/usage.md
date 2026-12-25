@@ -27,7 +27,7 @@ Moving a split terminal between windows restores focus to its last focused pane.
 
 In a terminal tab, use the two split buttons next to **+** or choose **Pane > Split Right** or **Split Down**. The shortcuts are `Alt+Shift+L` and `Alt+Shift+J` (Option on macOS). Each split opens a new local shell or an independently authenticated SSH session from the same saved profile. Click a pane to focus it before splitting it again. Drag the divider to resize, or double-click to restore equal sizes. The **×** in an added pane closes only its session. Splits and their sizes travel with the tab when it moves to a separate window and back.
 
-SSH prompts and SFTP drop confirmations place the primary action at the lower right, beside **Cancel**. Press Esc to cancel.
+The SSH terminal pane or SFTP tab shows connection progress. When AxSSH needs you to verify the host fingerprint, enter a password or key passphrase, or unlock the credential vault, it opens a dialog in that tab’s window. The primary action sits at the lower right beside **Cancel**. Press Esc to cancel. SFTP drop confirmations use the same button layout.
 
 Use the macOS system menu bar or the in-window menu bar on Windows and Linux. **File** creates saved SSH servers and groups. **Edit** follows the focused text field or terminal. In a terminal, **Select All** selects only visible text. **View** toggles the sidebar, focuses connection search with `Cmd/Ctrl+Shift+L`, and toggles full screen. **Pane** opens a local shell with `Cmd/Ctrl+Shift+T` or switches between an SSH tab and its SFTP companion. **Window** switches or closes tabs and can minimize the window.
 
@@ -109,7 +109,9 @@ For supported remote files, use **Edit remote file** to open a private copy. Sav
 
 After an SFTP disconnect, choose **Reconnect SFTP**. Use **Recover transfer** to resume from a recorded checkpoint on the same tab. Quitting the application preserves available checkpoints for the restored workspace. If publication may already have completed, inspect the destination before retrying.
 
-Drag either divider to resize the panes. **Transferring** shows the active batch with progress, estimated speed and ETA when available. **All tasks** offers batch pause, resume and cancel. **Failed** and **Success** show the most recent 100 file outcomes for the tab, with failure details on hover. After a batch ends, **Transferring** shows a notice only if entries were skipped, the batch was cancelled, or an issue occurred. Use the **…** menu to clear the recorded outcomes. For an existing destination file, choose **Skip**, **Keep both** or **Overwrite**. **Apply to this batch** reuses that choice for the remaining conflicts in the batch. Close the tab to disconnect and cancel the active batch.
+Drag either divider to resize the panes. **Transferring** shows the active batch with progress, estimated speed and ETA when available. **All tasks** offers batch pause, resume and cancel. **Failed** and **Success** show the most recent 100 file outcomes for the tab, with failure details on hover. After a batch ends, **Transferring** shows a notice only if entries were skipped, the batch was cancelled, or an issue occurred. Use the **…** menu to clear the recorded outcomes. Close the tab to disconnect and cancel the active batch.
+
+When an upload or download finds an existing destination file, the SFTP tab opens a dialog with the destination path and **Skip**, **Keep both** and **Overwrite** at the bottom. **Apply to this batch** reuses that choice for the remaining conflicts. Esc skips the displayed file. Choose **All tasks > Cancel** in the dialog to cancel the batch.
 
 Drag a file, folder, or selection onto the opposite file list to start a batch. To upload items from Finder or another system file manager, open the destination directory in the SFTP tab, drop the items into the window, and confirm the server and directory with **Upload**.
 

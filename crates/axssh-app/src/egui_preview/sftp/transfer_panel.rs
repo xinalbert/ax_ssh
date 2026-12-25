@@ -1,6 +1,6 @@
 use crate::egui_preview::i18n::Localizer;
 use axssh_config::config::ThemePalette;
-use axssh_transport::sftp::{SftpConflictChoice, SftpTransferAction};
+use axssh_transport::sftp::SftpTransferAction;
 use eframe::egui::{self, Rect, pos2, vec2};
 
 use super::{
@@ -34,7 +34,6 @@ pub(super) fn show(
     ui: &mut egui::Ui,
     frame: &Frame,
     filter: &mut Filter,
-    apply_to_batch: &mut bool,
     palette: &ThemePalette,
 ) -> Option<Intent> {
     let locale = Localizer::current(ui.ctx());
@@ -52,7 +51,7 @@ pub(super) fn show(
         .count();
 
     let mut toolbar_ui = region(ui, toolbar, "transfer-toolbar");
-    let mut intent = show_toolbar(
+    let intent = show_toolbar(
         &mut toolbar_ui,
         filter,
         [active_count, failed, history.len() - failed],
@@ -61,33 +60,26 @@ pub(super) fn show(
     );
 
     let mut top = toolbar.bottom();
-    if *filter == Filter::Active {
-        if let Some(batch) = frame.batch.as_ref()
-            && !batch.cancelling
-            && let Some(row) = batch.rows.iter().find(|row| row.conflict)
-        {
-            let mut prompt = region(ui, band(bounds, top, 77.0), "transfer-conflict");
-            intent = intent.or(conflict(&mut prompt, row, apply_to_batch, palette));
-            top += 77.0;
-        } else if let Some(message) = &frame.transfer_message {
-            let status = band(bounds, top, 22.0).shrink2(vec2(8.0, 0.0));
-            cell(
-                ui,
-                status,
-                message,
-                12.0,
-                color(&palette.muted),
-                false,
-                false,
-            );
-            ui.interact(
-                status,
-                ui.id().with("transfer-message"),
-                egui::Sense::hover(),
-            )
-            .on_hover_text(message);
-            top += 22.0;
-        }
+    if *filter == Filter::Active
+        && let Some(message) = &frame.transfer_message
+    {
+        let status = band(bounds, top, 22.0).shrink2(vec2(8.0, 0.0));
+        cell(
+            ui,
+            status,
+            message,
+            12.0,
+            color(&palette.muted),
+            false,
+            false,
+        );
+        ui.interact(
+            status,
+            ui.id().with("transfer-message"),
+            egui::Sense::hover(),
+        )
+        .on_hover_text(message);
+        top += 22.0;
     }
     let header = band(bounds, top, 28.0);
     let columns = Columns::new(bounds.width());
@@ -310,52 +302,6 @@ fn control(batch: Option<&View>, action: SftpTransferAction) -> Option<Intent> {
         SftpTransferAction::Cancel => true,
     };
     (enabled && !batch.cancelling).then_some(Intent::Control(batch.id, action))
-}
-
-fn conflict(
-    ui: &mut egui::Ui,
-    row: &Row,
-    apply_to_batch: &mut bool,
-    palette: &ThemePalette,
-) -> Option<Intent> {
-    let locale = Localizer::current(ui.ctx());
-    let rect = ui.max_rect();
-    ui.painter().rect_filled(rect, 0, color(&palette.panel_alt));
-    let title = locale.with(
-        "transfer-conflict-title",
-        [("path", row.target.as_str().into())],
-    );
-    let label = band(rect, rect.top(), 24.0).shrink2(vec2(8.0, 0.0));
-    cell(ui, label, &title, 12.0, color(&palette.text), false, false);
-    ui.interact(label, ui.id().with(row.id), egui::Sense::hover())
-        .on_hover_text(title);
-    ui.place(
-        band(rect, label.bottom(), 22.0).shrink2(vec2(8.0, 0.0)),
-        egui::Checkbox::new(apply_to_batch, locale.text("transfer-apply-batch")),
-    );
-    let actions = band(rect, label.bottom() + 25.0, 24.0).shrink2(vec2(8.0, 0.0));
-    let width = (actions.width() / 3.0).min(110.0);
-    for (index, (name, choice)) in [
-        ("transfer-skip", SftpConflictChoice::Skip),
-        ("transfer-keep-both", SftpConflictChoice::KeepBoth),
-        ("transfer-overwrite", SftpConflictChoice::Overwrite),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let slot = left_part(actions, width - 4.0).translate(vec2(index as f32 * width, 0.0));
-        if button(ui, slot, &locale.text(name), true, false)
-            .on_hover_text(locale.text(name))
-            .clicked()
-        {
-            return Some(Intent::Resolve {
-                id: row.id,
-                choice,
-                apply_to_batch: *apply_to_batch,
-            });
-        }
-    }
-    None
 }
 
 fn active_status<'a>(

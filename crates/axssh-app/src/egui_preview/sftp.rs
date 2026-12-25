@@ -13,6 +13,7 @@ use widgets::region;
 use worker::Intent;
 
 mod browser;
+mod conflict;
 mod directory;
 mod drag;
 mod edit;
@@ -50,8 +51,8 @@ pub(super) struct SftpView {
     icons: icons::Icons,
     repaint: super::detached::Repaint,
     queue_busy: bool,
-    conflict_batch: Option<Uuid>,
-    apply_to_batch: bool,
+    transfer_batch: Option<Uuid>,
+    conflict: conflict::Prompt,
     transfer_filter: transfer_panel::Filter,
     split: split::Split,
     dropped_upload: Option<DroppedUpload>,
@@ -81,8 +82,8 @@ impl SftpView {
             icons: icons::Icons::default(),
             repaint,
             queue_busy: false,
-            conflict_batch: None,
-            apply_to_batch: false,
+            transfer_batch: None,
+            conflict: conflict::Prompt::default(),
             transfer_filter: transfer_panel::Filter::default(),
             split: split::Split::default(),
             dropped_upload: None,
@@ -132,7 +133,15 @@ impl SftpView {
     }
 
     pub(super) fn dialog_open(&self) -> bool {
-        self.prompt.is_waiting_for_decision() || self.dropped_upload.is_some()
+        self.prompt.is_waiting_for_decision()
+            || self.dropped_upload.is_some()
+            || self.session.as_ref().is_some_and(|session| {
+                session
+                    .frames
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|frame| self.conflict.pending(frame).is_some())
+            })
     }
 
     pub(super) fn connection_state(&self) -> State {
@@ -212,9 +221,8 @@ impl SftpView {
         self.prompt.reset();
         let bounds = ui.available_rect_before_wrap();
         let batch_id = frame.batch.as_ref().map(|batch| batch.id);
-        if self.conflict_batch != batch_id {
-            self.conflict_batch = batch_id;
-            self.apply_to_batch = false;
+        if self.transfer_batch != batch_id {
+            self.transfer_batch = batch_id;
             if batch_id.is_some() {
                 self.transfer_filter = transfer_panel::Filter::Active;
             }
@@ -228,12 +236,13 @@ impl SftpView {
             self.drop_notice = Some(DropNotice::DestinationChanged);
         }
         let confirming_drop = self.dropped_upload.is_some();
+        let conflict = self.conflict.pending(&frame);
         let drop_notice = self.drop_notice.map(|notice| notice.text(&locale));
         let transfer_idle = frame.batch.is_none() && !confirming_drop;
 
         let intent = ui
             .push_id(self.id, |ui| {
-                if frame.error.is_some() {
+                if frame.error.is_some() || conflict.is_some() {
                     ui.disable();
                 }
                 ui.spacing_mut().item_spacing.y = 0.0;
@@ -243,7 +252,8 @@ impl SftpView {
                         .location_missing
                         .then(|| locale.text("sftp-link-entry-unavailable"))
                         .as_deref(),
-                    (self.queue_busy && !confirming_drop).then_some(busy.as_ref()),
+                    (self.queue_busy && !confirming_drop && conflict.is_none())
+                        .then_some(busy.as_ref()),
                     drop_notice.as_deref().filter(|_| !confirming_drop),
                 ]
                 .into_iter()
@@ -345,7 +355,6 @@ impl SftpView {
                     &mut transfer_ui,
                     &frame,
                     &mut self.transfer_filter,
-                    &mut self.apply_to_batch,
                     palette,
                 );
                 let dropped = if transfer_idle {
@@ -387,7 +396,21 @@ impl SftpView {
             [frame.local.revision, frame.remote.revision],
         );
 
-        if let Some(upload) = self.dropped_upload.as_ref() {
+        if let Some((batch, row)) = conflict {
+            if let Some(intent) = self.conflict.show(
+                ui.ctx(),
+                self.id,
+                (batch, row),
+                if self.queue_busy {
+                    Some(busy.as_ref())
+                } else {
+                    frame.transfer_message.as_deref()
+                },
+                color(&palette.overlay),
+            ) {
+                self.queue_busy = session.intents.try_send(intent).is_err();
+            }
+        } else if let Some(upload) = self.dropped_upload.as_ref() {
             match upload.show(
                 ui.ctx(),
                 self.id,

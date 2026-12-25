@@ -28,7 +28,7 @@
 
 ## Rust crate 所有权与依赖
 
-- `crates/axssh-app/src/egui_preview/controls.rs` 提供工作区控件主题、强调按钮和模态弹窗布局。SSH 提示和 SFTP 拖入确认共用弹窗底部操作区，各自处理用户决定。
+- `crates/axssh-app/src/egui_preview/controls.rs` 提供工作区控件主题、强调按钮和模态弹窗布局。SSH 认证、SFTP 拖入确认和 `egui_preview/sftp/conflict.rs` 的重名确认共用弹窗底部操作区。重名确认读取所属标签的传输快照，SFTP worker 按传输 ID 处理决定。
 
 - 默认成员 `crates/axssh-desktop/` 下的 `ax_ssh` 包提供桌面可执行文件、进程入口和日志。应用组合、Slint 集成和应用状态由 `axssh-app` 负责。
 - 七个 workspace 成员的生产依赖如下。

@@ -1,6 +1,97 @@
 use super::*;
 use crate::egui_preview::sftp::directory::Listing;
 
+#[test]
+fn conflict_dialog_routes_choices_to_the_displayed_file() {
+    use eframe::egui::{self, accesskit};
+
+    use crate::egui_preview::sftp::{conflict, worker};
+
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    crate::egui_preview::configure_style(&ctx, &Default::default());
+    let mut batch = Batch::new(Side::Remote, "/local".into(), Vec::new(), 2);
+    let id = Uuid::new_v4();
+    let mut row = Row::new(
+        id,
+        "report.txt".into(),
+        "/local/report.txt".into(),
+        false,
+        1,
+        None,
+    );
+    row.conflict = true;
+    batch.rows.push(row);
+    let frame = worker::Frame {
+        batch: Some(batch.view()),
+        ..Default::default()
+    };
+    let mut prompt = conflict::Prompt::default();
+    let mut render = |events| {
+        let mut intent = None;
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(520.0, 360.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                let pending = prompt.pending(&frame).unwrap();
+                intent = prompt.show(ui.ctx(), 1, pending, None, egui::Color32::BLACK);
+            },
+        );
+        output.textures_delta.clear();
+        (intent, output.platform_output.accesskit_update.unwrap())
+    };
+    render(vec![]);
+    let (intent, tree) = render(vec![]);
+    assert!(intent.is_none());
+    let widget = |label| {
+        tree.nodes
+            .iter()
+            .find(|(_, node)| node.label() == Some(label))
+            .unwrap()
+    };
+    let (overwrite_id, overwrite) = widget("Overwrite");
+    let overwrite = overwrite.bounds().unwrap();
+    let skip = widget("Skip").1.bounds().unwrap();
+    let keep = widget("Keep both").1.bounds().unwrap();
+    assert!(skip.x1 <= keep.x0 && keep.x1 <= overwrite.x0);
+    assert!((skip.y0 - overwrite.y0).abs() < 1.0);
+    let click = |target_node| {
+        egui::Event::AccessKitActionRequest(accesskit::ActionRequest {
+            action: accesskit::Action::Click,
+            target_tree: accesskit::TreeId::ROOT,
+            target_node,
+            data: None,
+        })
+    };
+    let (apply_id, apply) = widget("Apply to this batch");
+    assert!(apply.bounds().unwrap().y1 < skip.y0);
+    assert!(render(vec![click(*apply_id)]).0.is_none());
+    assert!(matches!(
+        render(vec![click(*overwrite_id)]).0,
+        Some(worker::Intent::Resolve { id: target, choice: SftpConflictChoice::Overwrite, apply_to_batch: true })
+            if target == id
+    ));
+    let escape = |repeat| egui::Event::Key {
+        key: egui::Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat,
+        modifiers: egui::Modifiers::NONE,
+    };
+    assert!(matches!(
+        render(vec![escape(false)]).0,
+        Some(worker::Intent::Resolve { id: target, choice: SftpConflictChoice::Skip, apply_to_batch: false })
+            if target == id
+    ));
+    assert!(render(vec![escape(true)]).0.is_none());
+}
+
 fn folder(path: &str, entries: Vec<Entry>) -> Directory {
     let mut directory = Directory::default();
     directory.complete(Listing {

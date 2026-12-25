@@ -196,7 +196,7 @@ pub(super) fn dialog_actions_with_cancel(
     })
 }
 
-fn dialog_footer<T>(ui: &mut egui::Ui, buttons: impl FnOnce(&mut egui::Ui) -> T) -> T {
+pub(super) fn dialog_footer<T>(ui: &mut egui::Ui, buttons: impl FnOnce(&mut egui::Ui) -> T) -> T {
     const BUTTON_HEIGHT: f32 = 30.0;
     ui.separator();
     ui.allocate_ui_with_layout(
