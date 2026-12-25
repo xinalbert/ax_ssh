@@ -360,6 +360,36 @@ fn menu_paste_is_delivered_to_the_originating_viewport() {
 }
 
 #[test]
+fn delayed_native_paste_does_not_also_trigger_a_clipboard_read() {
+    let ctx = egui::Context::default();
+    let target = Id::new("terminal");
+    let settings = ShortcutSettings::default();
+    let mut viewport = shortcuts::ViewportInput::default();
+    viewport.update(
+        Some(target),
+        Availability {
+            editable: true,
+            terminal_focused: true,
+            ..Default::default()
+        },
+    );
+    shortcuts::request_paste(&ctx, target);
+
+    // The WGPU integration services the request after the next raw input hook.
+    let mut waiting = egui::RawInput::default();
+    viewport.restore(&ctx, &mut waiting, &settings);
+    let text = egui::Event::Paste("clipboard text".into());
+    let mut delivered = egui::RawInput {
+        events: vec![text.clone()],
+        ..Default::default()
+    };
+    viewport.restore(&ctx, &mut delivered, &settings);
+    waiting.events.append(&mut delivered.events);
+
+    assert_eq!(waiting.events, [text]);
+}
+
+#[test]
 fn clicking_the_edit_menu_keeps_its_original_text_target() {
     let context = egui::Context::default();
     context.enable_accesskit();

@@ -94,6 +94,7 @@ pub(super) struct Frame {
     pub(super) links: links::Links,
     pub(super) exited: bool,
     pub(super) notice: Option<String>,
+    pub(super) recovery: Option<reconnect::Offer>,
     pub(super) paste_failure: Option<clipboard::Failure>,
     pub(super) forwarding: ForwardingStatus,
     pub(super) title: Option<Arc<str>>,
@@ -113,6 +114,7 @@ pub(super) enum X11Status {
 
 pub(super) struct Session {
     intents: watch::Receiver<mpsc::Sender<Intent>>,
+    recovery: mpsc::Sender<(u64, reconnect::Action)>,
     pub(super) frames: watch::Receiver<Option<Arc<Frame>>>,
     visible: watch::Sender<bool>,
     pub(super) workspace_text: watch::Receiver<Arc<str>>,
@@ -141,6 +143,7 @@ impl Session {
         (
             Self {
                 intents: watch::channel(intents).1,
+                recovery: mpsc::channel(1).0,
                 frames,
                 visible,
                 workspace_text: watch::channel(Arc::<str>::from("")).1,
@@ -166,10 +169,13 @@ impl Session {
         let (visible, visibility) = watch::channel(true);
         let (history, workspace_text) = watch::channel(Arc::<str>::from(restored_text));
         let (latency, publisher) = latency::Latency::channel();
+        let (recovery, decisions) = mpsc::channel(1);
         runtime.spawn(async move {
             run_session(
                 options,
                 launch,
+                permit,
+                decisions,
                 &wake_ui,
                 visibility,
                 Updates {
@@ -180,11 +186,11 @@ impl Session {
                 },
             )
             .await;
-            drop(permit);
             wake_ui();
         });
         Self {
             intents,
+            recovery,
             frames,
             visible,
             workspace_text,
@@ -198,6 +204,10 @@ impl Session {
 
     pub(super) fn set_visible(&self, visible: bool) {
         self.visible.send_replace(visible);
+    }
+
+    pub(super) fn recover(&self, revision: u64, action: reconnect::Action) -> bool {
+        self.recovery.try_send((revision, action)).is_ok()
     }
 
     pub(super) fn disconnect(&mut self) {
@@ -234,6 +244,8 @@ impl TerminalOptions {
 async fn run_session(
     options: TerminalOptions,
     mut launch: Launch,
+    permit: OwnedSemaphorePermit,
+    mut decisions: mpsc::Receiver<(u64, reconnect::Action)>,
     wake_ui: &impl Fn(),
     mut visibility: watch::Receiver<bool>,
     Updates {
@@ -276,29 +288,61 @@ async fn run_session(
     let mut revision = 0_u64;
     let mut attempts = 0;
     let mut attempt = 0;
-    let mut reconnecting = false;
+    let slots = Arc::clone(permit.semaphore());
+    let mut permit = Some(permit);
+    let reconnectable = options.reconnect_config.is_some() && launch.profile_id().is_some();
+    let mut disconnected: Option<(String, bool)> = None;
     loop {
-        if reconnecting {
-            let Some(config) = options.reconnect_config.as_ref() else {
+        if let Some((reason, automatic)) = disconnected.take() {
+            let (Some(config), Some(id)) = (&options.reconnect_config, launch.profile_id()) else {
                 break;
             };
-            let Some(id) = launch.profile_id() else { break };
-            let Some(delay) = reconnect::delay(attempts) else {
-                break;
-            };
-            attempts += 1;
-            publish_ended(
-                &frames,
-                &mut terminal,
-                &mut revision,
-                format!(
-                    "Connection lost. Reconnecting in {} s ({attempts}/{}).",
-                    delay.as_secs(),
-                    reconnect::MAX_ATTEMPTS
-                ),
-                wake_ui,
-            );
-            let result = reconnect::wait(config, id, delay, &frames).await;
+            let mut offer = reconnect::Offer::Retry;
+            if let Some(delay) = automatic.then(|| reconnect::delay(attempts)).flatten() {
+                offer = reconnect::Offer::Backoff {
+                    until: Instant::now() + delay,
+                    attempt: attempts + 1,
+                };
+            }
+            loop {
+                let until = match offer {
+                    reconnect::Offer::Backoff { until, .. } => Some(until),
+                    _ => {
+                        if permit.take().is_some() {
+                            wake_ui();
+                        }
+                        None
+                    }
+                };
+                publish_ended(
+                    &frames,
+                    &mut terminal,
+                    &mut revision,
+                    &reason,
+                    Some(offer),
+                    wake_ui,
+                );
+                let Some(action) =
+                    reconnect::decision(&frames, &mut decisions, revision, until).await
+                else {
+                    return;
+                };
+                if action == reconnect::Action::Stop {
+                    offer = reconnect::Offer::Retry;
+                    continue;
+                }
+                if until.is_some() {
+                    attempts += 1;
+                    break;
+                }
+                if let Ok(slot) = Arc::clone(&slots).try_acquire_owned() {
+                    permit = Some(slot);
+                    attempts = 0;
+                    break;
+                }
+                offer = reconnect::Offer::Busy;
+            }
+            let result = reconnect::load_profile(config, id, &frames).await;
             if frames.is_closed() {
                 break;
             }
@@ -307,8 +351,8 @@ async fn run_session(
                     &frames,
                     &mut terminal,
                     &mut revision,
-                    "The saved connection changed or is unavailable. Open it again to connect."
-                        .into(),
+                    "The saved connection changed or is unavailable. Open it again to connect.",
+                    Some(reconnect::Offer::Unavailable),
                     wake_ui,
                 );
                 break;
@@ -364,17 +408,18 @@ async fn run_session(
         let mut shell = match shell {
             Ok(shell) => shell,
             Err(error) => {
+                if reconnectable && !frames.is_closed() {
+                    disconnected = Some((error.message, attempts > 0 && error.retryable));
+                    continue;
+                }
                 publish_ended(
                     &frames,
                     &mut terminal,
                     &mut revision,
-                    error.message,
+                    &error.message,
+                    None,
                     wake_ui,
                 );
-                if attempts > 0 && error.retryable {
-                    reconnecting = true;
-                    continue;
-                }
                 break;
             }
         };
@@ -432,6 +477,7 @@ async fn run_session(
                         links,
                         exited,
                         notice: notice.clone(),
+                        recovery: (exited && reconnectable).then_some(reconnect::Offer::Closing),
                         paste_failure,
                         forwarding: forwarding_status.clone(),
                         title: title.clone(),
@@ -625,13 +671,17 @@ async fn run_session(
         wake_ui();
         shell.shutdown().await;
         clipboard.shutdown().await;
-        if !unexpected || frames.is_closed() || launch.profile_id().is_none() {
+        if frames.is_closed() || !reconnectable {
             break;
         }
         if connected_at.elapsed() >= Duration::from_secs(30) {
             attempts = 0;
         }
-        reconnecting = true;
+        if let Some(notice) = notice {
+            disconnected = Some((notice, unexpected));
+        } else {
+            break;
+        }
     }
 }
 
@@ -639,7 +689,8 @@ fn publish_ended(
     frames: &watch::Sender<Option<Arc<Frame>>>,
     terminal: &mut TerminalModel,
     revision: &mut u64,
-    notice: String,
+    notice: &str,
+    recovery: Option<reconnect::Offer>,
     wake_ui: &impl Fn(),
 ) {
     *revision = revision.wrapping_add(1);
@@ -653,7 +704,8 @@ fn publish_ended(
         terminal: terminal.snapshot(),
         links: links::Links::default(),
         exited: true,
-        notice: Some(notice),
+        notice: Some(notice.into()),
+        recovery,
         paste_failure: None,
         forwarding: ForwardingStatus::default(),
         title,

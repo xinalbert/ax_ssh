@@ -85,16 +85,6 @@ impl ViewportInput {
             let modifiers = ctx.input_for(input.viewport_id, |state| state.modifiers);
             self.keys
                 .restore(input, modifiers, settings, explicit_paste);
-            if explicit_paste
-                && !input
-                    .events
-                    .iter()
-                    .any(|event| matches!(event, Event::Paste(_)))
-            {
-                // eframe's RequestPaste only returns text. Give the focused
-                // terminal a chance to read an image when there was no text.
-                input.events.push(Event::Paste(String::new()));
-            }
         } else {
             self.keys.saw_v_press = false;
         }

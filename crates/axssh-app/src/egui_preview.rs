@@ -8,7 +8,7 @@ use anyhow::{Context, Result, anyhow};
 use axssh_config::config::{
     AppSettings, ConfigStore, SessionProfile, SessionProtocol, ThemeMode, ThemePalette,
 };
-use eframe::egui::{self, Color32, FontData, FontFamily};
+use eframe::egui::{self, Color32};
 use tokio::runtime::Handle;
 use tokio::sync::{Semaphore, watch};
 use uuid::Uuid;
@@ -19,6 +19,7 @@ use session::{Launch, Session, ssh};
 use sidebar::{Action, Kind, Sidebar};
 use ssh_prompt::ConnectionPrompt;
 use terminal::{TerminalView, render_settings};
+use terminal_fonts::configure_fonts;
 
 mod controls;
 mod detached;
@@ -28,6 +29,7 @@ mod i18n;
 mod macos_window;
 mod menu;
 mod panes;
+mod recovery_prompt;
 mod remote_command;
 mod saved_sessions;
 mod session;
@@ -39,9 +41,11 @@ mod ssh_prompt;
 mod system_detection;
 mod tab_bar;
 mod terminal;
+mod terminal_fonts;
 mod workspace;
 
 const MAX_TABS: u32 = 8;
+
 const TERMINAL_FONT: &str = "AxSSH terminal";
 const TERMINAL_BOLD_FONT: &str = "AxSSH terminal bold";
 const TERMINAL_EMOJI_FONT: &str = "AxSSH terminal emoji";
@@ -188,6 +192,7 @@ enum TabView {
     Terminal(panes::TerminalPanes),
     Sftp(Box<sftp::SftpView>),
     Settings(Box<settings::SettingsView>),
+    ProfileEditor(Box<saved_sessions::ProfileTab>),
     Forwarding(Box<forwarding::Manager>),
 }
 
@@ -236,6 +241,7 @@ impl Tab {
                 None,
                 None,
             ),
+            TabView::ProfileEditor(view) => (view.title(locale), "tab-close", false, None, None),
             TabView::Settings(_) => (
                 locale.text("settings"),
                 "settings-close-tab",
@@ -268,7 +274,7 @@ impl Tab {
         match &self.view {
             TabView::Terminal(view) => view.root().latency(),
             TabView::Sftp(view) => view.latency(),
-            TabView::Settings(_) | TabView::Forwarding(_) => None,
+            TabView::Settings(_) | TabView::Forwarding(_) | TabView::ProfileEditor(_) => None,
         }
     }
 
@@ -280,7 +286,7 @@ impl Tab {
         match &self.view {
             TabView::Terminal(view) => !view.dialog_open(),
             TabView::Sftp(view) => !view.dialog_open(),
-            TabView::Settings(_) | TabView::Forwarding(_) => false,
+            TabView::Settings(_) | TabView::Forwarding(_) | TabView::ProfileEditor(_) => false,
         }
     }
 
@@ -298,7 +304,7 @@ impl Tab {
         match &mut self.view {
             TabView::Terminal(view) => view.disconnect(),
             TabView::Sftp(view) => view.disconnect(),
-            TabView::Settings(_) | TabView::Forwarding(_) => {}
+            TabView::Settings(_) | TabView::Forwarding(_) | TabView::ProfileEditor(_) => {}
         }
     }
 
@@ -312,7 +318,7 @@ impl Tab {
         match &mut self.view {
             TabView::Terminal(view) => view.blur(),
             TabView::Sftp(view) => view.blur(),
-            TabView::Settings(_) | TabView::Forwarding(_) => {}
+            TabView::Settings(_) | TabView::Forwarding(_) | TabView::ProfileEditor(_) => {}
         }
     }
 
@@ -320,6 +326,7 @@ impl Tab {
         match &mut self.view {
             TabView::Terminal(view) => view.request_focus(),
             TabView::Settings(view) => view.request_focus(),
+            TabView::ProfileEditor(view) => view.request_focus(),
             TabView::Sftp(_) | TabView::Forwarding(_) => {}
         }
     }
@@ -333,7 +340,9 @@ impl Tab {
                 view.root().title(),
             ),
             TabView::Sftp(view) => (Kind::Sftp, view.connection_state(), view.title()),
-            TabView::Settings(_) | TabView::Forwarding(_) => return None,
+            TabView::Settings(_) | TabView::Forwarding(_) | TabView::ProfileEditor(_) => {
+                return None;
+            }
         };
         Some(sidebar::Link {
             id: self.id,
@@ -662,6 +671,9 @@ impl Workspace {
     }
 
     fn close(&mut self, id: u64) {
+        if self.saved_sessions.editor_busy(id) {
+            return;
+        }
         let Some(index) = self.views.iter().position(|tab| tab.id == id) else {
             return;
         };
@@ -770,13 +782,7 @@ impl Workspace {
             Some(Action::Manage(action))
                 if !self.settings_save_in_progress() && !self.settings_dialog_open() =>
             {
-                self.saved_sessions.activate(
-                    action,
-                    &self.sidebar,
-                    ui.ctx(),
-                    &self.runtime,
-                    &self.credential_access,
-                )
+                self.manage_saved_session(ui.ctx(), action)
             }
             Some(Action::Manage(_)) | None => {}
         }
@@ -852,13 +858,7 @@ impl eframe::App for Workspace {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
-        if let Some(profile) = self.saved_sessions.poll(&mut self.sidebar, ui.ctx()) {
-            if self.can_open_tab() {
-                self.open_profile(ui.ctx(), profile);
-            } else {
-                self.saved_sessions.show_connection_limit(ui.ctx());
-            }
-        }
+        self.poll_saved_sessions(ui.ctx());
         self.poll_settings(ui.ctx());
         if !self.saved_sessions.dialog_open()
             && !self.settings_save_in_progress()
@@ -894,6 +894,8 @@ impl eframe::App for Workspace {
         let can_save_forwarding = can_save_settings && !self.settings_save_in_progress();
         let mut forwarding_change = None;
         let mut settings_closed = None;
+        let mut editor_action = None;
+        let can_connect = self.can_open_tab();
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(color(&palette.background)))
             .show(ui, |ui| {
@@ -915,6 +917,24 @@ impl eframe::App for Workspace {
                                 &palette,
                                 can_save_forwarding,
                             );
+                        }
+                        TabView::ProfileEditor(view) => {
+                            editor_action = ui
+                                .push_id(tab.id, |ui| {
+                                    view.show(
+                                        ui,
+                                        &self.sidebar,
+                                        &self.runtime,
+                                        saved_sessions::EditorAvailability {
+                                            pending: self.saved_sessions.editor_busy(tab.id),
+                                            can_save: can_save_forwarding,
+                                            can_connect,
+                                        },
+                                        self.settings.sftp_transfers.policy(None),
+                                    )
+                                })
+                                .inner
+                                .map(|action| (tab.id, action));
                         }
                         TabView::Settings(view) => {
                             settings_closed = view
@@ -961,15 +981,11 @@ impl eframe::App for Workspace {
                 self.close(id);
             }
         }
-        let can_connect = self.can_open_tab();
-        self.saved_sessions.show(
-            ui.ctx(),
-            &self.runtime,
-            &self.credential_access,
-            &self.sidebar,
-            can_connect,
-            self.settings.sftp_transfers.policy(None),
-        );
+        if let Some((id, action)) = editor_action {
+            self.profile_editor_action(ui.ctx(), id, action);
+        }
+        self.saved_sessions
+            .show(ui.ctx(), &self.runtime, &self.credential_access);
         self.show_detached(ui.ctx());
         self.show_workspace_files(ui.ctx(), &palette);
         self.update_checkpoint(ui.ctx());
@@ -1002,107 +1018,4 @@ fn apply_theme(ctx: &egui::Context, settings: &AppSettings) {
     ] {
         ctx.style_mut_of(theme, |style| controls::apply_theme(style, &palette));
     }
-}
-
-fn configure_fonts(ctx: &egui::Context) {
-    let mut fonts = egui::FontDefinitions::default();
-    let terminal_defaults = fonts
-        .families
-        .get(&FontFamily::Monospace)
-        .cloned()
-        .unwrap_or_default();
-    let faces = [
-        (
-            "AxSSH regular",
-            include_bytes!("../../../assets/fonts/JetBrainsMono-Regular.ttf").as_slice(),
-        ),
-        (
-            "AxSSH bold",
-            include_bytes!("../../../assets/fonts/JetBrainsMono-Bold.ttf").as_slice(),
-        ),
-        (
-            "AxSSH CJK",
-            include_bytes!("../../../assets/fonts/MapleMono-NF-CN-Regular.ttf").as_slice(),
-        ),
-        (
-            "AxSSH Hangul fallback",
-            include_bytes!("../../../assets/fonts/AxSSH-HangulFallback-Regular.ttf").as_slice(),
-        ),
-        (
-            "AxSSH Nerd fallback",
-            include_bytes!("../../../assets/fonts/AxSSH-NerdFontFallback-Regular.ttf").as_slice(),
-        ),
-        (
-            "AxSSH terminal symbols",
-            include_bytes!("../../../assets/fonts/AxSSH-TerminalSymbols-Regular.ttf").as_slice(),
-        ),
-        (
-            "AxSSH Han fallback",
-            include_bytes!("../../../assets/fonts/AxSSH-HanFallback-Regular.otf").as_slice(),
-        ),
-    ];
-    for (name, bytes) in faces {
-        fonts
-            .font_data
-            .insert(name.into(), Arc::new(FontData::from_static(bytes)));
-    }
-    for family in [
-        FontFamily::Proportional,
-        FontFamily::Monospace,
-        FontFamily::Name("AxSSH bold".into()),
-    ] {
-        let primary = if family == FontFamily::Name("AxSSH bold".into()) {
-            "AxSSH bold"
-        } else {
-            "AxSSH regular"
-        };
-        let stack = fonts.families.entry(family).or_default();
-        stack.splice(
-            ..0,
-            [
-                primary.into(),
-                "AxSSH CJK".into(),
-                "AxSSH Hangul fallback".into(),
-                "AxSSH Nerd fallback".into(),
-            ],
-        );
-    }
-    let emoji = FontData::from_static(include_bytes!(
-        "../../../assets/fonts/NotoEmoji-Variable.ttf"
-    ))
-    .tweak(egui::FontTweak {
-        scale: 0.9,
-        ..Default::default()
-    });
-    fonts
-        .font_data
-        .insert(TERMINAL_EMOJI_FONT.into(), Arc::new(emoji));
-    for (family, primary) in [
-        (TERMINAL_FONT, "AxSSH regular"),
-        (TERMINAL_BOLD_FONT, "AxSSH bold"),
-        (TERMINAL_EMOJI_FONT, TERMINAL_EMOJI_FONT),
-    ] {
-        let mut stack = vec![primary.to_owned()];
-        if family == TERMINAL_EMOJI_FONT {
-            stack.push("AxSSH regular".into());
-        }
-        stack.extend(
-            [
-                "AxSSH CJK",
-                "AxSSH Hangul fallback",
-                "AxSSH Nerd fallback",
-                "AxSSH terminal symbols",
-                "AxSSH Han fallback",
-            ]
-            .map(str::to_owned),
-        );
-        if family != TERMINAL_EMOJI_FONT {
-            stack.push(TERMINAL_EMOJI_FONT.into());
-        }
-        stack.extend(terminal_defaults.iter().cloned());
-        fonts
-            .families
-            .insert(FontFamily::Name(family.into()), stack);
-    }
-    ctx.set_fonts(fonts);
 }

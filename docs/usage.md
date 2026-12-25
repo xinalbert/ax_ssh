@@ -13,7 +13,9 @@ cargo run --locked
 
 ### Connect from the egui preview
 
-Start the [egui preview](development.md#egui-workspace-preview) and choose a saved connection in the sidebar. SSH supports passwords, private keys and SSH agents. In **Edit Server**, enter a new password to save it in the configured credential store. To pin a host, enter the SHA256 fingerprint you verified with the server administrator. **Trust once and connect** in the connection prompt applies to that connection. Changed or revoked system host keys still block the connection.
+Start the [egui preview](development.md#egui-workspace-preview) and choose a saved connection in the sidebar. SSH supports passwords, private keys and SSH agents. In **Edit Server**, enter a new password to save it in the configured credential store. To pin a host, expand **SSH options** and enter the SHA256 fingerprint you verified with the server administrator. **Trust once and connect** in the connection prompt applies to that connection. Changed or revoked system host keys still block the connection.
+
+**New Server** and **Edit Server** open workspace tabs. Switching tabs keeps the draft. **Save** follows the form, updates the sidebar and closes that editor. **Cancel** discards its draft. Select **Private key** under **Authentication**, then use **Choose a key** to fill the path from keys detected in `~/.ssh`. You can also enter a path manually. Expand **SFTP** to edit default directories and per-server transfer limits.
 
 Choose **Telnet** or **Serial** when creating a connection. Telnet sends data in plain text. For Serial, use **Find serial ports** and select the device, or enter its port name. Set the baud rate, data bits, stop bits, parity and flow control before connecting. After an unexpected terminal disconnect, AxSSH retries the same saved connection with increasing delays. Closing its tab or pane stops the retries.
 
@@ -35,7 +37,7 @@ In a connected SSH terminal, choose **Pane > Run Remote Command** or use the ter
 
 In a connected SSH terminal, choose **Pane > Port Forwarding** or use the terminal context menu. Select local forwarding (`-L`), remote forwarding (`-R`), or a dynamic SOCKS5 proxy (`-D`). Enter `0` for an automatically assigned TCP port. The dialog lists the actual listening endpoints and lets you refresh the list or stop a listener. TCP listeners request the loopback address on the listening side. Closing the SSH pane releases its listeners.
 
-Open **Pane > Forwarding Manager** or press `Cmd+Shift+F` on macOS or `Ctrl+Shift+F` on Windows and Linux. The manager saves rules per SSH server and can check, start, or stop rules on a selected connected SSH terminal, including a split pane or detached window. Use **Start on connection** to start a rule when a new SSH terminal connects, including workspace restoration. Saving a rule changes future connections. Use **Start** or **Stop** for the selected live session. The shortcut is editable in **Settings > Shortcuts**.
+Open **Pane > Forwarding Manager** or press `Cmd+Shift+F` on macOS or `Ctrl+Shift+F` on Windows and Linux. Choose a **Saved server** and use **New Rule** beside **Saved rules** to add a rule even while the server is offline. The **SSH session** selector lists connected terminals for that server, including split panes and detached windows. **Refresh**, **Start**, and **Stop** act on the selected session. Saving a rule changes future connections. Enable **Start on connection** to start the rule automatically, including when a workspace restores an SSH terminal. The shortcut is editable in **Settings > Shortcuts**.
 
 Right-click a server in the sidebar and choose **Edit** to set **Forward SSH agent** and **X11 forwarding**. Choose the local X server under **Settings > X11**. Saved changes apply to newly connected SSH terminals. If forwarding is refused, the pane shows a notice and the shell remains available.
 
@@ -84,6 +86,8 @@ The expanded sidebar shows each group's server count and places the saved server
 Right-click the sidebar list background to create a group or SSH server. Group rows offer Add Server, Copy Group, Duplicate Group, Rename Group, and Delete Group. Deleting a group moves its servers to Ungrouped. Server rows offer Connect, Open SFTP, Copy Address, Copy Server, Duplicate, Edit Server, and Delete Server. Copy Server and Copy Group produce AxSSH JSON with credential references and host fingerprints removed. The SSH editor saves the name, group, host, port, username, and authentication method. To change the connection identity of a server with a remembered password, select **Remove saved password on save**. Deletions ask for confirmation. Press Shift+F10 on a focused sidebar menu target to open its menu.
 
 When creating a new SSH server, select **Save & connect** to open a terminal after the profile has been saved. If all session slots are in use, **Save** remains available.
+
+If AxSSH cannot remove a saved password, the **Delete Server** dialog stays open. Restore access to the credential store and click **Delete** again, or choose **Delete server profile only**. The second option removes the sidebar entry and may leave the saved credential on this device.
 
 The egui preview picks server icons automatically after a successful SSH or SFTP connection. For example, macOS 14, 15, and 26 use the Sonoma, Sequoia, and Tahoe icons. A Darwin kernel version alone uses the generic macOS icon. Windows 10 and 11 use separate icons when the product name is available. Windows Server 2003, 2008, and 2008 R2 have dedicated icons and other Windows Server versions share an icon. Recognized Linux distributions use their own artwork, including when the remote system only provides the distribution name. Saved detections are reused, and a manually assigned icon takes priority.
 
@@ -732,9 +736,13 @@ their SSH/SFTP companions move as one workspace group and keep existing terminal
 output, SFTP directory state, transfers, host-key prompts, and authentication
 phases. SSH, Telnet, and Serial tabs automatically reconnect after an unexpected
 disconnect using at most five attempts with 1, 2, 4, 8, and 16 second backoff
-(capped at 30 seconds). Connection errors and retry prompts for the active
-pane appear in a centered card in the current window; its details can scroll
-without blocking other Tabs. A detached Terminal window shows only its
+(capped at 30 seconds). The affected pane shows the reason and countdown in a
+centered card with actions at the bottom. Select **Reconnect now** to skip the
+wait or **Stop automatic retries** to leave the pane open. The card offers
+**Reconnect** after automatic retries stop or the connection fails. SFTP has
+the same card inside its own tab and restores the previous directory after
+reconnecting. You can switch tabs and use other
+split panes while a recovery card is visible. A detached Terminal window shows only its
 terminal panes, while a detached SFTP view shows only SFTP. In the detached
 macOS window, the native title bar shows the connection's system icon and matches
 the active Terminal or SFTP surface

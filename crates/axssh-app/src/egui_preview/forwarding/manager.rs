@@ -1,10 +1,13 @@
-use axssh_config::config::{ForwardingPreset, SessionProfile, ThemePalette};
+use axssh_config::config::{ForwardingPreset, ForwardingPresetMode, SessionProfile, ThemePalette};
 use eframe::egui;
 use uuid::Uuid;
 
 use super::{Connection, Fields, Live, Localizer, Request, Status, describe};
 use crate::egui_preview::{Sidebar, Tab, TabView, Workspace, color, controls};
 use crate::forwarding_rules::parse_forwarding_preset;
+
+#[cfg(test)]
+mod tests;
 
 pub(in crate::egui_preview) struct Change {
     pub(in crate::egui_preview) profile: Uuid,
@@ -54,189 +57,19 @@ impl Manager {
         can_save: bool,
     ) -> Option<Change> {
         let locale = Localizer::current(ui.ctx());
-        let profiles = || sidebar.profiles().filter(|profile| profile.ssh().is_some());
-        let selected = |profile: &&SessionProfile| Some(profile.id) == self.profile;
-        if profiles().find(selected).is_none() {
-            self.profile = profiles().next().map(|profile| profile.id);
-        }
-        ui.heading(locale.text("forward-manager"));
-        ui.label(locale.text("forward-saved-help"));
-        let Some(profile) = self.profile else {
-            ui.weak(locale.text("forward-no-servers"));
-            return None;
-        };
-        let pending = self.live.pending.is_some();
-        ui.add_enabled_ui(!pending, |ui| {
-            egui::ComboBox::from_id_salt("forward-server")
-                .selected_text(sidebar.profile(profile).map_or("", |profile| &profile.name))
-                .show_ui(ui, |ui| {
-                    for profile in profiles() {
-                        ui.selectable_value(&mut self.profile, Some(profile.id), &profile.name);
-                    }
-                });
+        controls::tab_page(ui, "forwarding-manager", 800.0, |ui| {
+            self.page(ui, sidebar, targets, &locale, can_save);
         });
-        let profile = sidebar.profile(self.profile?)?;
-        let config = profile.ssh()?;
-        let matching = || targets.iter().filter(|target| target.profile == profile.id);
-        if self.live.poll().is_some() {
-            ui.ctx().request_repaint();
-        }
-        if self.live.pending.is_some() {
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_millis(100));
-        }
-        let pending = self.live.pending.is_some();
-        if !pending && !matching().any(|target| Some(target.pane) == self.pane) {
-            self.pane = matching().next().map(|target| target.pane);
-        }
-        ui.horizontal_wrapped(|ui| {
-            ui.label(locale.text("forward-session"));
-            ui.add_enabled_ui(!pending, |ui| {
-                egui::ComboBox::from_id_salt("forward-pane")
-                    .selected_text(
-                        matching()
-                            .find(|target| Some(target.pane) == self.pane)
-                            .map(|target| target.title.as_str().into())
-                            .unwrap_or_else(|| locale.text("forward-offline")),
-                    )
-                    .show_ui(ui, |ui| {
-                        for target in matching() {
-                            ui.selectable_value(&mut self.pane, Some(target.pane), &target.title);
-                        }
-                    });
-            });
-        });
-        let target = matching().find(|target| Some(target.pane) == self.pane);
-        if !pending
-            && let Some(target) = target
-            && let Some((pane, preset)) = &self.live_scope
-            && target.pane == *pane
-            && matches!(self.live.completed, Some(Ok(Status::Starting)))
-            && self.live.error.is_none()
-            && config.forwarding_history.contains(preset)
-            && let Ok(rule) = parse_forwarding_preset(preset)
-        {
-            let time = ui.input(|input| input.time);
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_millis(250));
-            if time >= self.next_status {
-                self.next_status = time + 0.25;
-                self.live.send(&target.connection, Request::Status(rule));
-            }
-        }
-        let pending = self.live.pending.is_some();
-        let can_edit = can_save && !pending;
-        if controls::primary_button(
-            ui,
-            can_edit
-                && config.forwarding_history.len() < axssh_config::config::MAX_FORWARDING_HISTORY,
-            &locale.text("forward-new"),
-        )
-        .clicked()
-        {
-            self.editor = Some(Editor::Rule {
-                profile: profile.id,
-                original: None,
-                fields: Fields::default(),
-                enabled: true,
-                invalid: false,
-            });
-        }
-        ui.separator();
-        egui::ScrollArea::vertical().show(ui, |ui| {
-            for preset in &config.forwarding_history {
-                let rule = parse_forwarding_preset(preset).ok();
-                ui.push_id(
-                    (&preset.listen, &preset.target, preset.mode.as_setting()),
-                    |ui| {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(preset.label());
-                            ui.weak(locale.text(if preset.enabled {
-                                "forward-auto-start"
-                            } else {
-                                "forward-disabled"
-                            }));
-                        });
-                        ui.horizontal_wrapped(|ui| {
-                            let scope = target.is_some_and(|target| {
-                                self.live_scope.as_ref().is_some_and(|(pane, entry)| {
-                                    *pane == target.pane && entry == preset
-                                })
-                            });
-                            if let (Some(target), Some(rule)) = (target, rule) {
-                                for (label, request) in [
-                                    ("sftp-refresh", Request::Status(rule.clone())),
-                                    ("forward-start", Request::Start(rule.clone())),
-                                    ("forward-stop", Request::Stop(rule)),
-                                ] {
-                                    let cancel_start = scope
-                                        && matches!(&request, Request::Stop(_))
-                                        && matches!(
-                                            &self.live.pending,
-                                            Some((Request::Start(_) | Request::Status(_), _))
-                                        );
-                                    if ui
-                                        .add_enabled(
-                                            !pending || cancel_start,
-                                            egui::Button::new(locale.text(label)),
-                                        )
-                                        .clicked()
-                                    {
-                                        self.live.send(&target.connection, request);
-                                        self.live_scope = Some((target.pane, preset.clone()));
-                                    }
-                                }
-                            }
-                            if ui
-                                .add_enabled(
-                                    can_edit,
-                                    egui::Button::new(locale.text("forward-edit")),
-                                )
-                                .clicked()
-                            {
-                                self.editor = Some(Editor::Rule {
-                                    profile: profile.id,
-                                    original: Some(preset.clone()),
-                                    fields: Fields {
-                                        mode: preset.mode,
-                                        listen: preset.listen.clone(),
-                                        target: preset.target.clone(),
-                                    },
-                                    enabled: preset.enabled,
-                                    invalid: false,
-                                });
-                            }
-                            if ui
-                                .add_enabled(
-                                    can_edit,
-                                    egui::Button::new(locale.text("saved-delete")),
-                                )
-                                .clicked()
-                            {
-                                self.editor = Some(Editor::Delete(profile.id, preset.clone()));
-                            }
-                            if scope {
-                                self.live.show(ui, &locale);
-                                if self.live.pending.is_none()
-                                    && self.live.error.is_none()
-                                    && let Some(Ok(Status::Active(rules))) = &self.live.completed
-                                {
-                                    for rule in rules {
-                                        ui.label(describe(rule));
-                                    }
-                                }
-                            }
-                        });
-                        ui.separator();
-                    },
-                );
-            }
-        });
+        let can_edit = can_save && self.live.pending.is_none() && self.profile.is_some();
         let editor = self.editor.as_mut()?;
         let modal = controls::dialog(
             ui.ctx(),
             egui::Id::new("forwarding-rule"),
-            locale.text("forward-manager"),
+            locale.text(match editor {
+                Editor::Rule { original: None, .. } => "forward-new",
+                Editor::Rule { .. } => "forward-edit-rule",
+                Editor::Delete(..) => "forward-delete-rule",
+            }),
             color(&palette.overlay),
             |ui| match editor {
                 Editor::Rule {
@@ -248,7 +81,10 @@ impl Manager {
                     fields.show(ui, &locale, false);
                     ui.checkbox(enabled, locale.text("forward-auto-start"));
                     if *invalid {
-                        ui.label(locale.text("forward-invalid"));
+                        ui.colored_label(
+                            ui.visuals().error_fg_color,
+                            locale.text("forward-invalid"),
+                        );
                     }
                     controls::dialog_actions(ui, &locale.text("settings-save"), can_edit)
                 }
@@ -297,6 +133,295 @@ impl Manager {
             self.editor = None;
         }
         change
+    }
+
+    fn page(
+        &mut self,
+        ui: &mut egui::Ui,
+        sidebar: &Sidebar,
+        targets: &[Target],
+        locale: &Localizer,
+        can_save: bool,
+    ) {
+        let profiles = || sidebar.profiles().filter(|profile| profile.ssh().is_some());
+        if !profiles().any(|profile| Some(profile.id) == self.profile) {
+            self.profile = profiles().next().map(|profile| profile.id);
+        }
+        if self.live.poll().is_some() {
+            ui.ctx().request_repaint();
+        }
+        let pending = self.live.pending.is_some();
+        if pending {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(100));
+        }
+
+        ui.spacing_mut().item_spacing.y = 12.0;
+        ui.label(
+            egui::RichText::new(locale.text("forward-manager"))
+                .size(22.0)
+                .strong(),
+        );
+        let Some(profile) = self.profile.and_then(|id| sidebar.profile(id)) else {
+            controls::section_frame(ui).show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.weak(locale.text("forward-no-servers"));
+            });
+            return;
+        };
+
+        let profile = self.connection_fields(ui, sidebar, profile, targets, locale);
+        let Some(config) = profile.ssh() else {
+            return;
+        };
+        let target = targets
+            .iter()
+            .find(|target| target.profile == profile.id && Some(target.pane) == self.pane);
+        if !pending
+            && let Some(target) = target
+            && let Some((pane, preset)) = &self.live_scope
+            && target.pane == *pane
+            && matches!(self.live.completed, Some(Ok(Status::Starting)))
+            && self.live.error.is_none()
+            && config.forwarding_history.contains(preset)
+            && let Ok(rule) = parse_forwarding_preset(preset)
+        {
+            let time = ui.input(|input| input.time);
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(250));
+            if time >= self.next_status {
+                self.next_status = time + 0.25;
+                self.live.send(&target.connection, Request::Status(rule));
+            }
+        }
+
+        let can_create = can_save
+            && self.live.pending.is_none()
+            && config.forwarding_history.len() < axssh_config::config::MAX_FORWARDING_HISTORY;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 16.0;
+            ui.spacing_mut().interact_size.y = 28.0;
+            ui.label(
+                egui::RichText::new(locale.text("forward-saved-rules"))
+                    .size(17.0)
+                    .strong(),
+            );
+            if controls::primary_button(ui, can_create, &locale.text("forward-new")).clicked() {
+                self.editor = Some(Editor::Rule {
+                    profile: profile.id,
+                    original: None,
+                    fields: Fields::default(),
+                    enabled: true,
+                    invalid: false,
+                });
+            }
+        });
+        if config.forwarding_history.is_empty() {
+            controls::section_frame(ui).show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.weak(locale.text("forward-no-rules"));
+            });
+        } else {
+            ui.weak(locale.text("forward-saved-help"));
+            for preset in &config.forwarding_history {
+                self.rule(ui, locale, profile, preset, target, can_save);
+            }
+        }
+    }
+
+    fn connection_fields<'a>(
+        &mut self,
+        ui: &mut egui::Ui,
+        sidebar: &'a Sidebar,
+        profile: &'a SessionProfile,
+        targets: &[Target],
+        locale: &Localizer,
+    ) -> &'a SessionProfile {
+        let pending = self.live.pending.is_some();
+        let mut selected_profile = profile;
+        controls::section_frame(ui).show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.spacing_mut().item_spacing = egui::vec2(16.0, 8.0);
+            ui.spacing_mut().interact_size.y = 28.0;
+            let width = ui.available_width();
+            let (layout, column_width) = if width >= 440.0 {
+                (
+                    egui::Layout::left_to_right(egui::Align::Min),
+                    (width - ui.spacing().item_spacing.x) / 2.0,
+                )
+            } else {
+                (egui::Layout::top_down(egui::Align::Min), width)
+            };
+            ui.with_layout(layout, |ui| {
+                let column = egui::Layout::top_down(egui::Align::Min);
+                let size = egui::vec2(column_width, 0.0);
+                ui.allocate_ui_with_layout(size, column, |ui| {
+                    let label = ui.label(locale.text("forward-server"));
+                    ui.add_enabled_ui(!pending, |ui| {
+                        egui::ComboBox::from_id_salt("forward-server")
+                            .width(column_width)
+                            .truncate()
+                            .selected_text(&profile.name)
+                            .show_ui(ui, |ui| {
+                                for candidate in
+                                    sidebar.profiles().filter(|profile| profile.ssh().is_some())
+                                {
+                                    if ui
+                                        .selectable_label(
+                                            Some(candidate.id) == self.profile,
+                                            &candidate.name,
+                                        )
+                                        .clicked()
+                                    {
+                                        self.profile = Some(candidate.id);
+                                        selected_profile = candidate;
+                                    }
+                                }
+                            })
+                            .response
+                            .labelled_by(label.id)
+                            .on_hover_text(&profile.name);
+                    });
+                });
+                ui.allocate_ui_with_layout(size, column, |ui| {
+                    let label = ui.label(locale.text("forward-session"));
+                    let matching = || {
+                        targets
+                            .iter()
+                            .filter(|target| Some(target.profile) == self.profile)
+                    };
+                    if !pending && !matching().any(|target| Some(target.pane) == self.pane) {
+                        self.pane = matching().next().map(|target| target.pane);
+                    }
+                    let target = matching().find(|target| Some(target.pane) == self.pane);
+                    let title = target.map_or_else(
+                        || locale.text("forward-offline"),
+                        |target| target.title.as_str().into(),
+                    );
+                    ui.add_enabled_ui(!pending && target.is_some(), |ui| {
+                        egui::ComboBox::from_id_salt("forward-pane")
+                            .width(column_width)
+                            .truncate()
+                            .selected_text(title.as_ref())
+                            .show_ui(ui, |ui| {
+                                for target in matching() {
+                                    ui.selectable_value(
+                                        &mut self.pane,
+                                        Some(target.pane),
+                                        &target.title,
+                                    );
+                                }
+                            })
+                            .response
+                            .labelled_by(label.id)
+                            .on_hover_text(title);
+                    });
+                });
+            });
+        });
+        selected_profile
+    }
+
+    fn rule(
+        &mut self,
+        ui: &mut egui::Ui,
+        locale: &Localizer,
+        profile: &SessionProfile,
+        preset: &ForwardingPreset,
+        target: Option<&Target>,
+        can_save: bool,
+    ) {
+        ui.push_id(
+            (&preset.listen, &preset.target, preset.mode.as_setting()),
+            |ui| {
+                controls::section_frame(ui).show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
+                    ui.spacing_mut().interact_size.y = 26.0;
+                    ui.horizontal_wrapped(|ui| {
+                        let mode = match preset.mode {
+                            ForwardingPresetMode::Local => "forward-local",
+                            ForwardingPresetMode::Remote => "forward-remote",
+                            ForwardingPresetMode::Dynamic => "forward-dynamic",
+                        };
+                        ui.strong(locale.text(mode));
+                        ui.weak(locale.text(if preset.enabled {
+                            "forward-auto-start"
+                        } else {
+                            "forward-manual-start"
+                        }));
+                    });
+                    ui.label(preset.label());
+                    let scope = target.is_some_and(|target| {
+                        self.live_scope
+                            .as_ref()
+                            .is_some_and(|(pane, entry)| *pane == target.pane && entry == preset)
+                    });
+                    ui.horizontal_wrapped(|ui| {
+                        if let (Some(target), Ok(rule)) = (target, parse_forwarding_preset(preset))
+                        {
+                            for (label, request) in [
+                                ("sftp-refresh", Request::Status(rule.clone())),
+                                ("forward-start", Request::Start(rule.clone())),
+                                ("forward-stop", Request::Stop(rule)),
+                            ] {
+                                let cancel_start = scope
+                                    && matches!(&request, Request::Stop(_))
+                                    && matches!(
+                                        &self.live.pending,
+                                        Some((Request::Start(_) | Request::Status(_), _))
+                                    );
+                                if ui
+                                    .add_enabled(
+                                        self.live.pending.is_none() || cancel_start,
+                                        egui::Button::new(locale.text(label)),
+                                    )
+                                    .clicked()
+                                {
+                                    self.live.send(&target.connection, request);
+                                    self.live_scope = Some((target.pane, preset.clone()));
+                                }
+                            }
+                            ui.separator();
+                        }
+                        let can_edit = can_save && self.live.pending.is_none();
+                        if ui
+                            .add_enabled(can_edit, egui::Button::new(locale.text("forward-edit")))
+                            .clicked()
+                        {
+                            self.editor = Some(Editor::Rule {
+                                profile: profile.id,
+                                original: Some(preset.clone()),
+                                fields: Fields {
+                                    mode: preset.mode,
+                                    listen: preset.listen.clone(),
+                                    target: preset.target.clone(),
+                                },
+                                enabled: preset.enabled,
+                                invalid: false,
+                            });
+                        }
+                        if ui
+                            .add_enabled(can_edit, egui::Button::new(locale.text("saved-delete")))
+                            .clicked()
+                        {
+                            self.editor = Some(Editor::Delete(profile.id, preset.clone()));
+                        }
+                    });
+                    if scope {
+                        ui.horizontal_wrapped(|ui| self.live.show(ui, locale));
+                        if self.live.pending.is_none()
+                            && self.live.error.is_none()
+                            && let Some(Ok(Status::Active(rules))) = &self.live.completed
+                        {
+                            for rule in rules {
+                                ui.label(describe(rule));
+                            }
+                        }
+                    }
+                });
+            },
+        );
     }
 }
 

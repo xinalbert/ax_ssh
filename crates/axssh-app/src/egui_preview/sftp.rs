@@ -4,6 +4,7 @@ use uuid::Uuid;
 
 use crate::connection_latency::ConnectionLatencySnapshot;
 
+use super::session::reconnect::{Action, Offer};
 use super::{color, sidebar::State, ssh_prompt::ConnectionPrompt};
 use browser::Pane;
 use directory::Side;
@@ -209,6 +210,7 @@ impl SftpView {
             return;
         };
         self.prompt.reset();
+        let bounds = ui.available_rect_before_wrap();
         let batch_id = frame.batch.as_ref().map(|batch| batch.id);
         if self.conflict_batch != batch_id {
             self.conflict_batch = batch_id;
@@ -231,9 +233,11 @@ impl SftpView {
 
         let intent = ui
             .push_id(self.id, |ui| {
+                if frame.error.is_some() {
+                    ui.disable();
+                }
                 ui.spacing_mut().item_spacing.y = 0.0;
                 for message in [
-                    frame.error.as_deref(),
                     frame.open_message.as_deref(),
                     frame
                         .location_missing
@@ -248,13 +252,6 @@ impl SftpView {
                     ui.add(egui::Label::new(message).truncate())
                         .on_hover_text(message);
                 }
-                let reconnect = frame.error.is_some()
-                    && ui
-                        .add_enabled(
-                            !session.intents.is_closed(),
-                            egui::Button::new(locale.text("sftp-reconnect")),
-                        )
-                        .clicked();
                 let recover = (!frame.recoveries.is_empty() && frame.error.is_none())
                     .then(|| {
                         ui.add_enabled_ui(transfer_idle, |ui| {
@@ -364,9 +361,7 @@ impl SftpView {
                 } else {
                     None
                 };
-                reconnect
-                    .then_some(Intent::Reconnect)
-                    .or(recover)
+                recover
                     .or(edit_intent)
                     .or(transfer)
                     .or(dropped)
@@ -374,6 +369,18 @@ impl SftpView {
                     .or(local.intent)
             })
             .inner;
+        let intent = if let Some(reason) = &frame.error {
+            let offer = if session.intents.is_closed() {
+                Offer::Unavailable
+            } else {
+                Offer::Retry
+            };
+            (super::recovery_prompt::show(ui, self.id, bounds, reason, offer, palette)
+                == Some(Action::Retry))
+            .then_some(Intent::Reconnect)
+        } else {
+            intent
+        };
         self.icons.prewarm_visible(
             &session.runtime,
             &self.repaint,

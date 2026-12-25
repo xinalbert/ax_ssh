@@ -9,6 +9,15 @@ use super::*;
 
 #[tokio::test]
 async fn preview_reconnects_telnet_on_a_new_input_channel() {
+    verify_telnet_reconnect(false).await;
+}
+
+#[tokio::test]
+async fn preview_stops_automatic_retry_and_reconnects_the_same_terminal_on_request() {
+    verify_telnet_reconnect(true).await;
+}
+
+async fn verify_telnet_reconnect(stop_automatic: bool) {
     use axssh_config::config::{ConnectionProfile, SessionProfile, SessionStore};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
@@ -52,8 +61,44 @@ async fn preview_reconnects_telnet_on_a_new_input_channel() {
         }
         let old_input = session.intents();
         first.write_all(b"first session\r\n").await.unwrap();
+        stage = "wait for first terminal output";
+        drop(session.frames.wait_for(has_first_output).await.unwrap());
         first.shutdown().await.unwrap();
         drop(first);
+        if stop_automatic {
+            stage = "wait for terminal backoff offer";
+            let backoff = loop {
+                if let Some(frame) = session.frames.borrow_and_update().as_ref()
+                    && matches!(frame.recovery, Some(reconnect::Offer::Backoff { .. }))
+                {
+                    break frame.revision;
+                }
+                session.frames.changed().await.unwrap();
+            };
+            assert!(session.recover(backoff, reconnect::Action::Stop));
+            stage = "wait for manual reconnect offer";
+            let manual = loop {
+                if let Some(frame) = session.frames.borrow_and_update().as_ref()
+                    && matches!(frame.recovery, Some(reconnect::Offer::Retry))
+                {
+                    break frame.revision;
+                }
+                session.frames.changed().await.unwrap();
+            };
+            let slot = workers.clone().try_acquire_owned().unwrap();
+            assert!(session.recover(manual, reconnect::Action::Retry));
+            stage = "wait for connection limit feedback";
+            let busy = loop {
+                if let Some(frame) = session.frames.borrow_and_update().as_ref()
+                    && matches!(frame.recovery, Some(reconnect::Offer::Busy))
+                {
+                    break frame.revision;
+                }
+                session.frames.changed().await.unwrap();
+            };
+            drop(slot);
+            assert!(session.recover(busy, reconnect::Action::Retry));
+        }
         stage = "accept reconnect";
         let (mut second, _) = listener.accept().await.unwrap();
         stage = "wait for second live frame";
@@ -66,6 +111,8 @@ async fn preview_reconnects_telnet_on_a_new_input_channel() {
             session.frames.changed().await.unwrap();
         }
         assert!(old_input.try_send(Intent::Commit("stale".into())).is_err());
+        assert!(has_first_output(&session.frames.borrow()));
+        assert!(session.workspace_text.borrow().contains("first session"));
         session
             .intents()
             .send(Intent::Commit("live".into()))
@@ -93,6 +140,15 @@ async fn preview_reconnects_telnet_on_a_new_input_channel() {
         let notice = frame.as_ref().and_then(|frame| frame.notice.as_deref());
         panic!("Telnet fixture timed out at {stage}. Last notice: {notice:?}");
     });
+}
+
+fn has_first_output(frame: &Option<Arc<Frame>>) -> bool {
+    frame.as_ref().is_some_and(|frame| {
+        frame.terminal.lines.iter().any(|line| {
+            let text: String = line.runs.iter().map(|run| run.text.as_str()).collect();
+            text.contains("first session")
+        })
+    })
 }
 
 #[cfg(unix)]

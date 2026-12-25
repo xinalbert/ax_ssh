@@ -322,6 +322,7 @@ impl TerminalView {
             .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Other, true, &self.title));
         let primary = egui::PointerButton::Primary;
         if allow_focus
+            && frame.as_ref().is_none_or(|frame| frame.recovery.is_none())
             && ui.input(|input| input.focused)
             && (std::mem::take(&mut self.focus_on_show)
                 || response.clicked_by(primary)
@@ -344,6 +345,15 @@ impl TerminalView {
                     self.id,
                     to_color(render.default_foreground),
                     color(&palette.overlay),
+                );
+            } else if self.connection.is_none() && self.profile_id.is_some() {
+                let locale = super::i18n::Localizer::current(ui.ctx());
+                ui.painter().text(
+                    rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    locale.text("tab-connecting"),
+                    FontId::monospace(13.0),
+                    to_color(render.default_foreground),
                 );
             }
             return;
@@ -493,6 +503,23 @@ impl TerminalView {
                     Stroke::new(1.0, to_color(renderer.foreground())),
                 );
             }
+        }
+        if let Some(offer) = frame.recovery {
+            if allow_focus
+                && let Some(action) = super::recovery_prompt::show(
+                    ui,
+                    self.id,
+                    rect,
+                    frame.notice.as_deref().unwrap_or_default(),
+                    offer,
+                    palette,
+                )
+                && self.session.recover(frame.revision, action)
+                && action == super::session::reconnect::Action::Retry
+            {
+                response.request_focus();
+            }
+            return;
         }
         let notice = frame.notice.clone().or_else(|| {
             let locale = super::i18n::Localizer::current(ui.ctx());
@@ -783,13 +810,7 @@ impl TerminalView {
                     font.family = FontFamily::Name(TERMINAL_BOLD_FONT.into());
                 }
                 let cell = grid.cell(row, run.column, run.cells);
-                painter.with_clip_rect(cell).text(
-                    cell.left_center(),
-                    egui::Align2::LEFT_CENTER,
-                    &run.text,
-                    font,
-                    to_color(run.foreground),
-                );
+                paint_cell_text(painter, cell, &run.text, font, to_color(run.foreground));
             }
             for run in &line.decorations {
                 if blink_on(ctx, run.blink) {
@@ -811,6 +832,35 @@ impl TerminalView {
             }
         }
     }
+}
+
+fn paint_cell_text(painter: &egui::Painter, cell: Rect, text: &str, font: FontId, color: Color32) {
+    let painter = painter.with_clip_rect(cell);
+    let galley = painter.layout_no_wrap(text.to_owned(), font, Color32::PLACEHOLDER);
+    let origin = cell.left_center() - egui::vec2(0.0, galley.size().y * 0.5);
+    let mut shape = egui::epaint::TextShape::new(origin, galley, color);
+    let ink = shape.visual_bounding_rect();
+    if ink.is_positive() && !cell.contains_rect(ink) && !text.is_ascii() {
+        // Fallback outlines may be wider or taller than the primary font's grid.
+        // Fit their painted bounds without changing the snapshot's column positions.
+        let margin = 0.5 / shape.galley.pixels_per_point;
+        let fit = cell.shrink(margin.min(cell.width().min(cell.height()) / 4.0));
+        let scale = (fit.width() / ink.width())
+            .min(fit.height() / ink.height())
+            .min(1.0);
+        let size = ink.size() * scale;
+        let top_left = egui::pos2(
+            ink.left()
+                .clamp(fit.left(), (fit.right() - size.x).max(fit.left())),
+            ink.top()
+                .clamp(fit.top(), (fit.bottom() - size.y).max(fit.top())),
+        );
+        shape.transform(egui::emath::TSTransform::new(
+            top_left.to_vec2() - ink.min.to_vec2() * scale,
+            scale,
+        ));
+    }
+    painter.add(shape);
 }
 
 #[derive(Default)]
@@ -1045,6 +1095,105 @@ mod tests {
     use super::*;
 
     #[test]
+    fn terminal_fonts_cover_unicode_samples() {
+        use std::collections::BTreeSet;
+
+        let samples: BTreeSet<_> = include_str!("terminal/unicode_samples.txt")
+            .chars()
+            .filter(|ch| !ch.is_whitespace() && *ch != '\u{fe0e}')
+            .collect();
+        let ctx = egui::Context::default();
+        super::super::configure_fonts(&ctx);
+        let mut output = ctx.run_ui(Default::default(), |_| {
+            ctx.fonts_mut(|fonts| {
+                for family in [TERMINAL_FONT, TERMINAL_BOLD_FONT, TERMINAL_EMOJI_FONT] {
+                    let mut font = fonts.fonts.font(&FontFamily::Name(family.into()));
+                    let coverage = font.characters();
+                    let missing: String = samples
+                        .iter()
+                        .filter(|ch| !coverage.contains_key(ch))
+                        .collect();
+                    assert!(missing.is_empty(), "missing in {family}: {missing}");
+                }
+            });
+        });
+        output.textures_delta.clear();
+    }
+
+    #[test]
+    fn terminal_paints_wide_ink_inside_its_assigned_cells() {
+        use axssh_terminal::terminal::TerminalModel;
+
+        let mut terminal = TerminalModel::new(40, 3, 10);
+        terminal.process("AⅻB ♥ ♝ ☣ 𝄢 🂢 ㊀ ب क ཀ".as_bytes());
+        let snapshot = terminal.snapshot();
+        let runs = &snapshot.lines[0].runs;
+        assert_eq!((runs[1].column, runs[1].cells), (1, 1));
+        assert_eq!(runs[2].column, 2);
+
+        let ctx = egui::Context::default();
+        super::super::configure_fonts(&ctx);
+        let settings = AppearanceSettings::default();
+        let renderer = TerminalRenderer::new(render_settings(
+            &settings,
+            &settings.theme.dark_palette(),
+            egui::Theme::Dark,
+        ));
+        let (session, _, _) = Session::fixture(Frame {
+            revision: 1,
+            attempt: 1,
+            terminal: snapshot.clone(),
+            links: Default::default(),
+            exited: false,
+            notice: None,
+            recovery: None,
+            paste_failure: None,
+            forwarding: Default::default(),
+            title: None,
+        });
+        let mut view = TerminalView::new(1, None, "Terminal".into(), session, None);
+        let bounds = Rect::from_min_size(Pos2::ZERO, egui::vec2(500.0, 80.0));
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(bounds),
+                ..Default::default()
+            },
+            |ui| {
+                let font = FontId::new(16.0, FontFamily::Name(TERMINAL_FONT.into()));
+                let (width, height) =
+                    ui.fonts_mut(|fonts| (fonts.glyph_width(&font, 'M'), fonts.row_height(&font)));
+                let grid = Grid {
+                    origin: bounds.min,
+                    bounds,
+                    width,
+                    height,
+                };
+                let painter = ui.painter().with_clip_rect(bounds);
+                view.paint_rows(&painter, &ctx, &snapshot, &renderer, grid, &font);
+            },
+        );
+        output.textures_delta.clear();
+        for expected in ["ⅻ", "♥", "♝", "☣", "𝄢", "🂢", "㊀", "ب", "क", "ཀ"] {
+            let (clip, shape) = output
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) if text.galley.text() == expected => {
+                        Some((shape.clip_rect, text))
+                    }
+                    _ => None,
+                })
+                .expect("expected a painted Unicode glyph");
+            let ink = shape.visual_bounding_rect();
+            assert!(ink.is_positive(), "empty ink for {expected}");
+            assert!(
+                clip.expand(0.01).contains_rect(ink),
+                "{expected} ink {ink:?} extends outside {clip:?}"
+            );
+        }
+    }
+
+    #[test]
     fn terminal_font_fallbacks_cover_symbols_han_and_emoji() {
         let ctx = egui::Context::default();
         super::super::configure_fonts(&ctx);
@@ -1082,6 +1231,48 @@ mod tests {
     }
 
     #[test]
+    fn fullwidth_slash_renders_in_two_cells_next_to_ascii() {
+        use axssh_terminal::terminal::TerminalModel;
+
+        let mut terminal = TerminalModel::new(30, 3, 10);
+        terminal.process("LDLR／PCSK9\r\n\x1b[1;31mOSMR／JAK1".as_bytes());
+        let snapshot = terminal.snapshot();
+
+        let ctx = egui::Context::default();
+        super::super::configure_fonts(&ctx);
+        let mut output = ctx.run_ui(Default::default(), |_| {
+            ctx.fonts_mut(|fonts| {
+                for (row, suffix, bold) in [(0, "PCSK9", false), (1, "JAK1", true)] {
+                    let [_, slash, right, ..] = snapshot.lines[row].runs.as_slice() else {
+                        panic!("missing terminal runs for row {row}");
+                    };
+                    assert_eq!(slash.text, "／");
+                    assert_eq!((slash.column, slash.cells), (4, 2));
+                    assert_eq!(slash.style.bold, bold);
+                    assert_eq!(right.column, 6);
+                    assert!(right.text.starts_with(suffix));
+
+                    let family = if bold {
+                        TERMINAL_BOLD_FONT
+                    } else {
+                        TERMINAL_FONT
+                    };
+                    let font = FontId::new(16.0, FontFamily::Name(family.into()));
+                    let cell_width = fonts.glyph_width(&font, 'M');
+                    for character in ['／', '＼', '＃', '％', 'Ｌ'] {
+                        let width = fonts.glyph_width(&font, character);
+                        assert!(
+                            width > cell_width && width <= 2.0 * cell_width + 1.0,
+                            "{character} must fit a two-cell span in {family}, got {width}"
+                        );
+                    }
+                }
+            });
+        });
+        output.textures_delta.clear();
+    }
+
+    #[test]
     fn ime_candidate_anchor_follows_the_focused_terminal_cursor() {
         use axssh_terminal::terminal::TerminalModel;
         use egui::{Event, ImeEvent, RawInput, pos2, vec2};
@@ -1100,6 +1291,7 @@ mod tests {
             links: Default::default(),
             exited: false,
             notice: None,
+            recovery: None,
             paste_failure: None,
             forwarding: Default::default(),
             title: None,

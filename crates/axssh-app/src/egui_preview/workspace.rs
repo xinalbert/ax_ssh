@@ -291,13 +291,14 @@ impl Workspace {
             active_tab_id: self
                 .views
                 .iter()
-                .filter(|tab| !matches!(tab.view, TabView::Forwarding(_)))
+                .filter(|tab| {
+                    !matches!(tab.view, TabView::Forwarding(_) | TabView::ProfileEditor(_))
+                })
                 .find(|tab| Some(tab.id) == self.active)
                 .or_else(|| {
-                    self.views
-                        .iter()
-                        .rev()
-                        .find(|tab| !matches!(tab.view, TabView::Forwarding(_)))
+                    self.views.iter().rev().find(|tab| {
+                        !matches!(tab.view, TabView::Forwarding(_) | TabView::ProfileEditor(_))
+                    })
                 })
                 .map(|tab| self.checkpoint_tab_id(tab)),
             ..Default::default()
@@ -371,7 +372,7 @@ impl Workspace {
                         snapshot.kind = "settings".into();
                         snapshot.title = "Settings".into();
                     }
-                    TabView::Forwarding(_) => return,
+                    TabView::Forwarding(_) | TabView::ProfileEditor(_) => return,
                     TabView::Terminal(_) => unreachable!(),
                 }
                 window.tab_ids.push(snapshot.id);

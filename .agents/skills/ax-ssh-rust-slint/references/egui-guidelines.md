@@ -31,6 +31,10 @@
   actions and scope asynchronous results to the originating tab or attempt.
   Cancel and retire the worker when its view closes, including pending trust
   and credential prompts.
+- Draw recovery controls within the affected terminal pane or SFTP tab. Bind
+  retry decisions to the displayed recovery state. Keep terminal input queues
+  specific to a single live attempt so input from the old session cannot reach
+  the replacement.
 - Keep terminal resizing, selection, cursor, and IME geometry on the same
   character grid. Reuse the domain snapshots and input encoders. When
   snapshots are coalesced, compare the saved row identities or revisions with
@@ -38,11 +42,23 @@
 - Install the production font definitions in offscreen fixtures that draw a
   terminal pane. Test visible glyphs at their actual cell widths. In epaint
   0.36.2, `has_glyph` can reject a glyph whose face also supplies the
-  replacement glyph. The font regression checks the requested glyph advances
-  and the mesh of a joined Emoji sequence.
+  replacement glyph. Check the configured cmap coverage separately from the
+  painted mesh. A fallback glyph may have a valid cmap entry and still be
+  clipped by the primary font's cell dimensions. Keep the snapshot's cell
+  positions and fit overflowing ink in the view. Include supplementary-plane
+  characters, joined Emoji, and fullwidth punctuation such as `／` (U+FF0F)
+  in regressions.
 - Prefer keyboard-accessible controls and readable labels. Verify the native
   focus and shortcut path before opening or dismissing a modal. Keep secret
   edit buffers transient and clear widget undo state for secret fields.
+- When a form moves inputs between columns and stacked rows, derive the
+  field scopes from the same parent ID in both layouts. The profile editor
+  regression verifies that the focused field keeps its ID on resize.
+- Allocate an explicit row height for right-aligned modal actions.
+  `Ui::with_layout` with vertical centering can reuse the previous modal's
+  available height and leave a short confirmation stretched. The controls
+  regression verifies that the footer stays next to the body when the same
+  modal ID previously held taller content.
 
 ## Migration Checks
 

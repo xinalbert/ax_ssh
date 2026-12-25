@@ -4,8 +4,7 @@ use std::{path::PathBuf, sync::Arc};
 
 use anyhow::{Context, Result, ensure};
 use axssh_config::config::{
-    ConfigStore, OpenSshImport, SessionProfile, SessionStore, SftpTransferPolicy,
-    read_openssh_import,
+    ConfigStore, OpenSshImport, SessionProfile, SessionStore, read_openssh_import,
 };
 use axssh_config::credentials::CredentialStore;
 use axssh_transport::serial::{SerialPortDescriptor, discover_serial_ports};
@@ -18,6 +17,7 @@ use zeroize::Zeroizing;
 use super::controls::{self, DialogAction};
 use super::sidebar::{Management, Sidebar};
 use super::system_detection::Detection;
+use super::{Tab, TabView};
 use crate::credential_tasks::{
     PasswordChange, remove_password, vault_password_for_save, write_password,
 };
@@ -29,8 +29,9 @@ use crate::session_transfer::{
 
 mod editor;
 mod openssh;
+mod profile_tab;
 
-use editor::ProfileEditor;
+pub(super) use profile_tab::{EditorAvailability, ProfileTab};
 
 pub(super) struct SavedSessions {
     config: ConfigStore,
@@ -44,7 +45,19 @@ pub(super) struct SavedSessions {
 
 struct Pending {
     result: oneshot::Receiver<Result<Outcome>>,
-    show_progress: bool,
+    progress: Progress,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Progress {
+    Dialog,
+    Background,
+    Editor(u64),
+}
+
+pub(super) struct SaveCompletion {
+    pub(super) editor: Option<u64>,
+    pub(super) connect: Option<SessionProfile>,
 }
 
 enum Dialog {
@@ -53,11 +66,13 @@ enum Dialog {
         name: String,
     },
     DeleteGroup(String),
-    Server(Box<ProfileEditor>),
-    DeleteServer(Box<SessionProfile>),
+    DeleteServer {
+        profile: Box<SessionProfile>,
+        credential_cleanup_failed: bool,
+    },
 }
 
-enum EditorAction {
+pub(super) enum EditorAction {
     Confirm { connect: bool },
     Cancel,
     DiscoverSerial,
@@ -77,7 +92,10 @@ enum Operation {
         password: Option<Zeroizing<String>>,
         connect: bool,
     },
-    RemoveServer(Box<SessionProfile>),
+    RemoveServer {
+        expected: Box<SessionProfile>,
+        preserve_credentials: bool,
+    },
     CopyGroup(String),
     CopyServer(Uuid),
     ImportClipboard(String),
@@ -93,6 +111,7 @@ enum Outcome {
         sidebar: Box<Sidebar>,
         connect: Option<Uuid>,
     },
+    DeleteCredentialCleanupFailed,
     Clipboard(String),
     SystemsSaved(Option<Box<Sidebar>>),
     SerialPorts(Vec<SerialPortDescriptor>),
@@ -227,15 +246,14 @@ impl SavedSessions {
                 name,
             },
             Management::DeleteGroup(name) => Dialog::DeleteGroup(name),
-            Management::NewServer(group) => Dialog::Server(Box::new(ProfileEditor::new(group))),
-            Management::EditServer(id) | Management::DeleteServer(id) => {
+            Management::NewServer(_) | Management::EditServer(_) => return,
+            Management::DeleteServer(id) => {
                 let Some(profile) = sidebar.profile(id) else {
                     return;
                 };
-                if matches!(action, Management::EditServer(_)) {
-                    Dialog::Server(Box::new(ProfileEditor::edit(profile)))
-                } else {
-                    Dialog::DeleteServer(Box::new(profile.clone()))
+                Dialog::DeleteServer {
+                    profile: Box::new(profile.clone()),
+                    credential_cleanup_failed: false,
                 }
             }
             Management::CopyGroup(name) => {
@@ -303,6 +321,22 @@ impl SavedSessions {
         runtime: &Handle,
         credential_access: &Arc<Semaphore>,
     ) {
+        let progress = if matches!(operation, Operation::SaveSystems(_)) {
+            Progress::Background
+        } else {
+            Progress::Dialog
+        };
+        self.submit_with_progress(operation, progress, ctx, runtime, credential_access);
+    }
+
+    fn submit_with_progress(
+        &mut self,
+        operation: Operation,
+        progress: Progress,
+        ctx: &egui::Context,
+        runtime: &Handle,
+        credential_access: &Arc<Semaphore>,
+    ) {
         let config = self.config.clone();
         let ctx = ctx.clone();
         let access = operation
@@ -311,7 +345,7 @@ impl SavedSessions {
         let (send, receive) = oneshot::channel();
         self.pending = Some(Pending {
             result: receive,
-            show_progress: !matches!(operation, Operation::SaveSystems(_)),
+            progress,
         });
         self.error = None;
         runtime.spawn(async move {
@@ -343,17 +377,34 @@ impl SavedSessions {
         });
     }
 
+    pub(super) fn editor_busy(&self, id: u64) -> bool {
+        self.pending
+            .as_ref()
+            .is_some_and(|pending| pending.progress == Progress::Editor(id))
+    }
+
     pub(super) fn poll(
         &mut self,
         sidebar: &mut Sidebar,
+        tabs: &mut [Tab],
         ctx: &egui::Context,
-    ) -> Option<SessionProfile> {
+    ) -> Option<SaveCompletion> {
         let pending = self.pending.as_mut()?;
         let result = match pending.result.try_recv() {
             Ok(result) => result,
             Err(oneshot::error::TryRecvError::Empty) => return None,
             Err(error) => Err(error).context("saved-session operation ended early"),
         };
+        let editor = match pending.progress {
+            Progress::Editor(id) => Some(id),
+            _ => None,
+        };
+        let editor_view = editor.and_then(|id| {
+            tabs.iter_mut().find_map(|tab| match &mut tab.view {
+                TabView::ProfileEditor(view) if tab.id == id => Some(view.as_mut()),
+                _ => None,
+            })
+        });
         self.pending = None;
         match result {
             Ok(Outcome::OpenSshPreview(preview)) => {
@@ -379,15 +430,8 @@ impl SavedSessions {
                 }
             }
             Ok(Outcome::SerialPorts(ports)) => {
-                if let Some(Dialog::Server(editor)) = &mut self.dialog {
-                    if ports.is_empty() {
-                        self.error = Some(
-                            super::i18n::Localizer::current(ctx)
-                                .text("saved-serial-no-ports")
-                                .into_owned(),
-                        );
-                    }
-                    editor.set_serial_ports(ports);
+                if let Some(editor) = editor_view {
+                    editor.set_serial_ports(ctx, ports);
                 }
             }
             Ok(Outcome::Clipboard(text)) => {
@@ -400,7 +444,19 @@ impl SavedSessions {
             }) => {
                 self.dialog = None;
                 sidebar.replace_profiles(*updated, ctx);
-                return sidebar.profile(connect?).cloned();
+                return Some(SaveCompletion {
+                    editor,
+                    connect: connect.and_then(|id| sidebar.profile(id).cloned()),
+                });
+            }
+            Ok(Outcome::DeleteCredentialCleanupFailed) => {
+                if let Some(Dialog::DeleteServer {
+                    credential_cleanup_failed,
+                    ..
+                }) = &mut self.dialog
+                {
+                    *credential_cleanup_failed = true;
+                }
             }
             Ok(Outcome::InvalidImport) => {
                 self.dialog = None;
@@ -410,7 +466,13 @@ impl SavedSessions {
                         .into_owned(),
                 );
             }
-            Err(error) => self.error = Some(format!("{error:#}")),
+            Err(error) => {
+                if let Some(editor) = editor_view {
+                    editor.set_error(format!("{error:#}"));
+                } else {
+                    self.error = Some(format!("{error:#}"));
+                }
+            }
         }
         None
     }
@@ -428,19 +490,19 @@ impl SavedSessions {
         ctx: &egui::Context,
         runtime: &Handle,
         credential_access: &Arc<Semaphore>,
-        sidebar: &Sidebar,
-        can_connect: bool,
-        default_sftp_limits: SftpTransferPolicy,
     ) {
         let locale = super::i18n::Localizer::current(ctx);
         let backdrop = egui::Color32::from_black_alpha(100);
         let id = egui::Id::new("saved-session-dialog");
         if let Some(pending) = &self.pending {
-            if !pending.show_progress {
+            if pending.progress == Progress::Background {
                 return;
             }
             if ctx.input(|input| input.viewport().close_requested()) {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            }
+            if matches!(pending.progress, Progress::Editor(_)) {
+                return;
             }
             let (title, message) = match &self.openssh {
                 Some(openssh::Dialog::Select(selection)) => (
@@ -451,7 +513,12 @@ impl SavedSessions {
                         "openssh-reading"
                     },
                 ),
-                _ => ("saved-sessions", "saved-applying"),
+                _ => (
+                    self.dialog
+                        .as_ref()
+                        .map_or("saved-sessions", Dialog::title_message),
+                    "saved-applying",
+                ),
             };
             controls::dialog(ctx, id, locale.text(title), backdrop, |ui| {
                 ui.horizontal(|ui| {
@@ -501,36 +568,43 @@ impl SavedSessions {
             return;
         };
         let focus_name = std::mem::take(&mut self.focus_name);
+        let mut profile_only = None;
         let response = controls::dialog(
             ctx,
             id,
             locale.text(dialog.title_message()),
             backdrop,
             |ui| {
-                let discover = egui::ScrollArea::vertical()
-                    .max_height((ctx.content_rect().height() - 136.0).max(72.0))
-                    .show(ui, |ui| {
-                        let discover = dialog.fields(ui, sidebar, focus_name, default_sftp_limits);
-                        if let Some(error) = &self.error {
-                            ui.colored_label(ui.visuals().error_fg_color, error);
-                        }
-                        discover
-                    })
-                    .inner;
-                dialog
-                    .actions(ui, can_connect)
-                    .or(discover.then_some(EditorAction::DiscoverSerial))
+                dialog.fields(ui, focus_name);
+                if let Some(error) = &self.error {
+                    ui.colored_label(ui.visuals().error_fg_color, error);
+                }
+                if let Dialog::DeleteServer {
+                    profile,
+                    credential_cleanup_failed: true,
+                } = dialog
+                    && ui
+                        .button(locale.text("saved-delete-profile-only"))
+                        .clicked()
+                {
+                    profile_only = Some(Operation::RemoveServer {
+                        expected: profile.clone(),
+                        preserve_credentials: true,
+                    });
+                }
+                controls::dialog_actions(ui, &locale.text(dialog.confirm_message()), true)
             },
         );
+        if let Some(operation) = profile_only {
+            self.submit(operation, ctx, runtime, credential_access);
+            return;
+        }
         match response.inner {
-            Some(EditorAction::Confirm { connect }) => match dialog.operation(connect) {
-                Ok(operation) => self.submit(operation, ctx, runtime, credential_access),
-                Err(error) => self.error = Some(error.to_string()),
-            },
-            Some(EditorAction::Cancel) => self.cancel(),
-            Some(EditorAction::DiscoverSerial) => {
-                self.submit(Operation::DiscoverSerial, ctx, runtime, credential_access)
+            Some(DialogAction::Confirm) => {
+                let operation = dialog.operation();
+                self.submit(operation, ctx, runtime, credential_access);
             }
+            Some(DialogAction::Cancel) => self.cancel(),
             None if response.should_close() => self.cancel(),
             None => {}
         }
@@ -549,57 +623,18 @@ impl Dialog {
             Self::Group { previous: None, .. } => "shortcut-new-group",
             Self::Group { .. } => "sidebar-rename-group",
             Self::DeleteGroup(_) => "sidebar-delete-group",
-            Self::Server(editor) if editor.expected.is_none() => "shortcut-new-server",
-            Self::Server(_) => "sidebar-edit-server",
-            Self::DeleteServer(_) => "sidebar-delete-server",
+            Self::DeleteServer { .. } => "sidebar-delete-server",
         }
     }
 
     fn confirm_message(&self) -> &'static str {
         match self {
-            Self::DeleteGroup(_) | Self::DeleteServer(_) => "saved-delete",
+            Self::DeleteGroup(_) | Self::DeleteServer { .. } => "saved-delete",
             _ => "settings-save",
         }
     }
 
-    fn actions(&self, ui: &mut egui::Ui, can_connect: bool) -> Option<EditorAction> {
-        let locale = super::i18n::Localizer::current(ui.ctx());
-        let confirm = locale.text(self.confirm_message());
-        if !matches!(self, Self::Server(editor) if editor.expected.is_none()) {
-            return controls::dialog_actions(ui, &confirm, true).map(|action| match action {
-                DialogAction::Confirm => EditorAction::Confirm { connect: false },
-                DialogAction::Cancel => EditorAction::Cancel,
-            });
-        }
-
-        controls::dialog_footer(ui, |ui| {
-            let save = controls::primary_button(ui, true, &confirm);
-            let connect = ui
-                .add_enabled(
-                    can_connect,
-                    egui::Button::new(locale.text("saved-save-and-connect")),
-                )
-                .on_disabled_hover_text(locale.text("sidebar-tab-limit"));
-            let cancel = ui.button(locale.text("settings-cancel"));
-            if save.clicked() {
-                Some(EditorAction::Confirm { connect: false })
-            } else if connect.clicked() {
-                Some(EditorAction::Confirm { connect: true })
-            } else if cancel.clicked() {
-                Some(EditorAction::Cancel)
-            } else {
-                None
-            }
-        })
-    }
-
-    fn fields(
-        &mut self,
-        ui: &mut egui::Ui,
-        sidebar: &Sidebar,
-        focus_name: bool,
-        default_sftp_limits: SftpTransferPolicy,
-    ) -> bool {
+    fn fields(&mut self, ui: &mut egui::Ui, focus_name: bool) {
         let locale = super::i18n::Localizer::current(ui.ctx());
         match self {
             Self::Group { name, .. } => {
@@ -608,21 +643,26 @@ impl Dialog {
                     name.request_focus();
                 }
             }
-            Self::Server(editor) => {
-                return editor.fields(ui, sidebar, focus_name, default_sftp_limits);
-            }
             Self::DeleteGroup(name) => {
                 ui.label(locale.with(
                     "saved-delete-group-confirm",
                     [("name", name.as_str().into())],
                 ));
             }
-            Self::DeleteServer(profile) => {
+            Self::DeleteServer {
+                profile,
+                credential_cleanup_failed,
+            } => {
                 ui.label(locale.with(
                     "saved-delete-server-confirm",
                     [("name", profile.name.as_str().into())],
                 ));
-                if profile
+                if *credential_cleanup_failed {
+                    ui.colored_label(
+                        ui.visuals().error_fg_color,
+                        locale.text("saved-delete-password-failed"),
+                    );
+                } else if profile
                     .ssh()
                     .is_some_and(|ssh| ssh.credential_storage.is_some())
                 {
@@ -630,24 +670,20 @@ impl Dialog {
                 }
             }
         }
-        false
     }
 
-    fn operation(&mut self, connect: bool) -> Result<Operation> {
-        Ok(match self {
+    fn operation(&self) -> Operation {
+        match self {
             Self::Group { previous, name } => Operation::SaveGroup {
                 previous: previous.clone(),
                 name: name.clone(),
             },
             Self::DeleteGroup(name) => Operation::RemoveGroup(name.clone()),
-            Self::Server(editor) => Operation::SaveServer {
-                expected: editor.expected.clone(),
-                profile: Box::new(editor.profile()?),
-                password: editor.take_password(),
-                connect,
+            Self::DeleteServer { profile, .. } => Operation::RemoveServer {
+                expected: profile.clone(),
+                preserve_credentials: false,
             },
-            Self::DeleteServer(profile) => Operation::RemoveServer(profile.clone()),
-        })
+        }
     }
 }
 
@@ -664,7 +700,10 @@ impl Operation {
 
     fn credential_to_remove(&self) -> Option<&SessionProfile> {
         let profile = match self {
-            Self::RemoveServer(profile) => profile,
+            Self::RemoveServer {
+                expected,
+                preserve_credentials: false,
+            } => expected,
             Self::SaveServer {
                 expected: Some(previous),
                 profile,
@@ -779,12 +818,15 @@ impl Operation {
                     },
                 )?)
             } else if let Some((id, storage, generated_key)) = remove_credential {
-                Some(remove_password(
-                    credential_store()?,
-                    id,
-                    storage,
-                    generated_key,
-                )?)
+                let removal = credential_store()
+                    .and_then(|store| remove_password(store, id, storage, generated_key));
+                match removal {
+                    Err(error) if matches!(self, Self::RemoveServer { .. }) => {
+                        tracing::warn!(%error, "could not remove credentials for saved server");
+                        return Ok(Outcome::DeleteCredentialCleanupFailed);
+                    }
+                    result => Some(result?),
+                }
             } else {
                 None
             };
@@ -868,7 +910,7 @@ impl Operation {
                 );
                 store.upsert(profile.as_ref().clone());
             }
-            Self::RemoveServer(expected) => {
+            Self::RemoveServer { expected, .. } => {
                 ensure!(
                     find_profile(store, expected.id) == Some(expected),
                     "saved server changed before deletion"

@@ -314,10 +314,7 @@ impl TerminalView {
                                     self.selection = None;
                                 }
                             } else {
-                                crate::egui_preview::shortcuts::request_paste(
-                                    ui.ctx(),
-                                    response.id,
-                                );
+                                self.paste_from_clipboard(None);
                             }
                         }
                         if pressed_button == PointerButton::Primary

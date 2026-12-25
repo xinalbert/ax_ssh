@@ -211,6 +211,7 @@ impl Job {
         lifetime: &watch::Sender<T>,
         wake_ui: &impl Fn(),
     ) -> Result<Connection, ConnectError> {
+        self.publish(Status::Working("ssh-check-host-key"), wake_ui);
         let result = self.connect_inner(target, lifetime, wake_ui).await;
         self.publish(Status::Done, wake_ui);
         result

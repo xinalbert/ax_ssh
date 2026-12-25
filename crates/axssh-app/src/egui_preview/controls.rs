@@ -68,6 +68,52 @@ pub(super) fn apply_theme(style: &mut egui::Style, palette: &ThemePalette) {
     style.spacing.interact_size.y = 22.0;
 }
 
+pub(super) fn tab_page<R>(
+    ui: &mut egui::Ui,
+    id: &'static str,
+    max_width: f32,
+    body: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    egui::ScrollArea::vertical()
+        .id_salt(id)
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            let gutter = if ui.available_width() < 480.0 { 12 } else { 24 };
+            egui::Frame::new()
+                .inner_margin(egui::Margin::symmetric(gutter, 24))
+                .show(ui, |ui| {
+                    let width = ui.available_width().clamp(1.0, max_width);
+                    ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(width, 0.0),
+                            egui::Layout::top_down(egui::Align::Min),
+                            |ui| {
+                                ui.set_width(width);
+                                body(ui)
+                            },
+                        )
+                        .inner
+                    })
+                    .inner
+                })
+                .inner
+        })
+        .inner
+}
+
+pub(super) fn section_frame(ui: &egui::Ui) -> egui::Frame {
+    let visuals = ui.visuals();
+    egui::Frame::new()
+        .fill(
+            visuals
+                .extreme_bg_color
+                .lerp_to_gamma(visuals.panel_fill, 0.7),
+        )
+        .stroke(visuals.widgets.noninteractive.bg_stroke)
+        .corner_radius(10.0)
+        .inner_margin(16)
+}
+
 pub(super) fn primary_button(ui: &mut egui::Ui, enabled: bool, label: &str) -> egui::Response {
     ui.scope(|ui| {
         let visuals = ui.visuals_mut();
@@ -150,13 +196,18 @@ pub(super) fn dialog_actions_with_cancel(
     })
 }
 
-pub(super) fn dialog_footer<T>(ui: &mut egui::Ui, buttons: impl FnOnce(&mut egui::Ui) -> T) -> T {
+fn dialog_footer<T>(ui: &mut egui::Ui, buttons: impl FnOnce(&mut egui::Ui) -> T) -> T {
+    const BUTTON_HEIGHT: f32 = 30.0;
     ui.separator();
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-        ui.spacing_mut().interact_size.y = 30.0;
-        ui.spacing_mut().button_padding.x = 12.0;
-        buttons(ui)
-    })
+    ui.allocate_ui_with_layout(
+        egui::vec2(ui.available_width(), BUTTON_HEIGHT),
+        egui::Layout::right_to_left(egui::Align::Center),
+        |ui| {
+            ui.spacing_mut().interact_size.y = BUTTON_HEIGHT;
+            ui.spacing_mut().button_padding.x = 12.0;
+            buttons(ui)
+        },
+    )
     .inner
 }
 
@@ -207,6 +258,47 @@ mod tests {
         assert_eq!(focused_rect, rect);
         assert!((editing_center - idle_center).abs() <= 1.0);
         assert!((ime.unwrap().cursor_rect.center().y - editing_center).abs() <= 1.0);
+    }
+
+    #[test]
+    fn dialog_footer_height_follows_its_buttons_in_a_tall_viewport() {
+        let ctx = egui::Context::default();
+        let mut previous_height: Option<f32> = None;
+        for height in [360.0, 1360.0] {
+            let viewport = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, height));
+            let id = egui::Id::new("saved-session-test");
+            let backdrop = Color32::from_black_alpha(100);
+            let input = || egui::RawInput {
+                screen_rect: Some(viewport),
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input(), |ui| {
+                dialog(ui.ctx(), id, "Previous dialog", backdrop, |ui| {
+                    ui.add_space(height - 100.0);
+                });
+            });
+            output.textures_delta.clear();
+            // The modal should shrink immediately and stay compact on subsequent frames.
+            for _ in 0..3 {
+                let mut output = ctx.run_ui(input(), |ui| {
+                    let modal = dialog(ui.ctx(), id, "Delete Server", backdrop, |ui| {
+                        let body = ui.label("Delete the saved server?").rect;
+                        let button =
+                            dialog_footer(ui, |ui| primary_button(ui, true, "Delete")).rect;
+                        (body, button)
+                    });
+                    let (body, button) = modal.inner;
+                    assert!(button.top() - body.bottom() < 40.0, "{body:?} {button:?}");
+                    let modal_height = modal.response.rect.height();
+                    assert!(modal_height < 160.0, "modal height: {modal_height}");
+                    if let Some(previous) = previous_height {
+                        assert!((modal_height - previous).abs() <= 1.0);
+                    }
+                    previous_height = Some(modal_height);
+                });
+                output.textures_delta.clear();
+            }
+        }
     }
 
     #[test]

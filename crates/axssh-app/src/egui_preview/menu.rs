@@ -737,13 +737,7 @@ impl super::Workspace {
                     _ => Some(Management::NewServer(String::new())),
                 };
                 if let Some(action) = action {
-                    self.saved_sessions.activate(
-                        action,
-                        &self.sidebar,
-                        ctx,
-                        &self.runtime,
-                        &self.credential_access,
-                    );
+                    self.manage_saved_session(ctx, action);
                 }
             }
             ImportSessions => self.saved_sessions.request_import(ctx),
@@ -871,7 +865,9 @@ impl super::Workspace {
         let kind = match tab.view {
             super::TabView::Terminal(_) => super::Kind::Sftp,
             super::TabView::Sftp(_) => super::Kind::Terminal,
-            super::TabView::Settings(_) | super::TabView::Forwarding(_) => return None,
+            super::TabView::Settings(_)
+            | super::TabView::Forwarding(_)
+            | super::TabView::ProfileEditor(_) => return None,
         };
         Some((id, kind))
     }

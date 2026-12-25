@@ -342,6 +342,7 @@ fn title<'a>(tab: &'a Tab, locale: &'a Localizer) -> Cow<'a, str> {
         }
         TabView::Sftp(view) => view.title().into(),
         TabView::Settings(_) => locale.text("settings"),
+        TabView::ProfileEditor(view) => view.title(locale),
         TabView::Forwarding(_) => locale.text("forward-manager"),
     }
 }
@@ -350,7 +351,7 @@ fn show_tab(tab: &mut Tab, ui: &mut Ui, appearance: &AppearanceSettings, palette
     match &mut tab.view {
         TabView::Terminal(view) => view.show(ui, appearance, palette),
         TabView::Sftp(view) => view.show(ui, palette),
-        TabView::Settings(_) | TabView::Forwarding(_) => {}
+        TabView::Settings(_) | TabView::Forwarding(_) | TabView::ProfileEditor(_) => {}
     }
 }
 

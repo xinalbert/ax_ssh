@@ -2,10 +2,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result, ensure};
 use axssh_config::config::{
-    AuthMethod, MAX_HOST_CHARS, MAX_PRIVATE_KEY_PATH_CHARS, MAX_SESSION_NAME_CHARS,
-    MAX_SFTP_PER_TAB_TRANSFERS, MAX_SFTP_RATE_LIMIT_MIB_PER_SECOND, MAX_USERNAME_CHARS,
-    MIN_SFTP_PER_TAB_TRANSFERS, SessionProfile, SessionProtocol, SftpTransferPolicy,
-    X11ForwardingMode,
+    AuthMethod, SessionProfile, SessionProtocol, SftpTransferPolicy, X11ForwardingMode,
 };
 use axssh_transport::serial::SerialPortDescriptor;
 use base64::{Engine as _, engine::general_purpose::STANDARD_NO_PAD};
@@ -16,6 +13,8 @@ use super::super::controls;
 use super::Sidebar;
 
 mod direct;
+mod form;
+mod private_keys;
 use direct::DirectEditor;
 
 pub(super) struct ProfileEditor {
@@ -33,6 +32,7 @@ struct SshEditor {
     username: String,
     auth: Auth,
     private_key: String,
+    private_keys: private_keys::Options,
     has_password: bool,
     clear_password: bool,
     password: Zeroizing<String>,
@@ -82,6 +82,7 @@ impl ProfileEditor {
                 username: String::new(),
                 auth: Auth::Password,
                 private_key: String::new(),
+                private_keys: Default::default(),
                 has_password: false,
                 clear_password: false,
                 password: Zeroizing::default(),
@@ -109,6 +110,7 @@ impl ProfileEditor {
                 username: ssh.username.clone(),
                 auth,
                 private_key,
+                private_keys: Default::default(),
                 has_password: ssh.credential_storage.is_some(),
                 clear_password: false,
                 password: Zeroizing::default(),
@@ -132,161 +134,6 @@ impl ProfileEditor {
             protocol: profile.protocol(),
             direct: DirectEditor::from_profile(profile),
         }
-    }
-
-    pub(super) fn fields(
-        &mut self,
-        ui: &mut egui::Ui,
-        sidebar: &Sidebar,
-        focus_name: bool,
-        default_limits: SftpTransferPolicy,
-    ) -> bool {
-        let locale = crate::egui_preview::i18n::Localizer::current(ui.ctx());
-        let name = field(
-            ui,
-            &locale.text("file-name"),
-            &mut self.name,
-            MAX_SESSION_NAME_CHARS,
-        );
-        if focus_name {
-            name.request_focus();
-        }
-        ui.label(locale.text("saved-group"));
-        egui::ComboBox::from_id_salt("server-group")
-            .selected_text(if self.group.is_empty() {
-                locale.text("sidebar-ungrouped")
-            } else {
-                self.group.as_str().into()
-            })
-            .show_ui(ui, |ui| {
-                ui.selectable_value(
-                    &mut self.group,
-                    String::new(),
-                    locale.text("sidebar-ungrouped"),
-                );
-                for name in sidebar.named_groups() {
-                    ui.selectable_value(&mut self.group, name.to_owned(), name);
-                }
-            });
-        if self.expected.is_none() {
-            let protocol = self.protocol;
-            let label = ui.label(locale.text("saved-protocol"));
-            egui::ComboBox::from_id_salt("server-protocol")
-                .selected_text(direct::protocol_label(&locale, self.protocol))
-                .show_ui(ui, |ui| {
-                    for protocol in [
-                        SessionProtocol::Ssh,
-                        SessionProtocol::Telnet,
-                        SessionProtocol::Serial,
-                    ] {
-                        ui.selectable_value(
-                            &mut self.protocol,
-                            protocol,
-                            direct::protocol_label(&locale, protocol),
-                        );
-                    }
-                })
-                .response
-                .labelled_by(label.id);
-            if protocol != self.protocol {
-                self.direct = DirectEditor::new(self.protocol);
-                if let Some(ssh) = &mut self.ssh {
-                    ssh.password = Zeroizing::default();
-                }
-            }
-        }
-        if let Some(direct) = &mut self.direct {
-            return direct.fields(ui, &locale);
-        }
-        if let Some(ssh) = &mut self.ssh {
-            let host = field(
-                ui,
-                &locale.text("saved-host"),
-                &mut ssh.host,
-                MAX_HOST_CHARS,
-            );
-            let port = field(ui, &locale.text("saved-port"), &mut ssh.port, 5);
-            let username = field(
-                ui,
-                &locale.text("saved-username"),
-                &mut ssh.username,
-                MAX_USERNAME_CHARS,
-            );
-            if host.changed() || port.changed() || username.changed() {
-                ssh.forward_agent = false;
-                ssh.password = Zeroizing::default();
-            }
-            if host.changed() || port.changed() {
-                ssh.host_key.clear();
-                ssh.host_key_edited = false;
-            }
-            ui.label(locale.text("saved-authentication"));
-            egui::ComboBox::from_id_salt("server-authentication")
-                .selected_text(locale.text(ssh.auth.message()))
-                .show_ui(ui, |ui| {
-                    for auth in [Auth::Password, Auth::PrivateKey, Auth::Agent] {
-                        ui.selectable_value(&mut ssh.auth, auth, locale.text(auth.message()));
-                    }
-                });
-            if ssh.auth == Auth::PrivateKey {
-                field(
-                    ui,
-                    &locale.text("saved-key-path"),
-                    &mut ssh.private_key,
-                    MAX_PRIVATE_KEY_PATH_CHARS,
-                );
-            }
-            if ssh.has_password {
-                ui.checkbox(&mut ssh.clear_password, locale.text("saved-clear-password"));
-            }
-            if ssh.auth == Auth::Password && !ssh.clear_password {
-                let label = ui.label(locale.text("saved-password-on-save"));
-                let mut output = controls::text_input(&mut *ssh.password)
-                    .password(true)
-                    .desired_width(f32::INFINITY)
-                    .char_limit(4096)
-                    .show(ui);
-                output.state.clear_undoer();
-                output.state.store(ui.ctx(), output.response.id);
-                (*output.response).clone().labelled_by(label.id);
-            } else {
-                ssh.password = Zeroizing::default();
-            }
-            ssh.host_key_edited |= field(
-                ui,
-                &locale.text("saved-host-key-fingerprint"),
-                &mut ssh.host_key,
-                64,
-            )
-            .on_hover_text(locale.description("saved-host-key-fingerprint"))
-            .changed();
-            let label = ui.label(locale.text("saved-x11-forwarding"));
-            egui::ComboBox::from_id_salt("server-x11-forwarding")
-                .selected_text(locale.text(x11_message(ssh.x11_forwarding)))
-                .show_ui(ui, |ui| {
-                    for mode in [
-                        X11ForwardingMode::Off,
-                        X11ForwardingMode::Untrusted,
-                        X11ForwardingMode::Trusted,
-                    ] {
-                        ui.selectable_value(
-                            &mut ssh.x11_forwarding,
-                            mode,
-                            locale.text(x11_message(mode)),
-                        );
-                    }
-                })
-                .response
-                .labelled_by(label.id);
-            let help = locale.description("saved-forward-agent");
-            ui.checkbox(&mut ssh.forward_agent, locale.text("saved-forward-agent"))
-                .on_hover_text(help.as_ref());
-            if ssh.forward_agent {
-                ui.label(egui::RichText::new(help).small());
-            }
-            ssh.sftp.fields(ui, &locale, default_limits);
-        }
-        false
     }
 
     pub(super) fn set_serial_ports(&mut self, ports: Vec<SerialPortDescriptor>) {
@@ -384,76 +231,6 @@ fn profile_fingerprint(text: &str) -> Result<Option<String>> {
         "Enter a valid SHA256: host-key fingerprint"
     );
     Ok(Some(text.to_owned()))
-}
-
-impl SftpEditor {
-    fn fields(
-        &mut self,
-        ui: &mut egui::Ui,
-        locale: &crate::egui_preview::i18n::Localizer,
-        default_limits: SftpTransferPolicy,
-    ) {
-        const PATH_CHAR_LIMIT: usize = 4096;
-
-        ui.separator();
-        ui.label(egui::RichText::new(locale.text("saved-sftp-directories")).strong());
-        ui.label(
-            egui::RichText::new(locale.description("saved-sftp-directories"))
-                .small()
-                .weak(),
-        );
-        field(
-            ui,
-            &locale.text("saved-sftp-remote-directory"),
-            &mut self.remote_path,
-            PATH_CHAR_LIMIT,
-        );
-        field(
-            ui,
-            &locale.text("saved-sftp-local-directory"),
-            &mut self.local_path,
-            PATH_CHAR_LIMIT,
-        );
-
-        ui.separator();
-        ui.label(egui::RichText::new(locale.text("saved-sftp-limits")).strong());
-        ui.checkbox(
-            &mut self.use_custom_limits,
-            locale.text("saved-sftp-custom-limits"),
-        );
-        let mut limits = self
-            .limits
-            .filter(|_| self.use_custom_limits)
-            .unwrap_or(default_limits);
-        ui.add_enabled_ui(self.use_custom_limits, |ui| {
-            let bandwidth = ui.label(locale.text("settings-bandwidth-limit"));
-            ui.add(
-                egui::DragValue::new(&mut limits.rate_limit_mib_per_second)
-                    .range(0..=MAX_SFTP_RATE_LIMIT_MIB_PER_SECOND),
-            )
-            .labelled_by(bandwidth.id)
-            .on_hover_text(locale.description("settings-bandwidth-limit"));
-
-            let transfers = ui.label(locale.text("settings-per-tab-transfers"));
-            ui.add(
-                egui::DragValue::new(&mut limits.per_tab_transfers)
-                    .range(MIN_SFTP_PER_TAB_TRANSFERS..=MAX_SFTP_PER_TAB_TRANSFERS),
-            )
-            .labelled_by(transfers.id)
-            .on_hover_text(locale.description("settings-per-tab-transfers"));
-        });
-        if self.use_custom_limits {
-            self.limits = Some(limits);
-        }
-    }
-}
-
-fn x11_message(mode: X11ForwardingMode) -> &'static str {
-    match mode {
-        X11ForwardingMode::Off => "saved-x11-off",
-        X11ForwardingMode::Untrusted => "saved-x11-untrusted",
-        X11ForwardingMode::Trusted => "saved-x11-trusted",
-    }
 }
 
 pub(super) fn field(

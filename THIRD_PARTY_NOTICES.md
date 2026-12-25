@@ -307,6 +307,10 @@ License 1.1. The renamed subsets retain their upstream copyright records.
   The JuliaMono Project Authors. See `assets/fonts/LICENSE-JuliaMono.txt`.
 - AxSSH Han Fallback derives from Noto Sans Mono CJK SC 2.004. Copyright
   2014–2021 Adobe. See `assets/fonts/LICENSE-NotoCJK.txt`.
+- AxSSH Noto script and music subsets derive from the Noto Fonts repository
+  at revision `ffebf8c1ee449e544955a7e813c54f9b73848eac`. The faces retain
+  their individual upstream copyright records. See
+  `assets/fonts/LICENSE-NotoScripts.txt` and `assets/fonts/README.md`.
 - Noto Emoji 3.002 is distributed as the original monochrome variable font.
   Copyright 2013 Google LLC. See `assets/fonts/LICENSE-NotoEmoji.txt`.
 

@@ -2,15 +2,15 @@ use std::borrow::Cow;
 
 use anyhow::{Context, Result};
 use axssh_config::config::{
-    ConnectionProfile, MAX_HOST_CHARS, SerialConfig, SerialDataBits, SerialFlowControl,
-    SerialParity, SerialStopBits, SessionProfile, SessionProtocol, TelnetConfig,
+    ConnectionProfile, SerialConfig, SerialDataBits, SerialFlowControl, SerialParity,
+    SerialStopBits, SessionProfile, SessionProtocol, TelnetConfig,
 };
 use axssh_transport::serial::SerialPortDescriptor;
 use eframe::egui;
 
 use crate::egui_preview::i18n::Localizer;
 
-use super::field;
+use super::{field, form::endpoint};
 
 pub(super) enum DirectEditor {
     Telnet { host: String, port: String },
@@ -58,8 +58,7 @@ impl DirectEditor {
         match self {
             Self::Telnet { host, port } => {
                 ui.label(locale.text("saved-telnet-cleartext"));
-                field(ui, &locale.text("saved-host"), host, MAX_HOST_CHARS);
-                field(ui, &locale.text("saved-port"), port, 5);
+                endpoint(ui, locale, host, port);
                 false
             }
             Self::Serial(serial) => serial.fields(ui, locale),

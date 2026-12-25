@@ -95,7 +95,6 @@ impl Session {
         let preserve = Arc::new(AtomicBool::new(false));
         let preserve_for_worker = preserve.clone();
         runtime.spawn(async move {
-            let _permit = permit;
             run(
                 job,
                 options,
@@ -106,6 +105,8 @@ impl Session {
                 preserve_for_worker,
             )
             .await;
+            drop(permit);
+            wake_ui();
         });
         Self {
             intents,
@@ -154,10 +155,11 @@ async fn run(
                 }
             }
         }
-        let profile = crate::egui_preview::session::reconnect::wait(
+        let previous = updates.send_replace(None);
+        wake_ui();
+        let profile = crate::egui_preview::session::reconnect::load_profile(
             &options.config,
             job.profile_id(),
-            std::time::Duration::ZERO,
             &updates,
         )
         .await;
@@ -166,8 +168,7 @@ async fn run(
         }
         // Never carry a recovery directory to a different saved connection.
         if !profile.is_some_and(|profile| job.matches_saved_profile(&profile)) {
-            let frame = updates.borrow().clone();
-            if let Some(mut frame) = frame {
+            if let Some(mut frame) = previous {
                 frame.error = Some(
                     "The saved connection changed or is unavailable. Open it again to connect."
                         .into(),
@@ -176,8 +177,6 @@ async fn run(
             }
             return;
         }
-        updates.send_replace(None);
-        wake_ui();
     }
 }
 

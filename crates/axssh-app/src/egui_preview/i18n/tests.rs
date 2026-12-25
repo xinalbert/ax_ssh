@@ -27,6 +27,9 @@ fn every_registered_locale_formats_the_full_catalog() {
         ("ms", 42.into()),
         ("updated", "15:30:10".into()),
         ("code", "7".into()),
+        ("seconds", 4.into()),
+        ("attempt", 2.into()),
+        ("limit", 5.into()),
     ]
     .into_iter()
     .collect();

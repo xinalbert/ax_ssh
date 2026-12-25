@@ -1,4 +1,4 @@
-# Terminal selection
+# Terminal selection and clipboard
 
 ## egui terminal selection disappears on unrelated output
 
@@ -6,3 +6,10 @@
 - Cause — The frame revision advances even when the selected rows stay the same. Dirty row indexes only describe the delta from the previous worker snapshot, which the UI can skip.
 - Action — Compare the viewport and the selected rows' shared identities between the last displayed snapshot and the incoming snapshot before clearing the selection.
 - Verify — `terminal_output_preserves_selection_until_its_rows_change` checks copy after unrelated output and clearing after a skipped snapshot changed the selected row.
+
+## egui terminal right-click pastes twice
+
+- Scope and trigger — Right-click paste in the egui terminal with eframe's WGPU backend.
+- Cause — `RequestPaste` can return text after an intervening raw input pass. A synthetic empty paste in that pass starts a clipboard read before eframe delivers the text in a later pass.
+- Action — Send one clipboard intent to the clicked terminal's worker. The worker reads text or images for the same pane.
+- Verify — `delayed_native_paste_does_not_also_trigger_a_clipboard_read` covers the empty pass and the delayed text event. `right_click_copies_selection_and_pastes_in_the_clicked_pane` checks that only the clicked pane receives one intent.

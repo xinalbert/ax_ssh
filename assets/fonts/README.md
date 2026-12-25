@@ -22,6 +22,7 @@ font size; this does not guarantee their ink fits a narrower terminal cell.
 | AxSSH Hangul Fallback | Regular, egui fallback from Noto Sans KR | `LICENSE-NotoSansKR.txt` |
 | AxSSH Terminal Symbols | Regular, egui fallback from JuliaMono | `LICENSE-JuliaMono.txt` |
 | AxSSH Han Fallback | Regular, egui fallback from Noto Sans Mono CJK SC | `LICENSE-NotoCJK.txt` |
+| AxSSH Noto script and music subsets | Regular, egui terminal fallbacks | `LICENSE-NotoScripts.txt` |
 | Noto Emoji | Variable, monochrome egui terminal fallback | `LICENSE-NotoEmoji.txt` |
 | JetBrains Mono | Regular, Bold, Italic, Bold Italic | `LICENSE-JetBrainsMono.txt`, `AUTHORS-JetBrainsMono.txt` |
 | Monaspace Neon Var | Variable | `LICENSE-Monaspace.txt` |
@@ -53,21 +54,24 @@ python3 scripts/subset_nerd_font.py glyphnames.json NerdFontsSymbolsOnly.zip
 ## egui terminal fallbacks
 
 The egui preview embeds its font files at build time. Its terminal starts
-with JetBrains Mono, Maple Mono NF CN, the Hangul subset, and the Nerd Font
-subset. The additional faces cover legacy graphics, mathematics and Han code
-points missing from those faces. Runs classified as Emoji try Noto Emoji
-first so its OpenType substitutions can combine sequences such as `👩‍💻`.
+with JetBrains Mono and the JuliaMono subset. Maple Mono NF CN, the Hangul
+and Nerd Font subsets, and the Noto fallbacks provide further script and
+symbol coverage. Runs classified as Emoji try Noto Emoji first so its
+OpenType substitutions can combine sequences such as `👩‍💻`.
 
 | Bundled file | Pinned source |
 | --- | --- |
 | `AxSSH-TerminalSymbols-Regular.ttf` | [JuliaMono-Regular.ttf, v0.63.2](https://github.com/cormullion/juliamono/blob/v0.63.2/JuliaMono-Regular.ttf) |
 | `AxSSH-HanFallback-Regular.otf` | [NotoSansMonoCJKsc-Regular.otf, Sans2.004](https://github.com/notofonts/noto-cjk/blob/Sans2.004/Sans/Mono/NotoSansMonoCJKsc-Regular.otf) |
+| `AxSSH-{Sans…,SerifTibetan,Music}Fallback-Regular.ttf` | [Static Noto faces at ffebf8c](https://github.com/notofonts/noto-fonts/tree/ffebf8c1ee449e544955a7e813c54f9b73848eac) |
 | `NotoEmoji-Variable.ttf` | Unmodified [Noto Emoji 3.002 from Google Fonts](https://github.com/google/fonts/tree/8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5/ofl/notoemoji) |
 
-Rebuild the renamed JuliaMono and Noto Sans Mono CJK SC subsets with
-FontTools 4.69.1 and the pinned original files. The generator keeps the
-original copyright and license records.
+Rebuild the renamed subsets with FontTools 4.69.1 and the pinned originals.
+Copy the `Noto<face>-Regular.ttf` files listed in the script into one
+directory. Use the sources under `hinted/ttf` for the script and music
+faces and `unhinted/ttf` for Noto Serif Tibetan. The generator retains the
+original copyright and license records and the OpenType layout features.
 
 ```sh
-python3 scripts/subset_egui_terminal_fonts.py JuliaMono-Regular.ttf NotoSansMonoCJKsc-Regular.otf
+python3 scripts/subset_egui_terminal_fonts.py JuliaMono-Regular.ttf NotoSansMonoCJKsc-Regular.otf --noto-source-dir noto-sources
 ```

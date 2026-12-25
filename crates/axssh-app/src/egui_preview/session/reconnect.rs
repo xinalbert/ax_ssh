@@ -1,28 +1,77 @@
 use std::time::Duration;
 
 use axssh_config::config::{ConfigStore, SessionProfile};
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
+use tokio::time::{Instant, sleep_until};
 use uuid::Uuid;
 
 use super::{Launch, ssh::ConnectError};
 
 pub(super) const MAX_ATTEMPTS: u8 = 5;
 
+#[derive(Clone, Copy)]
+pub(in crate::egui_preview) enum Offer {
+    Closing,
+    Retry,
+    Backoff { until: Instant, attempt: u8 },
+    Busy,
+    Unavailable,
+}
+
+impl Offer {
+    pub(in crate::egui_preview) fn countdown(self) -> Option<(u8, u8, u8)> {
+        let Self::Backoff { until, attempt } = self else {
+            return None;
+        };
+        let remaining = until.saturating_duration_since(Instant::now());
+        let seconds = remaining.as_secs() + u64::from(remaining.subsec_nanos() != 0);
+        Some((seconds as u8, attempt, MAX_ATTEMPTS))
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::egui_preview) enum Action {
+    Retry,
+    Stop,
+}
+
 pub(super) fn delay(completed_attempts: u8) -> Option<Duration> {
     (completed_attempts < MAX_ATTEMPTS).then(|| Duration::from_secs(1 << completed_attempts))
 }
 
-pub(in crate::egui_preview) async fn wait<T>(
+pub(super) async fn decision<T>(
+    lifetime: &watch::Sender<T>,
+    decisions: &mut mpsc::Receiver<(u64, Action)>,
+    revision: u64,
+    until: Option<Instant>,
+) -> Option<Action> {
+    let deadline = async {
+        match until {
+            Some(until) => sleep_until(until).await,
+            None => std::future::pending().await,
+        }
+    };
+    tokio::pin!(deadline);
+    loop {
+        tokio::select! {
+            biased;
+            _ = lifetime.closed() => return None,
+            command = decisions.recv() => {
+                let (target, action) = command?;
+                if target == revision && (until.is_some() || action == Action::Retry) {
+                    return Some(action);
+                }
+            }
+            _ = &mut deadline => return Some(Action::Retry),
+        }
+    }
+}
+
+pub(in crate::egui_preview) async fn load_profile<T>(
     config: &ConfigStore,
     id: Uuid,
-    delay: Duration,
     lifetime: &watch::Sender<T>,
 ) -> Option<SessionProfile> {
-    tokio::select! {
-        biased;
-        _ = lifetime.closed() => return None,
-        _ = tokio::time::sleep(delay) => {}
-    }
     let config = config.clone();
     let lookup = tokio::task::spawn_blocking(move || {
         config

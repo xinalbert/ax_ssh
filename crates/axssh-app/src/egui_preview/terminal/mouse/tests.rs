@@ -115,6 +115,7 @@ fn snapshot_frame(revision: u64, terminal: &mut TerminalModel) -> Frame {
         links,
         exited: false,
         notice: None,
+        recovery: None,
         paste_failure: None,
         forwarding: Default::default(),
         title: None,
@@ -520,13 +521,14 @@ fn right_click_copies_selection_and_pastes_in_the_clicked_pane() {
     for pressed in [true, false] {
         fixture.run(true, vec![click(button, RIGHT, pressed, Modifiers::NONE)]);
     }
-    assert!(fixture.requested_paste);
+    assert!(!fixture.requested_paste);
     assert!(!fixture.menu_open(1));
-    fixture.run(true, vec![Event::Paste("clipboard".into())]);
+    fixture.run(true, Vec::new());
     assert!(fixture.drain(0).is_empty());
-    assert!(
-        matches!(fixture.drain(1).as_slice(), [Intent::PasteClipboard(Some(text))] if text == "clipboard")
-    );
+    assert!(matches!(
+        fixture.drain(1).as_slice(),
+        [Intent::PasteClipboard(None)]
+    ));
 }
 
 #[test]
@@ -541,13 +543,11 @@ fn copy_on_select_pastes_with_a_selection_and_shift_keeps_the_menu() {
     for pressed in [true, false] {
         fixture.run(true, vec![click(button, LEFT, pressed, Modifiers::NONE)]);
     }
-    assert!(fixture.requested_paste);
-    assert!(fixture.drain(0).is_empty());
-    fixture.run(true, vec![Event::Paste("clipboard".into())]);
+    assert!(!fixture.requested_paste);
     assert!(fixture.panes[0].0.selection.is_none());
     assert!(matches!(
         fixture.drain(0).as_slice(),
-        [Intent::PasteClipboard(_)]
+        [Intent::PasteClipboard(None)]
     ));
 
     for pressed in [true, false] {
@@ -589,8 +589,12 @@ fn right_click_clipboard_respects_mouse_reporting_and_the_press_origin() {
     for pressed in [true, false] {
         fixture.run(true, vec![click(button, RIGHT, pressed, Modifiers::NONE)]);
     }
-    assert!(fixture.requested_paste);
+    assert!(!fixture.requested_paste);
     assert!(!fixture.menu_open(1));
+    assert!(matches!(
+        fixture.drain(1).as_slice(),
+        [Intent::PasteClipboard(None)]
+    ));
 }
 
 #[test]

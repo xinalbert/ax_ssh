@@ -34,6 +34,7 @@ fn check_ssh_tool_dialog_routing(forwarding: bool) {
         links: Default::default(),
         exited: false,
         notice: None,
+        recovery: None,
         paste_failure: None,
         forwarding: Default::default(),
         title: None,
@@ -523,5 +524,67 @@ async fn checkpoint_reopens_ordered_tabs_and_detached_windows_with_saved_pane_fo
     let focused = panes.target(context.memory(|memory| memory.focused()));
     assert_eq!(focused.map(TerminalView::id), Some(panes.root().id()));
     drop(restored);
+    writer.await.unwrap().unwrap();
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn server_editors_reuse_tabs_and_save_only_the_originating_draft() {
+    use std::time::Duration;
+
+    use axssh_config::config::{ConfigStore, SessionProfile, SessionStore};
+
+    use super::super::{TabView, menu::Command, saved_sessions::EditorAction, sidebar::Management};
+
+    let temp = tempfile::tempdir().unwrap();
+    let config = ConfigStore::new(temp.path().join("sessions.json"));
+    let profile = SessionProfile::new("Database", "db.example.test", "alice");
+    let mut store = SessionStore::default();
+    store.upsert(profile.clone());
+    config.save(&store).unwrap();
+    let context = Context::default();
+    let (mut workspace, writer) = workspace_fixture(&context, config.clone());
+    workspace.sidebar = super::super::sidebar::Sidebar::new(&store);
+    let permits = workspace.permits.available_permits();
+
+    workspace.activate_menu_command(&context, None, Command::NewServer);
+    let new = workspace.active.unwrap();
+    workspace.manage_saved_session(&context, Management::EditServer(profile.id));
+    let edit = workspace.active.unwrap();
+    assert_ne!(edit, new);
+    workspace.manage_saved_session(&context, Management::EditServer(profile.id));
+    assert_eq!(workspace.active, Some(edit));
+    workspace.manage_saved_session(&context, Management::NewServer(String::new()));
+    assert_eq!(workspace.active, Some(new));
+    assert_eq!(workspace.views.len(), 2);
+    assert!(
+        workspace
+            .views
+            .iter()
+            .all(|tab| { matches!(tab.view, TabView::ProfileEditor(_)) && !tab.can_detach() })
+    );
+    assert_eq!(workspace.permits.available_permits(), permits);
+
+    workspace.profile_editor_action(&context, new, EditorAction::Confirm { connect: false });
+    assert!(!workspace.saved_sessions.editor_busy(new));
+    workspace.profile_editor_action(&context, edit, EditorAction::Confirm { connect: false });
+    assert!(workspace.saved_sessions.editor_busy(edit));
+    workspace.close(edit);
+    assert_eq!(workspace.views.len(), 2);
+
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while workspace.saved_sessions.editor_busy(edit) {
+            workspace.poll_saved_sessions(&context);
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(workspace.views.len(), 1);
+    assert_eq!(workspace.active, Some(new));
+    assert_eq!(config.load().unwrap().sessions, vec![profile]);
+    workspace.profile_editor_action(&context, new, EditorAction::Cancel);
+    assert!(workspace.views.is_empty());
+    drop(workspace);
     writer.await.unwrap().unwrap();
 }
