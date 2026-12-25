@@ -68,9 +68,9 @@ fn duplicate_names_route_links_by_profile_and_keep_tab_ids() {
         active: id == 82,
     };
     let links = [
-        link(81, 2, first, Kind::Ssh),
+        link(81, 2, first, Kind::Terminal),
         link(82, 3, first, Kind::Sftp),
-        link(83, 4, second, Kind::Ssh),
+        link(83, 4, second, Kind::Terminal),
     ];
     let production = sidebar.groups[0].matching_servers("", true, &links);
     let staging = sidebar.groups[1].matching_servers("", true, &links);
@@ -91,7 +91,7 @@ fn duplicate_names_route_links_by_profile_and_keep_tab_ids() {
 
     let links_after_close = [
         link(82, 2, first, Kind::Sftp),
-        link(83, 3, second, Kind::Ssh),
+        link(83, 3, second, Kind::Terminal),
     ];
     let production = sidebar.groups[0].matching_servers("", true, &links_after_close);
     assert_eq!(production[0].children[0].number, 2);
@@ -137,7 +137,7 @@ fn search_includes_group_and_addresses_and_limits_a_tab_only_match() {
             number: 1,
             profile_id: first,
             title: "Database",
-            kind: Kind::Ssh,
+            kind: Kind::Terminal,
             state: State::Connected,
             active: false,
         },
@@ -416,7 +416,7 @@ fn sidebar_tab_buttons_fit_and_route_actions_in_both_modes() {
         }
         assert!(matches!(
             click(&mut frame, center(connect), primary).0,
-            Some(Action::Connect(id, Kind::Ssh)) if id == profile_id
+            Some(Action::Connect(id, Kind::Terminal)) if id == profile_id
         ));
 
         frame(vec![egui::Event::PointerMoved(

@@ -46,6 +46,10 @@ async fn checkpoint_uses_final_worker_text_and_leaves_slint_snapshot_intact() {
     };
     compat.save_workspace(&empty).unwrap();
     let config = checkpoint_config(&compat);
+    assert_eq!(
+        load_startup_checkpoint(&compat, &config),
+        Some(empty.clone())
+    );
     let (checkpoint, writer) = Checkpoint::new(&Handle::current(), config.clone());
     let (text, history) = watch::channel(Arc::<str>::from("earlier"));
     let snapshot = WorkspaceSnapshot {
@@ -68,5 +72,6 @@ async fn checkpoint_uses_final_worker_text_and_leaves_slint_snapshot_intact() {
     writer.await.unwrap().unwrap();
     let restored = load_checkpoint(&config).unwrap();
     assert_eq!(restored.tabs[0].terminal_text, "final text");
+    assert_eq!(load_startup_checkpoint(&compat, &config), Some(restored));
     assert_eq!(load_checkpoint(&compat), Some(empty));
 }

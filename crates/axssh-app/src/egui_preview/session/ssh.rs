@@ -150,6 +150,26 @@ pub(in crate::egui_preview) struct Connection {
     pub(in crate::egui_preview) system_probe: Option<Probe>,
 }
 
+pub(in crate::egui_preview) struct ConnectError {
+    pub(in crate::egui_preview) message: String,
+    pub(super) retryable: bool,
+}
+
+impl From<String> for ConnectError {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            retryable: false,
+        }
+    }
+}
+
+impl From<&str> for ConnectError {
+    fn from(message: &str) -> Self {
+        message.to_owned().into()
+    }
+}
+
 impl Job {
     pub(in crate::egui_preview) fn profile_id(&self) -> Uuid {
         self.profile.id
@@ -157,6 +177,10 @@ impl Job {
 
     pub(super) fn endpoint(&self) -> Option<Endpoint> {
         Endpoint::from_profile(&self.profile)
+    }
+
+    pub(in crate::egui_preview) fn matches_saved_profile(&self, profile: &SessionProfile) -> bool {
+        profile.ssh() == self.profile.ssh()
     }
 
     pub(super) fn enabled_forwards(&self) -> Vec<axssh_transport::ssh::ForwardRule> {
@@ -178,11 +202,11 @@ impl Job {
     }
 
     pub(in crate::egui_preview) async fn connect<T>(
-        mut self,
+        &mut self,
         target: Target,
         lifetime: &watch::Sender<T>,
         wake_ui: &impl Fn(),
-    ) -> Result<Connection, String> {
+    ) -> Result<Connection, ConnectError> {
         let result = self.connect_inner(target, lifetime, wake_ui).await;
         self.publish(Status::Done, wake_ui);
         result
@@ -193,10 +217,13 @@ impl Job {
         target: Target,
         lifetime: &watch::Sender<T>,
         wake_ui: &impl Fn(),
-    ) -> Result<Connection, String> {
+    ) -> Result<Connection, ConnectError> {
         let probe = tokio::select! {
             _ = lifetime.closed() => return Err("Connection cancelled.".into()),
-            result = probe_host_key(&self.profile) => result.map_err(|error| format!("Host-key check failed: {error}"))?,
+            result = probe_host_key(&self.profile) => result.map_err(|error| ConnectError {
+                message: format!("Host-key check failed: {error}"),
+                retryable: true,
+            })?,
         };
         let config = self.profile.ssh().ok_or("An SSH profile is required.")?;
         let pin = config.host_key_fingerprint.as_deref();
@@ -214,10 +241,10 @@ impl Job {
             }
         }
 
-        let config = self
-            .profile
-            .ssh_mut()
-            .ok_or("An SSH profile is required.")?;
+        // The pin accepted in the connection prompt belongs to this attempt.
+        // A reconnect starts again with the original saved trust settings.
+        let mut profile = self.profile.clone();
+        let config = profile.ssh_mut().ok_or("An SSH profile is required.")?;
         if trust == HostTrust::ConfirmOnce {
             // Use the exact confirmed fingerprint in the worker's normal handshake check.
             config.host_key_fingerprint = Some(probe.fingerprint);
@@ -243,12 +270,11 @@ impl Job {
             self.publish(Status::Working("ssh-connecting"), wake_ui);
             let runtime = tokio::runtime::Handle::current();
             let id = Uuid::new_v4();
-            let profile = self.profile.clone();
             let (worker, mut events) = match &target {
                 Target::Terminal { size, x11 } => SshSessionHandle::spawn_with_terminal_settings(
                     &runtime,
                     id,
-                    profile,
+                    profile.clone(),
                     secret,
                     size.columns(),
                     size.rows(),
@@ -259,7 +285,7 @@ impl Job {
                     },
                 ),
                 Target::Sftp(policy) => {
-                    SshSessionHandle::spawn_sftp(&runtime, id, profile, secret, *policy)
+                    SshSessionHandle::spawn_sftp(&runtime, id, profile.clone(), secret, *policy)
                 }
             };
             let outcome = tokio::select! {
@@ -292,7 +318,13 @@ impl Job {
                 Arrival::PrivateKeyFailed if matches!(auth, AuthMethod::PrivateKey { .. }) => {
                     (SecretKind::Passphrase, "ssh-read-key-failed")
                 }
-                Arrival::Failed(message) => return Err(message),
+                Arrival::Failed(message) => return Err(message.into()),
+                Arrival::Unavailable(message) => {
+                    return Err(ConnectError {
+                        message,
+                        retryable: true,
+                    });
+                }
                 _ => return Err("The server rejected SSH authentication.".into()),
             };
             secret = self.ask_secret(kind, message, lifetime, wake_ui).await?;
@@ -448,6 +480,7 @@ enum Arrival {
     PasswordRejected,
     PrivateKeyFailed,
     Failed(String),
+    Unavailable(String),
 }
 
 async fn await_ready(events: &mut mpsc::Receiver<SshSessionEvent>, target: &Target) -> Arrival {
@@ -473,7 +506,7 @@ async fn await_ready(events: &mut mpsc::Receiver<SshSessionEvent>, target: &Targ
             SshSessionEvent::HostKeyRevoked { .. } => {
                 return Arrival::Failed("The SSH host key is revoked.".into());
             }
-            SshSessionEvent::Failed(reason) => return Arrival::Failed(reason),
+            SshSessionEvent::Failed(reason) => return Arrival::Unavailable(reason),
             SshSessionEvent::Disconnected | SshSessionEvent::ShellExited => break,
             _ => {}
         }
@@ -482,7 +515,7 @@ async fn await_ready(events: &mut mpsc::Receiver<SshSessionEvent>, target: &Targ
         Target::Terminal { .. } => "the terminal",
         Target::Sftp(_) => "SFTP",
     };
-    Arrival::Failed(format!("SSH disconnected before starting {service}."))
+    Arrival::Unavailable(format!("SSH disconnected before starting {service}."))
 }
 
 #[cfg(test)]

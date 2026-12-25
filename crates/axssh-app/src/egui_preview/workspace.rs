@@ -14,8 +14,7 @@ use tokio::{runtime::Handle, sync::watch, task::JoinHandle};
 use uuid::Uuid;
 
 use super::{
-    Launch, Tab, TabView, Workspace, detached, panes::TerminalPanes, settings::Page, sftp, ssh,
-    ssh_prompt::ConnectionPrompt,
+    Launch, Tab, TabView, Workspace, detached, panes::TerminalPanes, settings::Page, sftp,
 };
 
 mod files;
@@ -34,6 +33,20 @@ pub(super) fn checkpoint_config(config: &ConfigStore) -> ConfigStore {
 pub(super) fn load_checkpoint(config: &ConfigStore) -> Option<WorkspaceSnapshot> {
     match config.load_workspace() {
         Ok(snapshot) => snapshot,
+        Err(error) => {
+            tracing::warn!(%error, "Could not read the egui workspace checkpoint");
+            None
+        }
+    }
+}
+
+pub(super) fn load_startup_checkpoint(
+    shared: &ConfigStore,
+    egui: &ConfigStore,
+) -> Option<WorkspaceSnapshot> {
+    match egui.load_workspace() {
+        Ok(Some(snapshot)) => Some(snapshot),
+        Ok(None) => load_checkpoint(shared),
         Err(error) => {
             tracing::warn!(%error, "Could not read the egui workspace checkpoint");
             None
@@ -449,8 +462,7 @@ impl Workspace {
                     let entry = tabs.remove(&id)?;
                     let (launch, prompt) = if let Some(profile) = entry.profile_id {
                         let profile = self.sidebar.profile(profile)?.clone();
-                        let (job, ui) = ssh::prepare(profile, self.credential_access.clone())?;
-                        (Launch::Ssh(Box::new(job)), Some(ConnectionPrompt::new(ui)))
+                        self.prepare_terminal(ctx, profile)?
                     } else {
                         (Launch::Local, None)
                     };

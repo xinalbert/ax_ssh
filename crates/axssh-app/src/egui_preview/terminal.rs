@@ -175,7 +175,7 @@ impl TerminalView {
 
     pub(super) fn forwarding_connection(&self) -> Option<forwarding::Connection> {
         self.can_run_remote_command()
-            .then(|| self.session.intents.clone())
+            .then(|| self.session.intents())
     }
 
     pub(super) fn open_forwarding(&mut self) {
@@ -186,12 +186,13 @@ impl TerminalView {
 
     pub(super) fn show_remote_command(&mut self, ui: &egui::Ui, palette: &ThemePalette) {
         let connected = self.can_run_remote_command();
+        let intents = self.session.intents();
         if let (Some(dialog), Some(connection)) = (&mut self.forwarding, &self.connection)
             && dialog.show(
                 ui.ctx(),
                 self.id,
                 connection.endpoint(),
-                connected.then_some(&self.session.intents),
+                connected.then_some(&intents),
                 palette,
             )
         {
@@ -205,7 +206,7 @@ impl TerminalView {
                 self.id,
                 connection.endpoint(),
                 connected,
-                &self.session.intents,
+                &intents,
                 color(&palette.overlay),
             )
         {
@@ -297,7 +298,7 @@ impl TerminalView {
     }
 
     fn send(&mut self, intent: Intent) -> bool {
-        let accepted = self.session.intents.try_send(intent).is_ok();
+        let accepted = self.session.intents().try_send(intent).is_ok();
         self.input_busy = !accepted;
         accepted
     }
@@ -362,7 +363,16 @@ impl TerminalView {
         if let Some(previous) = self.last_frame.replace(Arc::clone(&frame))
             && !Arc::ptr_eq(&previous, &frame)
         {
-            self.update_mouse_selection(&previous.terminal, &frame.terminal, frame.exited);
+            if previous.attempt != frame.attempt {
+                self.cancel_mouse();
+                self.selection = None;
+                self.selection_reply = None;
+                self.link_reply = None;
+                self.metrics = None;
+                self.focused = false;
+            } else {
+                self.update_mouse_selection(&previous.terminal, &frame.terminal, frame.exited);
+            }
         }
 
         let font = FontId::new(
@@ -1085,6 +1095,7 @@ mod tests {
         terminal.process(b"\x1b[?25l\x1b[5;7H");
         let frame = |revision, terminal: &mut TerminalModel| Frame {
             revision,
+            attempt: 1,
             terminal: terminal.snapshot(),
             links: Default::default(),
             exited: false,

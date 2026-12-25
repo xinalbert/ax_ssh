@@ -1,10 +1,14 @@
+use axssh_config::config::{SerialConfig, TelnetConfig};
 use axssh_core::{TerminalOutputChunk, terminal_dimensions::TerminalSize};
 use axssh_transport::{
     local_shell::{LocalShellEvent, LocalShellHandle},
+    serial::{SerialSessionEvent, SerialSessionHandle, discover_serial_ports, resolve_serial_port},
     ssh::{SshSessionEvent, SshSessionHandle, SshTool, SshToolResult},
+    telnet::{TelnetSessionEvent, TelnetSessionHandle},
 };
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinSet;
+use uuid::Uuid;
 
 use crate::connection_latency::Observation;
 
@@ -15,11 +19,14 @@ use crate::egui_preview::forwarding;
 pub(super) enum Backend {
     Local(LocalShellHandle, mpsc::Receiver<LocalShellEvent>),
     Ssh(SshSessionHandle, mpsc::Receiver<SshSessionEvent>),
+    Telnet(TelnetSessionHandle, mpsc::Receiver<TelnetSessionEvent>),
+    Serial(SerialSessionHandle, mpsc::Receiver<SerialSessionEvent>),
 }
 
 pub(super) enum Event {
     Output(TerminalOutputChunk),
     Finished(String),
+    Lost(String),
     Latency(Observation),
     X11(X11Status),
     AgentUnavailable,
@@ -168,6 +175,69 @@ impl Backend {
         Self::Local(worker, events)
     }
 
+    pub(super) async fn telnet<T>(
+        config: TelnetConfig,
+        size: TerminalSize,
+        lifetime: &watch::Sender<T>,
+    ) -> Result<Self, String> {
+        let (worker, mut events) = TelnetSessionHandle::spawn(
+            &tokio::runtime::Handle::current(),
+            Uuid::new_v4(),
+            config,
+            size.columns(),
+            size.rows(),
+        );
+        let event = tokio::select! {
+            _ = lifetime.closed() => None,
+            event = events.recv() => event,
+        };
+        let backend = Self::Telnet(worker, events);
+        let notice = match event {
+            Some(TelnetSessionEvent::Connected) => return Ok(backend),
+            Some(TelnetSessionEvent::Failed(error)) => error,
+            _ => "Telnet disconnected before connecting.".into(),
+        };
+        backend.shutdown().await;
+        Err(notice)
+    }
+
+    pub(super) async fn serial<T>(
+        mut config: SerialConfig,
+        lifetime: &watch::Sender<T>,
+    ) -> Result<Self, String> {
+        // Discovery only enumerates devices. Closing the pane before it returns
+        // drops the result without opening any device.
+        config = tokio::select! {
+            biased;
+            _ = lifetime.closed() => return Err("Serial connection cancelled.".into()),
+            result = tokio::task::spawn_blocking(move || {
+                let ports = discover_serial_ports()?;
+                let port = resolve_serial_port(&config, &ports)?;
+                port.apply_identity_to(&mut config);
+                Ok::<_, anyhow::Error>(config)
+            }) => result
+                .map_err(|error| format!("Serial discovery ended: {error}"))?
+                .map_err(|error| format!("Cannot find the saved serial device: {error:#}"))?,
+        };
+        if lifetime.is_closed() {
+            return Err("Serial connection cancelled.".into());
+        }
+        let (worker, mut events) =
+            SerialSessionHandle::spawn(&tokio::runtime::Handle::current(), Uuid::new_v4(), config);
+        let event = tokio::select! {
+            _ = lifetime.closed() => None,
+            event = events.recv() => event,
+        };
+        let backend = Self::Serial(worker, events);
+        let notice = match event {
+            Some(SerialSessionEvent::Connected { .. }) => return Ok(backend),
+            Some(SerialSessionEvent::Failed(error)) => error,
+            _ => "Serial device disconnected before opening.".into(),
+        };
+        backend.shutdown().await;
+        Err(notice)
+    }
+
     pub(super) async fn next(&mut self) -> Option<Event> {
         loop {
             match self {
@@ -188,7 +258,7 @@ impl Backend {
                         return Some(Event::Finished("Remote shell exited.".into()));
                     }
                     SshSessionEvent::Disconnected => return None,
-                    SshSessionEvent::Failed(reason) => return Some(Event::Finished(reason)),
+                    SshSessionEvent::Failed(reason) => return Some(Event::Lost(reason)),
                     SshSessionEvent::X11ForwardingEnabled => {
                         return Some(Event::X11(X11Status::Enabled));
                     }
@@ -204,6 +274,18 @@ impl Backend {
                         }
                     }
                 },
+                Self::Telnet(_, events) => match events.recv().await? {
+                    TelnetSessionEvent::Output(chunk) => return Some(Event::Output(chunk)),
+                    TelnetSessionEvent::Failed(error) => return Some(Event::Lost(error)),
+                    TelnetSessionEvent::Disconnected => return None,
+                    TelnetSessionEvent::Connected => {}
+                },
+                Self::Serial(_, events) => match events.recv().await? {
+                    SerialSessionEvent::Output(chunk) => return Some(Event::Output(chunk)),
+                    SerialSessionEvent::Failed(error) => return Some(Event::Lost(error)),
+                    SerialSessionEvent::Disconnected => return None,
+                    SerialSessionEvent::Connected { .. } => {}
+                },
             }
         }
     }
@@ -218,6 +300,8 @@ impl Backend {
         match self {
             Self::Local(worker, _) => worker.request_send(bytes),
             Self::Ssh(worker, _) => worker.request_send(bytes),
+            Self::Telnet(worker, _) => worker.request_send(bytes),
+            Self::Serial(worker, _) => worker.request_send(bytes),
         }
     }
 
@@ -225,6 +309,8 @@ impl Backend {
         match self {
             Self::Local(worker, _) => worker.request_send_paste(bytes),
             Self::Ssh(worker, _) => worker.request_send_paste(bytes),
+            Self::Telnet(worker, _) => worker.request_send_paste(bytes),
+            Self::Serial(worker, _) => worker.request_send_paste(bytes),
         }
     }
 
@@ -236,6 +322,8 @@ impl Backend {
                 worker.request_resize_with_pixels(columns, rows, width, height)
             }
             Self::Ssh(worker, _) => worker.request_resize_with_pixels(columns, rows, width, height),
+            Self::Telnet(worker, _) => worker.request_resize(columns, rows),
+            Self::Serial(..) => Ok(()),
         }
     }
 
@@ -246,6 +334,14 @@ impl Backend {
                 worker.shutdown().await
             }
             Self::Ssh(worker, events) => {
+                drop(events);
+                worker.shutdown().await
+            }
+            Self::Telnet(worker, events) => {
+                drop(events);
+                worker.shutdown().await
+            }
+            Self::Serial(worker, events) => {
                 drop(events);
                 worker.shutdown().await
             }

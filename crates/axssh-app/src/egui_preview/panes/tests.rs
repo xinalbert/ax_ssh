@@ -29,6 +29,7 @@ fn check_ssh_tool_dialog_routing(forwarding: bool) {
     let (job, prompt) = session::ssh::prepare(profile, Arc::new(Semaphore::new(1))).unwrap();
     let frame = || session::Frame {
         revision: 1,
+        attempt: 1,
         terminal: TerminalModel::new(80, 24, 0).snapshot(),
         links: Default::default(),
         exited: false,

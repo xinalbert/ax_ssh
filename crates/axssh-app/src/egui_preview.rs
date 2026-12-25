@@ -5,7 +5,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow};
-use axssh_config::config::{AppSettings, ConfigStore, SessionProfile, ThemeMode, ThemePalette};
+use axssh_config::config::{
+    AppSettings, ConfigStore, SessionProfile, SessionProtocol, ThemeMode, ThemePalette,
+};
 use eframe::egui::{self, Color32, FontData, FontFamily};
 use tokio::runtime::Handle;
 use tokio::sync::{Semaphore, watch};
@@ -59,7 +61,7 @@ pub fn run(log_directory: PathBuf, version: &'static str, revision: &'static str
     let config = ConfigStore::new(ConfigStore::default_path()?);
     let store = config.load()?;
     let checkpoint_config = workspace::checkpoint_config(&config);
-    let startup = workspace::load_checkpoint(&checkpoint_config);
+    let startup = workspace::load_startup_checkpoint(&config, &checkpoint_config);
     let recent_workspaces = store.recent_workspace_paths().to_vec();
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     crate::system_icons::discover_local_platform();
@@ -320,7 +322,7 @@ impl Tab {
         let profile_id = self.profile_id?;
         let (kind, state, title) = match &self.view {
             TabView::Terminal(view) => (
-                Kind::Ssh,
+                Kind::Terminal,
                 view.root().connection_state(),
                 view.root().title(),
             ),
@@ -369,17 +371,27 @@ impl Workspace {
         Some((job, ui))
     }
 
-    fn open_ssh(&mut self, ctx: &egui::Context, profile: SessionProfile) {
+    fn prepare_terminal(
+        &self,
+        ctx: &egui::Context,
+        profile: SessionProfile,
+    ) -> Option<(Launch, Option<ConnectionPrompt>)> {
+        let id = profile.id;
+        match profile.protocol() {
+            SessionProtocol::Ssh => {
+                let (job, ui) = self.prepare_ssh(ctx, profile)?;
+                Some((Launch::Ssh(Box::new(job)), Some(ConnectionPrompt::new(ui))))
+            }
+            SessionProtocol::Telnet => Some((Launch::Telnet(id, profile.telnet()?.clone()), None)),
+            SessionProtocol::Serial => Some((Launch::Serial(id, profile.serial()?.clone()), None)),
+        }
+    }
+
+    fn open_profile(&mut self, ctx: &egui::Context, profile: SessionProfile) {
         let title = profile.name.clone();
         let profile_id = profile.id;
-        if let Some((job, connection_ui)) = self.prepare_ssh(ctx, profile) {
-            self.open_terminal(
-                ctx,
-                Launch::Ssh(Box::new(job)),
-                title,
-                Some(ConnectionPrompt::new(connection_ui)),
-                Some(profile_id),
-            );
+        if let Some((launch, prompt)) = self.prepare_terminal(ctx, profile) {
+            self.open_terminal(ctx, launch, title, prompt, Some(profile_id));
         }
     }
 
@@ -512,16 +524,14 @@ impl Workspace {
         history: String,
     ) -> Option<TerminalView> {
         let permit = self.reserve_tab()?;
-        let profile_id = match &launch {
-            Launch::Local => None,
-            Launch::Ssh(job) => Some(job.profile_id()),
-        };
+        let profile_id = launch.profile_id();
         let appearance = &self.settings.appearance;
         let render = render_settings(appearance, &self.palette(ctx), ctx.theme());
-        let options = session::TerminalOptions::new(
+        let mut options = session::TerminalOptions::new(
             &self.settings,
             TerminalRenderer::new(render).query_palette(),
         );
+        options.reconnect_config = Some(self.config.clone());
         let session = Session::start(&self.runtime, permit, options, launch, history, move || {
             repaint.request()
         });
@@ -540,7 +550,7 @@ impl Workspace {
                 profile.is_none_or(|id| {
                     self.sidebar
                         .profile(id)
-                        .is_some_and(|profile| profile.ssh().is_some())
+                        .is_some_and(|profile| profile.protocol() != SessionProtocol::Serial)
                 })
             })
     }
@@ -554,12 +564,8 @@ impl Workspace {
         let (launch, title, prompt) = if let Some(id) = profile {
             let profile = self.sidebar.profile(id)?.clone();
             let title = profile.name.clone();
-            let (job, ui) = self.prepare_ssh(ctx, profile)?;
-            (
-                Launch::Ssh(Box::new(job)),
-                title,
-                Some(ConnectionPrompt::new(ui)),
-            )
+            let (launch, prompt) = self.prepare_terminal(ctx, profile)?;
+            (launch, title, prompt)
         } else {
             (
                 Launch::Local,
@@ -719,7 +725,7 @@ impl Workspace {
                 Action::LocalShell => self.open_local(ctx),
                 Action::Connect(id) => {
                     if let Some(profile) = self.sidebar.profile(id).cloned() {
-                        self.open_ssh(ctx, profile);
+                        self.open_profile(ctx, profile);
                     }
                 }
             }
@@ -744,7 +750,7 @@ impl Workspace {
             Some(Action::Connect(id, kind)) => {
                 if let Some(profile) = self.sidebar.profile(id).cloned() {
                     match kind {
-                        Kind::Ssh => self.open_ssh(ui.ctx(), profile),
+                        Kind::Terminal => self.open_profile(ui.ctx(), profile),
                         Kind::Sftp => self.open_sftp(ui.ctx(), profile),
                     }
                 }
@@ -836,7 +842,7 @@ impl eframe::App for Workspace {
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
         if let Some(profile) = self.saved_sessions.poll(&mut self.sidebar, ui.ctx()) {
             if self.can_open_tab() {
-                self.open_ssh(ui.ctx(), profile);
+                self.open_profile(ui.ctx(), profile);
             } else {
                 self.saved_sessions.show_connection_limit(ui.ctx());
             }

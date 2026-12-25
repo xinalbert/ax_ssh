@@ -62,9 +62,12 @@ pub(super) fn server(
     let id = profile.id;
     row_menu(response).show(|ui| {
         for (label, kind) in [
-            ("action-connect", Kind::Ssh),
+            ("action-connect", Kind::Terminal),
             ("sidebar-open-sftp", Kind::Sftp),
         ] {
+            if matches!(kind, Kind::Sftp) && profile.ssh().is_none() {
+                continue;
+            }
             if ui
                 .add_enabled(
                     can_connect,

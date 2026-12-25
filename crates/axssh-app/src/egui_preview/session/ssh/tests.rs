@@ -185,7 +185,7 @@ impl server::Handler for EchoShell {
 async fn run_command(session: &Session, command: &str) -> oneshot::Receiver<Outcome> {
     let (reply, result) = oneshot::channel();
     session
-        .intents
+        .intents()
         .send(Intent::RemoteCommand(Request::Run {
             command: command.into(),
             reply,
@@ -205,7 +205,7 @@ async fn command_result(result: oneshot::Receiver<Outcome>) -> Outcome {
 async fn forwarding_result(session: &Session, request: forwarding::Request) -> forwarding::Result {
     let (reply, result) = oneshot::channel();
     session
-        .intents
+        .intents()
         .send(Intent::Forwarding(request, reply))
         .await
         .unwrap();
@@ -302,7 +302,7 @@ async fn saved_ssh_profile_runs_a_shell_and_remote_commands_until_close() {
         session.frames.changed().await.unwrap();
         assert!(!session.frames.borrow_and_update().as_ref().unwrap().exited);
         session
-            .intents
+            .intents()
             .send(Intent::Commit("egui-ssh-echo".into()))
             .await
             .unwrap();
@@ -432,7 +432,7 @@ async fn saved_ssh_profile_runs_a_shell_and_remote_commands_until_close() {
         .unwrap();
     let (reply, cancelled) = oneshot::channel();
     session
-        .intents
+        .intents()
         .send(Intent::RemoteCommand(Request::Cancel { reply }))
         .await
         .unwrap();

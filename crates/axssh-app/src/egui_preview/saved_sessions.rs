@@ -8,15 +8,19 @@ use axssh_config::config::{
     read_openssh_import,
 };
 use axssh_config::credentials::CredentialStore;
+use axssh_transport::serial::{SerialPortDescriptor, discover_serial_ports};
 use eframe::egui;
 use tokio::runtime::Handle;
 use tokio::sync::{Semaphore, oneshot};
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 use super::controls::{self, DialogAction};
 use super::sidebar::{Management, Sidebar};
 use super::system_detection::Detection;
-use crate::credential_tasks::remove_password;
+use crate::credential_tasks::{
+    PasswordChange, remove_password, vault_password_for_save, write_password,
+};
 use crate::session_transfer::{
     MAX_SESSION_TRANSFER_BYTES, SessionImportMode, duplicate_group, duplicate_profile,
     export_session_group, export_session_profile, import_session_transfer_into_store,
@@ -56,6 +60,7 @@ enum Dialog {
 enum EditorAction {
     Confirm { connect: bool },
     Cancel,
+    DiscoverSerial,
 }
 
 enum Operation {
@@ -69,6 +74,7 @@ enum Operation {
     SaveServer {
         expected: Option<Box<SessionProfile>>,
         profile: Box<SessionProfile>,
+        password: Option<Zeroizing<String>>,
         connect: bool,
     },
     RemoveServer(Box<SessionProfile>),
@@ -79,6 +85,7 @@ enum Operation {
     ImportOpenSsh(Arc<OpenSshImport>),
     SaveForwarding(super::forwarding::Change),
     SaveSystems(Vec<Detection>),
+    DiscoverSerial,
 }
 
 enum Outcome {
@@ -88,6 +95,7 @@ enum Outcome {
     },
     Clipboard(String),
     SystemsSaved(Option<Box<Sidebar>>),
+    SerialPorts(Vec<SerialPortDescriptor>),
     InvalidImport,
     OpenSshPreview(OpenSshImport),
     OpenSshImported {
@@ -298,8 +306,8 @@ impl SavedSessions {
         let config = self.config.clone();
         let ctx = ctx.clone();
         let access = operation
-            .credential_to_remove()
-            .map(|_| credential_access.clone());
+            .touches_credentials()
+            .then(|| credential_access.clone());
         let (send, receive) = oneshot::channel();
         self.pending = Some(Pending {
             result: receive,
@@ -368,6 +376,18 @@ impl SavedSessions {
                     {
                         ctx.request_repaint_of(viewport);
                     }
+                }
+            }
+            Ok(Outcome::SerialPorts(ports)) => {
+                if let Some(Dialog::Server(editor)) = &mut self.dialog {
+                    if ports.is_empty() {
+                        self.error = Some(
+                            super::i18n::Localizer::current(ctx)
+                                .text("saved-serial-no-ports")
+                                .into_owned(),
+                        );
+                    }
+                    editor.set_serial_ports(ports);
                 }
             }
             Ok(Outcome::Clipboard(text)) => {
@@ -487,15 +507,19 @@ impl SavedSessions {
             locale.text(dialog.title_message()),
             backdrop,
             |ui| {
-                egui::ScrollArea::vertical()
+                let discover = egui::ScrollArea::vertical()
                     .max_height((ctx.content_rect().height() - 136.0).max(72.0))
                     .show(ui, |ui| {
-                        dialog.fields(ui, sidebar, focus_name, default_sftp_limits);
+                        let discover = dialog.fields(ui, sidebar, focus_name, default_sftp_limits);
                         if let Some(error) = &self.error {
                             ui.colored_label(ui.visuals().error_fg_color, error);
                         }
-                    });
-                dialog.actions(ui, can_connect)
+                        discover
+                    })
+                    .inner;
+                dialog
+                    .actions(ui, can_connect)
+                    .or(discover.then_some(EditorAction::DiscoverSerial))
             },
         );
         match response.inner {
@@ -504,6 +528,9 @@ impl SavedSessions {
                 Err(error) => self.error = Some(error.to_string()),
             },
             Some(EditorAction::Cancel) => self.cancel(),
+            Some(EditorAction::DiscoverSerial) => {
+                self.submit(Operation::DiscoverSerial, ctx, runtime, credential_access)
+            }
             None if response.should_close() => self.cancel(),
             None => {}
         }
@@ -572,7 +599,7 @@ impl Dialog {
         sidebar: &Sidebar,
         focus_name: bool,
         default_sftp_limits: SftpTransferPolicy,
-    ) {
+    ) -> bool {
         let locale = super::i18n::Localizer::current(ui.ctx());
         match self {
             Self::Group { name, .. } => {
@@ -581,7 +608,9 @@ impl Dialog {
                     name.request_focus();
                 }
             }
-            Self::Server(editor) => editor.fields(ui, sidebar, focus_name, default_sftp_limits),
+            Self::Server(editor) => {
+                return editor.fields(ui, sidebar, focus_name, default_sftp_limits);
+            }
             Self::DeleteGroup(name) => {
                 ui.label(locale.with(
                     "saved-delete-group-confirm",
@@ -601,9 +630,10 @@ impl Dialog {
                 }
             }
         }
+        false
     }
 
-    fn operation(&self, connect: bool) -> Result<Operation> {
+    fn operation(&mut self, connect: bool) -> Result<Operation> {
         Ok(match self {
             Self::Group { previous, name } => Operation::SaveGroup {
                 previous: previous.clone(),
@@ -613,6 +643,7 @@ impl Dialog {
             Self::Server(editor) => Operation::SaveServer {
                 expected: editor.expected.clone(),
                 profile: Box::new(editor.profile()?),
+                password: editor.take_password(),
                 connect,
             },
             Self::DeleteServer(profile) => Operation::RemoveServer(profile.clone()),
@@ -621,6 +652,16 @@ impl Dialog {
 }
 
 impl Operation {
+    fn touches_credentials(&self) -> bool {
+        matches!(
+            self,
+            Self::SaveServer {
+                password: Some(_),
+                ..
+            }
+        ) || self.credential_to_remove().is_some()
+    }
+
     fn credential_to_remove(&self) -> Option<&SessionProfile> {
         let profile = match self {
             Self::RemoveServer(profile) => profile,
@@ -641,8 +682,21 @@ impl Operation {
     }
 
     fn execute(self, config: &ConfigStore) -> Result<Outcome> {
+        self.execute_with_credentials(config, CredentialStore::platform)
+    }
+
+    fn execute_with_credentials(
+        mut self,
+        config: &ConfigStore,
+        credential_store: impl FnOnce() -> Result<CredentialStore>,
+    ) -> Result<Outcome> {
         if let Self::PreviewOpenSsh(path) = &self {
             return Ok(Outcome::OpenSshPreview(read_openssh_import(path)?));
+        }
+        if matches!(self, Self::DiscoverSerial) {
+            let mut ports = discover_serial_ports()?;
+            ports.truncate(256);
+            return Ok(Outcome::SerialPorts(ports));
         }
         if let Self::SaveSystems(detections) = &self {
             let result = super::system_detection::save(config, detections);
@@ -655,6 +709,36 @@ impl Operation {
             }));
         }
         let mut store = config.load().context("could not read saved sessions")?;
+        let mut replacement = None;
+        if let Self::SaveServer {
+            expected,
+            profile,
+            password,
+            ..
+        } = &mut self
+            && let Some(password) = password.take()
+        {
+            let previous = expected.as_deref().and_then(SessionProfile::ssh);
+            let previous_storage = previous.and_then(|ssh| ssh.credential_storage);
+            let previous_generated = previous.is_some_and(|ssh| ssh.credential_vault_key_saved);
+            let storage = previous_storage.unwrap_or(store.settings.credential_storage);
+            let (vault_password, generated) = vault_password_for_save(storage, "");
+            let ssh = profile
+                .ssh_mut()
+                .context("Only SSH servers can save a password")?;
+            ssh.credential_storage = Some(storage);
+            ssh.credential_vault_key_saved = generated;
+            profile.validate()?;
+            replacement = Some((
+                profile.id,
+                password,
+                vault_password,
+                storage,
+                generated,
+                previous_storage,
+                previous_generated,
+            ));
+        }
         let remove_credential = self.credential_to_remove().and_then(|profile| {
             let ssh = profile.ssh()?;
             Some((
@@ -678,11 +762,32 @@ impl Operation {
             }
             return Err(error);
         }
-        let rollback = remove_credential
-            .map(|(id, storage, generated_key)| {
-                remove_password(CredentialStore::platform()?, id, storage, generated_key)
-            })
-            .transpose()?;
+        let rollback =
+            if let Some((id, password, vault, storage, generated, previous, previous_generated)) =
+                replacement
+            {
+                Some(write_password(
+                    credential_store()?,
+                    id,
+                    PasswordChange {
+                        storage,
+                        password: password.as_str(),
+                        vault_password: Some(vault.as_str()),
+                        vault_password_generated: generated,
+                        previous_vault_password_generated: previous_generated,
+                        previous_storage: previous,
+                    },
+                )?)
+            } else if let Some((id, storage, generated_key)) = remove_credential {
+                Some(remove_password(
+                    credential_store()?,
+                    id,
+                    storage,
+                    generated_key,
+                )?)
+            } else {
+                None
+            };
         let save = (|| {
             if rollback.is_some() {
                 // Native credential approval can block while another frontend saves.
@@ -799,6 +904,7 @@ impl Operation {
             Self::CopyGroup(_)
             | Self::CopyServer(_)
             | Self::PreviewOpenSsh(_)
+            | Self::DiscoverSerial
             | Self::SaveSystems(_) => {
                 anyhow::bail!("read-only operation does not modify the store");
             }

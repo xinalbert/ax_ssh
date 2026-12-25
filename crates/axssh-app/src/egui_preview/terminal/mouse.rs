@@ -247,7 +247,7 @@ impl TerminalView {
                             let motion =
                                 at.intent(button(held.button), Kind::Motion, held.modifiers, 1);
                             // Motion can be dropped when input is busy. Release has its own slot.
-                            let _queued = self.session.intents.try_send(motion).is_ok();
+                            let _queued = self.session.intents().try_send(motion).is_ok();
                         }
                     } else if let Some(start) = self.mouse.local_drag {
                         let end = at.cell;
@@ -255,7 +255,7 @@ impl TerminalView {
                     } else if hit(next) && reporting.motion && forwards_button(mods) {
                         let motion =
                             at.intent(Button::None, Kind::Motion, modifiers(mods, local_first), 1);
-                        let _queued = self.session.intents.try_send(motion).is_ok();
+                        let _queued = self.session.intents().try_send(motion).is_ok();
                     }
                 }
                 Event::PointerButton {
@@ -478,11 +478,16 @@ impl TerminalView {
         consume_alt: bool,
     ) {
         // Reserve release before accepting a press so a busy queue cannot strand a button.
-        let Ok(release) = self.session.intents.clone().try_reserve_owned() else {
+        let intents = self.session.intents();
+        let Ok(release) = intents.clone().try_reserve_owned() else {
             self.input_busy = true;
             return;
         };
-        if self.send(at.intent(button(button_pressed), Kind::Press, modifiers, 1)) {
+        let accepted = intents
+            .try_send(at.intent(button(button_pressed), Kind::Press, modifiers, 1))
+            .is_ok();
+        self.input_busy = !accepted;
+        if accepted {
             self.selection = None;
             self.selection_reply = None;
             self.mouse.held = Some(HeldButton {

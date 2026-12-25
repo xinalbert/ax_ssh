@@ -792,7 +792,7 @@ impl super::Workspace {
                         self.select(tab);
                     } else if let Some(profile) = self.sidebar.profile(id).cloned() {
                         match kind {
-                            super::Kind::Ssh => self.open_ssh(ctx, profile),
+                            super::Kind::Terminal => self.open_profile(ctx, profile),
                             super::Kind::Sftp => self.open_sftp(ctx, profile),
                         }
                     }
@@ -866,12 +866,14 @@ pub(super) fn edit_from_menu(
 impl super::Workspace {
     fn other_connection(&self) -> Option<(uuid::Uuid, super::Kind)> {
         let tab = self.views.iter().find(|tab| Some(tab.id) == self.active)?;
+        let id = tab.profile_id?;
+        self.sidebar.profile(id)?.ssh()?;
         let kind = match tab.view {
             super::TabView::Terminal(_) => super::Kind::Sftp,
-            super::TabView::Sftp(_) => super::Kind::Ssh,
+            super::TabView::Sftp(_) => super::Kind::Terminal,
             super::TabView::Settings(_) | super::TabView::Forwarding(_) => return None,
         };
-        Some((tab.profile_id?, kind))
+        Some((id, kind))
     }
 
     fn connection_tab(&self, id: uuid::Uuid, kind: super::Kind) -> Option<u64> {
@@ -879,7 +881,7 @@ impl super::Workspace {
             (tab.profile_id == Some(id)
                 && matches!(
                     (&tab.view, kind),
-                    (super::TabView::Terminal(_), super::Kind::Ssh)
+                    (super::TabView::Terminal(_), super::Kind::Terminal)
                         | (super::TabView::Sftp(_), super::Kind::Sftp)
                 ))
             .then_some(tab.id)

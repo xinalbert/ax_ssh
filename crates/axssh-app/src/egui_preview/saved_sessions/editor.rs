@@ -4,18 +4,27 @@ use anyhow::{Context, Result, ensure};
 use axssh_config::config::{
     AuthMethod, MAX_HOST_CHARS, MAX_PRIVATE_KEY_PATH_CHARS, MAX_SESSION_NAME_CHARS,
     MAX_SFTP_PER_TAB_TRANSFERS, MAX_SFTP_RATE_LIMIT_MIB_PER_SECOND, MAX_USERNAME_CHARS,
-    MIN_SFTP_PER_TAB_TRANSFERS, SessionProfile, SftpTransferPolicy, X11ForwardingMode,
+    MIN_SFTP_PER_TAB_TRANSFERS, SessionProfile, SessionProtocol, SftpTransferPolicy,
+    X11ForwardingMode,
 };
+use axssh_transport::serial::SerialPortDescriptor;
+use base64::{Engine as _, engine::general_purpose::STANDARD_NO_PAD};
 use eframe::egui;
+use zeroize::Zeroizing;
 
 use super::super::controls;
 use super::Sidebar;
+
+mod direct;
+use direct::DirectEditor;
 
 pub(super) struct ProfileEditor {
     pub(super) expected: Option<Box<SessionProfile>>,
     group: String,
     name: String,
     ssh: Option<SshEditor>,
+    protocol: SessionProtocol,
+    direct: Option<DirectEditor>,
 }
 
 struct SshEditor {
@@ -26,6 +35,9 @@ struct SshEditor {
     private_key: String,
     has_password: bool,
     clear_password: bool,
+    password: Zeroizing<String>,
+    host_key: String,
+    host_key_edited: bool,
     forward_agent: bool,
     x11_forwarding: X11ForwardingMode,
     sftp: SftpEditor,
@@ -62,6 +74,8 @@ impl ProfileEditor {
             expected: None,
             group,
             name: String::new(),
+            protocol: SessionProtocol::Ssh,
+            direct: None,
             ssh: Some(SshEditor {
                 host: String::new(),
                 port: "22".into(),
@@ -70,6 +84,9 @@ impl ProfileEditor {
                 private_key: String::new(),
                 has_password: false,
                 clear_password: false,
+                password: Zeroizing::default(),
+                host_key: String::new(),
+                host_key_edited: false,
                 forward_agent: false,
                 x11_forwarding: X11ForwardingMode::default(),
                 sftp: SftpEditor::default(),
@@ -94,6 +111,9 @@ impl ProfileEditor {
                 private_key,
                 has_password: ssh.credential_storage.is_some(),
                 clear_password: false,
+                password: Zeroizing::default(),
+                host_key: ssh.host_key_fingerprint.clone().unwrap_or_default(),
+                host_key_edited: false,
                 forward_agent: ssh.forward_agent,
                 x11_forwarding: ssh.x11_forwarding,
                 sftp: SftpEditor {
@@ -109,6 +129,8 @@ impl ProfileEditor {
             group: profile.group_name.clone(),
             name: profile.name.clone(),
             ssh,
+            protocol: profile.protocol(),
+            direct: DirectEditor::from_profile(profile),
         }
     }
 
@@ -118,7 +140,7 @@ impl ProfileEditor {
         sidebar: &Sidebar,
         focus_name: bool,
         default_limits: SftpTransferPolicy,
-    ) {
+    ) -> bool {
         let locale = crate::egui_preview::i18n::Localizer::current(ui.ctx());
         let name = field(
             ui,
@@ -146,6 +168,36 @@ impl ProfileEditor {
                     ui.selectable_value(&mut self.group, name.to_owned(), name);
                 }
             });
+        if self.expected.is_none() {
+            let protocol = self.protocol;
+            let label = ui.label(locale.text("saved-protocol"));
+            egui::ComboBox::from_id_salt("server-protocol")
+                .selected_text(direct::protocol_label(&locale, self.protocol))
+                .show_ui(ui, |ui| {
+                    for protocol in [
+                        SessionProtocol::Ssh,
+                        SessionProtocol::Telnet,
+                        SessionProtocol::Serial,
+                    ] {
+                        ui.selectable_value(
+                            &mut self.protocol,
+                            protocol,
+                            direct::protocol_label(&locale, protocol),
+                        );
+                    }
+                })
+                .response
+                .labelled_by(label.id);
+            if protocol != self.protocol {
+                self.direct = DirectEditor::new(self.protocol);
+                if let Some(ssh) = &mut self.ssh {
+                    ssh.password = Zeroizing::default();
+                }
+            }
+        }
+        if let Some(direct) = &mut self.direct {
+            return direct.fields(ui, &locale);
+        }
         if let Some(ssh) = &mut self.ssh {
             let host = field(
                 ui,
@@ -162,6 +214,11 @@ impl ProfileEditor {
             );
             if host.changed() || port.changed() || username.changed() {
                 ssh.forward_agent = false;
+                ssh.password = Zeroizing::default();
+            }
+            if host.changed() || port.changed() {
+                ssh.host_key.clear();
+                ssh.host_key_edited = false;
             }
             ui.label(locale.text("saved-authentication"));
             egui::ComboBox::from_id_salt("server-authentication")
@@ -182,6 +239,27 @@ impl ProfileEditor {
             if ssh.has_password {
                 ui.checkbox(&mut ssh.clear_password, locale.text("saved-clear-password"));
             }
+            if ssh.auth == Auth::Password && !ssh.clear_password {
+                let label = ui.label(locale.text("saved-password-on-save"));
+                let mut output = controls::text_input(&mut *ssh.password)
+                    .password(true)
+                    .desired_width(f32::INFINITY)
+                    .char_limit(4096)
+                    .show(ui);
+                output.state.clear_undoer();
+                output.state.store(ui.ctx(), output.response.id);
+                (*output.response).clone().labelled_by(label.id);
+            } else {
+                ssh.password = Zeroizing::default();
+            }
+            ssh.host_key_edited |= field(
+                ui,
+                &locale.text("saved-host-key-fingerprint"),
+                &mut ssh.host_key,
+                64,
+            )
+            .on_hover_text(locale.description("saved-host-key-fingerprint"))
+            .changed();
             let label = ui.label(locale.text("saved-x11-forwarding"));
             egui::ComboBox::from_id_salt("server-x11-forwarding")
                 .selected_text(locale.text(x11_message(ssh.x11_forwarding)))
@@ -208,6 +286,19 @@ impl ProfileEditor {
             }
             ssh.sftp.fields(ui, &locale, default_limits);
         }
+        false
+    }
+
+    pub(super) fn set_serial_ports(&mut self, ports: Vec<SerialPortDescriptor>) {
+        if let Some(DirectEditor::Serial(serial)) = &mut self.direct {
+            serial.ports = ports;
+        }
+    }
+
+    pub(super) fn take_password(&mut self) -> Option<Zeroizing<String>> {
+        let editor = self.ssh.as_mut()?;
+        (editor.auth == Auth::Password && !editor.clear_password && !editor.password.is_empty())
+            .then(|| std::mem::take(&mut editor.password))
     }
 
     pub(super) fn profile(&self) -> Result<SessionProfile> {
@@ -218,6 +309,11 @@ impl ProfileEditor {
             .unwrap_or_else(|| SessionProfile::new("", "", ""));
         profile.name = self.name.trim().to_owned();
         profile.group_name = self.group.clone();
+        if let Some(direct) = &self.direct {
+            profile.connection = direct.connection()?;
+            profile.validate()?;
+            return Ok(profile);
+        }
         if let Some(editor) = &self.ssh {
             let ssh = profile.ssh_mut().context("server protocol changed")?;
             let host = editor.host.trim();
@@ -239,12 +335,16 @@ impl ProfileEditor {
             ensure!(
                 ssh.credential_storage.is_none()
                     || editor.clear_password
+                    || (editor.auth == Auth::Password && !editor.password.is_empty())
                     || (!endpoint_changed && !user_changed && auth == ssh.auth),
-                "Select Remove saved password on save before changing the SSH endpoint, username, or authentication."
+                "Remove or replace the saved password before changing the SSH endpoint, username, or authentication."
             );
             if endpoint_changed {
                 ssh.host_key_fingerprint = None;
                 ssh.forwarding_history.clear();
+            }
+            if editor.host_key_edited {
+                ssh.host_key_fingerprint = profile_fingerprint(&editor.host_key)?;
             }
             if editor.clear_password {
                 ssh.credential_storage = None;
@@ -266,6 +366,24 @@ impl ProfileEditor {
         profile.validate()?;
         Ok(profile)
     }
+}
+
+fn profile_fingerprint(text: &str) -> Result<Option<String>> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Ok(None);
+    }
+    let digest = text
+        .strip_prefix("SHA256:")
+        .context("Enter a SHA256: host-key fingerprint")?;
+    ensure!(
+        digest.len() == 43
+            && STANDARD_NO_PAD
+                .decode(digest)
+                .is_ok_and(|bytes| bytes.len() == 32),
+        "Enter a valid SHA256: host-key fingerprint"
+    );
+    Ok(Some(text.to_owned()))
 }
 
 impl SftpEditor {
@@ -404,6 +522,7 @@ mod tests {
             Operation::SaveServer {
                 expected: editor.expected.clone(),
                 profile: Box::new(updated),
+                password: None,
                 connect: false,
             }
             .execute(&store)

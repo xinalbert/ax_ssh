@@ -1,7 +1,6 @@
 //! Tokio boundary for synchronous platform credential operations.
 
 use anyhow::{Context, Result};
-#[cfg(feature = "slint-ui")]
 use base64::{Engine as _, engine::general_purpose::STANDARD_NO_PAD};
 #[cfg(feature = "slint-ui")]
 use tokio::time::Duration;
@@ -22,7 +21,6 @@ pub(crate) fn credential_storage_for_save(
     requested
 }
 
-#[cfg(feature = "slint-ui")]
 pub(crate) fn vault_password_for_save(
     storage: CredentialStorage,
     vault_password: &str,
@@ -45,77 +43,111 @@ pub(super) async fn save_password(
     previous_storage: Option<CredentialStorage>,
 ) -> Result<CredentialRollback> {
     run_mutation(move || {
-        let store = CredentialStore::platform()?;
-        let mut backups = vec![(storage, store.backup(storage, session_id)?)];
-        if let Some(previous_storage) = previous_storage.filter(|value| *value != storage) {
-            backups.push((
-                previous_storage,
-                store.backup(previous_storage, session_id)?,
-            ));
-        }
-        let vault_unlock_backup = (vault_password_generated || previous_vault_password_generated)
-            .then(|| store.backup_vault_unlock_password(session_id))
-            .transpose()?;
-        let save_result = match storage {
-            CredentialStorage::SystemKeyring => {
-                store.save_system_password(session_id, password.as_str())
-            }
-            CredentialStorage::EncryptedVault => {
-                let vault_password = vault_password.as_ref().context("vault password is required")?;
-                store.save_vault_password(session_id, password.as_str(), vault_password.as_str())
-            }
-        };
-        if let Err(error) = save_result {
-            if let Err(restore_error) = restore_backups(&store, session_id, backups) {
-                return Err(error).context(format!(
-                    "failed to save remembered password and restore the previous credential: {restore_error}"
-                ));
-            }
-            if let Some(backup) = vault_unlock_backup
-                && let Err(restore_error) = store.restore_vault_unlock_password(session_id, backup)
-            {
-                return Err(error).context(format!(
-                    "failed to save remembered password and restore the previous vault unlock key: {restore_error}"
-                ));
-            }
-            return Err(error).context("failed to save remembered password");
-        }
-        let unlock_result = if storage == CredentialStorage::EncryptedVault
-            && vault_password_generated
-        {
-            let vault_password = vault_password
-                .as_ref()
-                .context("generated vault password is missing")?;
-            store.save_vault_unlock_password(session_id, vault_password.as_str())
-        } else if previous_vault_password_generated {
-            store.delete_vault_unlock_password(session_id)
-        } else {
-            Ok(())
-        };
-        if let Err(error) = unlock_result {
-            restore_backups(&store, session_id, backups)?;
-            if let Some(backup) = vault_unlock_backup {
-                store.restore_vault_unlock_password(session_id, backup)?;
-            }
-            return Err(error).context("failed to save encrypted vault unlock key");
-        }
-        if let Some(previous_storage) = previous_storage.filter(|value| *value != storage)
-            && let Err(error) = store.delete_password(previous_storage, session_id)
-        {
-            restore_backups(&store, session_id, backups)?;
-            if let Some(backup) = vault_unlock_backup {
-                store.restore_vault_unlock_password(session_id, backup)?;
-            }
-            return Err(error).context("failed to remove the replaced remembered password");
-        }
-        Ok(CredentialRollback {
-            store,
+        write_password(
+            CredentialStore::platform()?,
             session_id,
-            backups,
-            vault_unlock_backup,
-        })
+            PasswordChange {
+                storage,
+                password: password.as_str(),
+                vault_password: vault_password.as_deref().map(String::as_str),
+                vault_password_generated,
+                previous_vault_password_generated,
+                previous_storage,
+            },
+        )
     })
     .await
+}
+
+pub(super) struct PasswordChange<'a> {
+    pub storage: CredentialStorage,
+    pub password: &'a str,
+    pub vault_password: Option<&'a str>,
+    pub vault_password_generated: bool,
+    pub previous_vault_password_generated: bool,
+    pub previous_storage: Option<CredentialStorage>,
+}
+
+pub(super) fn write_password(
+    store: CredentialStore,
+    session_id: Uuid,
+    change: PasswordChange<'_>,
+) -> Result<CredentialRollback> {
+    let PasswordChange {
+        storage,
+        password,
+        vault_password,
+        vault_password_generated,
+        previous_vault_password_generated,
+        previous_storage,
+    } = change;
+    let vault_password = match storage {
+        CredentialStorage::SystemKeyring => "",
+        CredentialStorage::EncryptedVault => {
+            vault_password.context("vault password is required")?
+        }
+    };
+    let mut backups = vec![(storage, store.backup(storage, session_id)?)];
+    if let Some(previous_storage) = previous_storage.filter(|value| *value != storage) {
+        backups.push((
+            previous_storage,
+            store.backup(previous_storage, session_id)?,
+        ));
+    }
+    let vault_unlock_backup = (vault_password_generated || previous_vault_password_generated)
+        .then(|| store.backup_vault_unlock_password(session_id))
+        .transpose()?;
+    let save_result = match storage {
+        CredentialStorage::SystemKeyring => store.save_system_password(session_id, password),
+        CredentialStorage::EncryptedVault => {
+            store.save_vault_password(session_id, password, vault_password)
+        }
+    };
+    if let Err(error) = save_result {
+        if let Err(restore_error) = restore_backups(&store, session_id, backups) {
+            return Err(error).context(format!(
+                "failed to save remembered password and restore the previous credential: {restore_error}"
+            ));
+        }
+        if let Some(backup) = vault_unlock_backup
+            && let Err(restore_error) = store.restore_vault_unlock_password(session_id, backup)
+        {
+            return Err(error).context(format!(
+                "failed to save remembered password and restore the previous vault unlock key: {restore_error}"
+            ));
+        }
+        return Err(error).context("failed to save remembered password");
+    }
+    let unlock_result = if storage == CredentialStorage::EncryptedVault && vault_password_generated
+    {
+        store.save_vault_unlock_password(session_id, vault_password)
+    } else if previous_vault_password_generated {
+        store.delete_vault_unlock_password(session_id)
+    } else {
+        Ok(())
+    };
+    if let Err(error) = unlock_result {
+        restore_backups(&store, session_id, backups)?;
+        if let Some(backup) = vault_unlock_backup {
+            store.restore_vault_unlock_password(session_id, backup)?;
+        }
+        return Err(error).context("failed to save encrypted vault unlock key");
+    }
+    if let Some(previous_storage) = previous_storage.filter(|value| *value != storage)
+        && let Err(error) = store.delete_password(previous_storage, session_id)
+    {
+        restore_backups(&store, session_id, backups)?;
+        if let Some(backup) = vault_unlock_backup {
+            store.restore_vault_unlock_password(session_id, backup)?;
+        }
+        return Err(error).context("failed to remove the replaced remembered password");
+    }
+    Ok(CredentialRollback {
+        store,
+        session_id,
+        backups,
+        vault_unlock_backup,
+    })
 }
 
 pub(super) struct CredentialRollback {

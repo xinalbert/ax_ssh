@@ -88,7 +88,7 @@ impl Session {
 type LocalReads = JoinSet<Result<Listing>>;
 
 async fn run(
-    job: ssh::Job,
+    mut job: ssh::Job,
     options: Options,
     mut commands: mpsc::Receiver<Intent>,
     updates: watch::Sender<Option<Frame>>,
@@ -107,7 +107,7 @@ async fn run(
     {
         Ok(connection) => connection,
         Err(error) => {
-            frame.error = Some(error);
+            frame.error = Some(error.message);
             publish(&updates, wake_ui, &frame);
             return;
         }

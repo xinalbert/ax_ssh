@@ -1,4 +1,5 @@
 use std::sync::Arc;
+#[cfg(unix)]
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use tokio::sync::Semaphore;
@@ -6,6 +7,95 @@ use tokio::time::timeout;
 
 use super::*;
 
+#[tokio::test]
+async fn preview_reconnects_telnet_on_a_new_input_channel() {
+    use axssh_config::config::{ConnectionProfile, SessionProfile, SessionStore};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut profile = SessionProfile::new_telnet("Telnet", "127.0.0.1");
+    let ConnectionProfile::Telnet(telnet) = &mut profile.connection else {
+        panic!("expected a Telnet profile");
+    };
+    telnet.port = listener.local_addr().unwrap().port();
+    let launch = Launch::Telnet(profile.id, telnet.clone());
+    let directory = tempfile::tempdir().unwrap();
+    let config = ConfigStore::new(directory.path().join("sessions.json"));
+    let mut store = SessionStore::default();
+    store.upsert(profile);
+    config.save(&store).unwrap();
+    let mut options =
+        TerminalOptions::new(&AppSettings::default(), TerminalQueryPalette::default());
+    options.reconnect_config = Some(config);
+    let workers = Arc::new(Semaphore::new(1));
+    let mut session = Session::start(
+        &tokio::runtime::Handle::current(),
+        workers.clone().try_acquire_owned().unwrap(),
+        options,
+        launch,
+        String::new(),
+        || {},
+    );
+
+    let mut stage = "accept first connection";
+    timeout(Duration::from_secs(15), async {
+        let (mut first, _) = listener.accept().await.unwrap();
+        stage = "wait for first live frame";
+        while session
+            .frames
+            .borrow_and_update()
+            .as_ref()
+            .is_none_or(|frame| frame.attempt != 1 || frame.exited)
+        {
+            session.frames.changed().await.unwrap();
+        }
+        let old_input = session.intents();
+        first.write_all(b"first session\r\n").await.unwrap();
+        first.shutdown().await.unwrap();
+        drop(first);
+        stage = "accept reconnect";
+        let (mut second, _) = listener.accept().await.unwrap();
+        stage = "wait for second live frame";
+        while session
+            .frames
+            .borrow_and_update()
+            .as_ref()
+            .is_none_or(|frame| frame.attempt != 2 || frame.exited)
+        {
+            session.frames.changed().await.unwrap();
+        }
+        assert!(old_input.try_send(Intent::Commit("stale".into())).is_err());
+        session
+            .intents()
+            .send(Intent::Commit("live".into()))
+            .await
+            .unwrap();
+        let mut input = [0; 256];
+        let mut received = Vec::new();
+        stage = "read input on second connection";
+        loop {
+            let count = second.read(&mut input).await.unwrap();
+            assert!(count > 0);
+            received.extend_from_slice(&input[..count]);
+            if received.ends_with(b"live") {
+                break;
+            }
+        }
+        assert!(!received.windows(5).any(|bytes| bytes == b"stale"));
+        session.disconnect();
+        stage = "wait for worker shutdown";
+        let _permit = workers.acquire().await.unwrap();
+    })
+    .await
+    .unwrap_or_else(|_| {
+        let frame = session.frames.borrow();
+        let notice = frame.as_ref().and_then(|frame| frame.notice.as_deref());
+        panic!("Telnet fixture timed out at {stage}. Last notice: {notice:?}");
+    });
+}
+
+#[cfg(unix)]
 #[tokio::test]
 async fn preview_publishes_local_pty_output_and_releases_worker_on_close() {
     let settings = AppSettings {
@@ -37,14 +127,14 @@ async fn preview_publishes_local_pty_output_and_releases_worker_on_close() {
         .unwrap();
     assert_eq!(wakes.load(Ordering::Relaxed), 1);
     session
-        .intents
+        .intents()
         .send(Intent::PasteClipboard(Some(
             "printf '%s%s\\n' axssh- \"$TERM_PROGRAM\"".into(),
         )))
         .await
         .unwrap();
     session
-        .intents
+        .intents()
         .send(Intent::Key(
             TerminalKey::Return,
             TerminalModifiers::default(),
@@ -77,12 +167,12 @@ async fn preview_publishes_local_pty_output_and_releases_worker_on_close() {
         ("printf '\\033]2;\\007'", None),
     ] {
         session
-            .intents
+            .intents()
             .send(Intent::Commit(command.into()))
             .await
             .unwrap();
         session
-            .intents
+            .intents()
             .send(Intent::Key(
                 TerminalKey::Return,
                 TerminalModifiers::default(),

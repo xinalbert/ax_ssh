@@ -386,8 +386,7 @@ impl Tree<'_> {
         group_guide: f32,
     ) -> (Option<Action>, f32) {
         let profile = &row.server.profile;
-        let ssh = profile.ssh().is_some();
-        let allowed = ssh && self.can_connect;
+        let allowed = self.can_connect;
         let selected = self.selection.as_ref() == Some(&Selection::Server(profile.id));
         let open = self.disclosure.server_open(profile.id);
         let line = row_rect(ui, if self.compact { 30.0 } else { 26.0 });
@@ -449,9 +448,7 @@ impl Tree<'_> {
                     .font(font(CAPTION, false))
                     .color(self.colors.muted),
             );
-            if !ssh {
-                ui.weak(self.locale.text("sidebar-legacy-protocol"));
-            } else if !self.can_connect {
+            if !self.can_connect {
                 ui.weak(self.locale.text("sidebar-tab-limit"));
             }
         });
@@ -480,7 +477,7 @@ impl Tree<'_> {
         }
 
         let mut action =
-            (connect.clicked() && allowed).then_some(Action::Connect(profile.id, Kind::Ssh));
+            (connect.clicked() && allowed).then_some(Action::Connect(profile.id, Kind::Terminal));
         let copied_address = menu::server(&connect, profile, allowed, &mut action);
         if connect.clicked() || action.is_some() || copied_address {
             *self.selection = Some(Selection::Server(profile.id));

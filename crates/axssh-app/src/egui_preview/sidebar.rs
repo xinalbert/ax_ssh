@@ -26,14 +26,14 @@ const SIDE_PADDING: i8 = 8;
 
 #[derive(Clone, Copy)]
 pub(super) enum Kind {
-    Ssh,
+    Terminal,
     Sftp,
 }
 
 impl Kind {
     fn label(self) -> &'static str {
         match self {
-            Self::Ssh => "SSH",
+            Self::Terminal => "Terminal",
             Self::Sftp => "SFTP",
         }
     }
@@ -381,9 +381,7 @@ impl Sidebar {
         self.groups.iter().flat_map(move |group| {
             let group_matches = group.matches_query(query, ungrouped);
             group.servers.iter().filter_map(move |server| {
-                (server.profile.ssh().is_some()
-                    && (group_matches || server.searchable.contains(query)))
-                .then_some(ConnectionOption {
+                (group_matches || server.searchable.contains(query)).then_some(ConnectionOption {
                     id: server.profile.id,
                     name: &server.profile.name,
                     endpoint: &server.endpoint,

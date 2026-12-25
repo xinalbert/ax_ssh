@@ -1,6 +1,82 @@
 use super::*;
 
 #[test]
+fn saving_a_new_password_keeps_it_out_of_profiles_and_rolls_back_on_disk_failure() {
+    use axssh_config::config::CredentialStorage;
+    use axssh_config::credentials::PasswordEntry;
+    use std::sync::Mutex;
+
+    struct Entry(Arc<Mutex<Option<String>>>);
+
+    impl PasswordEntry for Entry {
+        fn get_password(&self) -> Result<Option<String>> {
+            Ok(self.0.lock().unwrap().clone())
+        }
+
+        fn set_password(&self, password: &str) -> Result<()> {
+            *self.0.lock().unwrap() = Some(password.to_owned());
+            Ok(())
+        }
+
+        fn delete_credential(&self) -> Result<()> {
+            *self.0.lock().unwrap() = None;
+            Ok(())
+        }
+    }
+
+    let directory = tempfile::tempdir().unwrap();
+    let config = ConfigStore::new(directory.path().join("sessions.json"));
+    let mut store = SessionStore::default();
+    store.settings.credential_storage = CredentialStorage::SystemKeyring;
+    config.save(&store).unwrap();
+    let stored = Arc::new(Mutex::new(None));
+    let entries = stored.clone();
+    let credentials =
+        CredentialStore::with_entry_factory(directory.path().join("vault"), move |_| {
+            Ok(Box::new(Entry(entries.clone())))
+        });
+    let profile = SessionProfile::new("Server", "server.example.test", "alice");
+    let save = |password: &str| Operation::SaveServer {
+        expected: None,
+        profile: Box::new(profile.clone()),
+        password: Some(Zeroizing::new(password.to_owned())),
+        connect: true,
+    };
+
+    let failed_config = ConfigStore::new(config.path().join("sessions.json"));
+    assert!(
+        save("discard this")
+            .execute_with_credentials(&failed_config, || Ok(credentials.clone()))
+            .is_err()
+    );
+    assert!(stored.lock().unwrap().is_none());
+
+    let result = save("protected fixture")
+        .execute_with_credentials(&config, || Ok(credentials.clone()))
+        .unwrap();
+    assert!(matches!(result, Outcome::Updated {connect: Some(id), ..} if id == profile.id));
+    assert_eq!(
+        credentials
+            .load_system_password(profile.id)
+            .unwrap()
+            .as_deref(),
+        Some("protected fixture")
+    );
+    assert_eq!(
+        config.load().unwrap().sessions[0]
+            .ssh()
+            .unwrap()
+            .credential_storage,
+        Some(CredentialStorage::SystemKeyring)
+    );
+    assert!(
+        !std::fs::read_to_string(config.path())
+            .unwrap()
+            .contains("protected fixture")
+    );
+}
+
+#[test]
 fn save_and_connect_hands_off_only_the_persisted_profile_once() {
     let dir = tempfile::tempdir().unwrap();
     let config = ConfigStore::new(dir.path().join("sessions.json"));
@@ -18,6 +94,7 @@ fn save_and_connect_hands_off_only_the_persisted_profile_once() {
         Operation::SaveServer {
             expected: None,
             profile: Box::new(profile),
+            password: None,
             connect,
         }
         .execute(&config)
@@ -50,6 +127,7 @@ fn save_and_connect_hands_off_only_the_persisted_profile_once() {
     let result = Operation::SaveServer {
         expected: None,
         profile: Box::new(failed.clone()),
+        password: None,
         connect: true,
     }
     .execute(&blocked_config);
