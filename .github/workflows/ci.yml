@@ -85,6 +85,23 @@ jobs:
       - name: Test
         if: matrix.run_tests
         run: cargo test --workspace --locked --target ${{ matrix.target }}
+      - name: Check isolated egui frontend
+        run: cargo check -p ax_ssh --bin ax_ssh_egui --locked --target ${{ matrix.target }} --no-default-features --features egui-preview
+      - name: Lint isolated egui frontend
+        run: cargo clippy -p ax_ssh -p axssh-app --all-targets --locked --target ${{ matrix.target }} --no-default-features --features egui-preview -- -D warnings
+      - name: Build isolated egui frontend
+        run: cargo build -p ax_ssh --bin ax_ssh_egui --locked --target ${{ matrix.target }} --no-default-features --features egui-preview
+      - name: Test isolated egui frontend
+        if: matrix.run_tests
+        run: cargo test -p axssh-app --lib --locked --target ${{ matrix.target }} --no-default-features --features egui-preview
+      - name: Check egui dependency isolation
+        shell: bash
+        run: |
+          set -euo pipefail
+          tree="$(cargo tree -p ax_ssh --locked --target ${{ matrix.target }} --no-default-features --features egui-preview -e normal,build,dev --prefix none)"
+          if grep -E '^(slint|i-slint-)' <<< "$tree"; then
+            exit 1
+          fi
       - name: Test release helper scripts
         run: python -m unittest scripts/test_release_version.py scripts/test_generate_release_highlights.py scripts/test_macos_signing.py -v
 
