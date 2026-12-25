@@ -2,6 +2,10 @@ fn default_edit_limit() -> u64 {
     ax_ssh::config::SftpTransferSettings::default().remote_edit_max_file_bytes()
 }
 
+use std::fs::{self, OpenOptions};
+
+use crate::remote_edit_files::{MAX_RETAINED_COPIES, create_copy_in};
+
 use super::*;
 use ax_ssh::config::{ConfigStore, SessionProfile, SessionStore};
 

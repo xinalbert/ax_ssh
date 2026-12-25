@@ -228,6 +228,13 @@ async fn write_checkpoints(
 }
 
 impl Workspace {
+    fn checkpoint_tab_id(&self, tab: &Tab) -> Uuid {
+        match &tab.view {
+            TabView::Sftp(view) => view.checkpoint_id(),
+            _ => self.checkpoint.id(tab.id),
+        }
+    }
+
     pub(super) fn update_checkpoint(&mut self, ctx: &Context) {
         ctx.input(|input| observe_placement(&mut self.checkpoint.placement, input.viewport()));
         ctx.request_repaint_after(SAMPLE_INTERVAL);
@@ -292,7 +299,7 @@ impl Workspace {
                         .rev()
                         .find(|tab| !matches!(tab.view, TabView::Forwarding(_)))
                 })
-                .map(|tab| id(tab.id)),
+                .map(|tab| self.checkpoint_tab_id(tab)),
             ..Default::default()
         };
         for tab in &self.views {
@@ -304,7 +311,7 @@ impl Workspace {
             if let Some(window) = detached.with_workspace_tab(|tab, placement| {
                 let mut window = WorkspaceWindowSnapshot {
                     id: id(tab.id),
-                    active_tab_id: Some(id(tab.id)),
+                    active_tab_id: Some(self.checkpoint_tab_id(tab)),
                     placement,
                     ..Default::default()
                 };
@@ -343,7 +350,7 @@ impl Workspace {
             }
             view => {
                 let mut snapshot = WorkspaceTabSnapshot {
-                    id: id(tab.id),
+                    id: self.checkpoint_tab_id(tab),
                     profile_id: tab.profile_id,
                     ..Default::default()
                 };
@@ -494,13 +501,15 @@ impl Workspace {
                 let entry = tabs.remove(&source)?;
                 let profile = self.sidebar.profile(entry.profile_id?)?.clone();
                 let id = self.next_id;
-                self.open_sftp_at(
+                self.start_sftp(
                     ctx,
                     profile,
                     sftp::WorkspacePaths {
                         local: entry.sftp_local_path,
                         remote: entry.sftp_remote_path,
                     },
+                    None,
+                    Some(source),
                 );
                 (id != self.next_id).then_some(id)
             }

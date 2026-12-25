@@ -156,6 +156,7 @@ pub(crate) enum SshCommand {
     },
     OpenSftpFileAtLocalPath {
         request: SftpDownloadRequest,
+        resume: bool,
     },
     OpenSftpUpload {
         request: SftpUploadRequest,
@@ -323,7 +324,10 @@ impl SftpDownloadSubmitter {
             total_bytes,
         )?;
         self.command_tx
-            .send(SshCommand::OpenSftpFileAtLocalPath { request })
+            .send(SshCommand::OpenSftpFileAtLocalPath {
+                request,
+                resume: false,
+            })
             .await
             .map_err(|_| SftpSubmissionError::Disconnected.into())
     }
@@ -812,6 +816,28 @@ impl SshSessionHandle {
         local_path: std::path::PathBuf,
         total_bytes: u64,
     ) -> Result<()> {
+        self.queue_exact_sftp_download(transfer_id, path, local_path, total_bytes, false)
+    }
+
+    /// Requeue a checkpoint using the original transfer ID and exact local destination.
+    pub fn request_resume_sftp_download(
+        &self,
+        transfer_id: Uuid,
+        path: String,
+        local_path: std::path::PathBuf,
+        total_bytes: u64,
+    ) -> Result<()> {
+        self.queue_exact_sftp_download(transfer_id, path, local_path, total_bytes, true)
+    }
+
+    fn queue_exact_sftp_download(
+        &self,
+        transfer_id: Uuid,
+        path: String,
+        local_path: std::path::PathBuf,
+        total_bytes: u64,
+        resume: bool,
+    ) -> Result<()> {
         let request = SftpDownloadRequest::for_explicit_local_path(
             transfer_id,
             path,
@@ -819,7 +845,7 @@ impl SshSessionHandle {
             total_bytes,
         )?;
         self.command_tx
-            .try_send(SshCommand::OpenSftpFileAtLocalPath { request })
+            .try_send(SshCommand::OpenSftpFileAtLocalPath { request, resume })
             .map_err(|error| anyhow::anyhow!("cannot queue SFTP download request: {error}"))
     }
 
@@ -838,7 +864,10 @@ impl SshSessionHandle {
     ) -> Result<()> {
         let request = SftpDownloadRequest::for_link_open(transfer_id, path, settings)?;
         self.command_tx
-            .try_send(SshCommand::OpenSftpFileAtLocalPath { request })
+            .try_send(SshCommand::OpenSftpFileAtLocalPath {
+                request,
+                resume: false,
+            })
             .map_err(|error| anyhow::anyhow!("cannot queue terminal link download: {error}"))
     }
 

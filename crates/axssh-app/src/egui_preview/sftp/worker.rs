@@ -1,8 +1,14 @@
-use std::sync::Arc;
+use std::path::PathBuf;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 
 use anyhow::{Result, ensure};
-use axssh_config::config::SftpTransferPolicy;
-use axssh_transport::sftp::{SftpBrowserEvent, SftpConflictChoice, SftpTransferAction};
+use axssh_config::config::{ConfigStore, SftpTransferPolicy};
+use axssh_transport::sftp::{
+    SftpBrowserEvent, SftpConflictChoice, SftpRecovery, SftpTransferAction,
+};
 use axssh_transport::ssh::{SshSessionEvent, SshSessionHandle};
 use tokio::runtime::Handle;
 use tokio::sync::{OwnedSemaphorePermit, mpsc, watch};
@@ -22,6 +28,11 @@ use crate::{
 
 pub(super) enum Intent {
     Open(Side, String),
+    Edit(String),
+    UploadEdit,
+    CloseEdit,
+    Reconnect,
+    Recover(Uuid),
     ClearHistory,
     Navigate(Side, Navigate),
     Locate(String),
@@ -37,6 +48,8 @@ pub(super) enum Intent {
 #[derive(Clone, Default)]
 pub(super) struct Frame {
     pub(super) open_message: Option<String>,
+    pub(super) edit: Option<super::edit::View>,
+    pub(super) recoveries: Arc<[SftpRecovery]>,
     pub(super) local: Directory,
     pub(super) remote: Directory,
     pub(super) error: Option<String>,
@@ -52,6 +65,10 @@ pub(in crate::egui_preview) struct Options {
     pub(in crate::egui_preview) policy: SftpTransferPolicy,
     pub(in crate::egui_preview) filters: watch::Receiver<Arc<[String]>>,
     pub(in crate::egui_preview) link_path: Option<String>,
+    pub(in crate::egui_preview) edit_limit: u64,
+    pub(in crate::egui_preview) recovery_root: PathBuf,
+    pub(in crate::egui_preview) checkpoint_id: Uuid,
+    pub(in crate::egui_preview) config: ConfigStore,
 }
 
 pub(in crate::egui_preview) struct Session {
@@ -59,6 +76,8 @@ pub(in crate::egui_preview) struct Session {
     pub(super) frames: watch::Receiver<Option<Frame>>,
     pub(super) latency: Latency,
     pub(super) runtime: Handle,
+    pub(super) checkpoint_id: Uuid,
+    preserve: Arc<AtomicBool>,
 }
 
 impl Session {
@@ -72,16 +91,34 @@ impl Session {
         let (intents, commands) = mpsc::channel(8);
         let (updates, frames) = watch::channel(None);
         let (latency, publisher) = Latency::channel();
+        let checkpoint_id = options.checkpoint_id;
+        let preserve = Arc::new(AtomicBool::new(false));
+        let preserve_for_worker = preserve.clone();
         runtime.spawn(async move {
             let _permit = permit;
-            run(job, options, commands, updates, publisher, &wake_ui).await;
+            run(
+                job,
+                options,
+                commands,
+                updates,
+                publisher,
+                &wake_ui,
+                preserve_for_worker,
+            )
+            .await;
         });
         Self {
             intents,
             frames,
             latency,
             runtime: runtime.clone(),
+            checkpoint_id,
+            preserve,
         }
+    }
+
+    pub(super) fn preserve_transfers(&self) {
+        self.preserve.store(true, Ordering::Release);
     }
 }
 
@@ -89,40 +126,109 @@ type LocalReads = JoinSet<Result<Listing>>;
 
 async fn run(
     mut job: ssh::Job,
-    options: Options,
+    mut options: Options,
     mut commands: mpsc::Receiver<Intent>,
     updates: watch::Sender<Option<Frame>>,
     mut latency: Publisher,
     wake_ui: &impl Fn(),
+    preserve: Arc<AtomicBool>,
+) {
+    loop {
+        run_connection(
+            &mut job,
+            &mut options,
+            &mut commands,
+            &updates,
+            &mut latency,
+            wake_ui,
+            &preserve,
+        )
+        .await;
+        loop {
+            tokio::select! {
+                _ = updates.closed() => return,
+                command = commands.recv() => match command {
+                    Some(Intent::Reconnect) => break,
+                    None => return,
+                    Some(_) => {}
+                }
+            }
+        }
+        let profile = crate::egui_preview::session::reconnect::wait(
+            &options.config,
+            job.profile_id(),
+            std::time::Duration::ZERO,
+            &updates,
+        )
+        .await;
+        if updates.is_closed() {
+            return;
+        }
+        // Never carry a recovery directory to a different saved connection.
+        if !profile.is_some_and(|profile| job.matches_saved_profile(&profile)) {
+            let frame = updates.borrow().clone();
+            if let Some(mut frame) = frame {
+                frame.error = Some(
+                    "The saved connection changed or is unavailable. Open it again to connect."
+                        .into(),
+                );
+                publish(&updates, wake_ui, &frame);
+            }
+            return;
+        }
+        updates.send_replace(None);
+        wake_ui();
+    }
+}
+
+async fn run_connection(
+    job: &mut ssh::Job,
+    options: &mut Options,
+    commands: &mut mpsc::Receiver<Intent>,
+    updates: &watch::Sender<Option<Frame>>,
+    latency: &mut Publisher,
+    wake_ui: &impl Fn(),
+    preserve: &AtomicBool,
 ) {
     let mut frame = Frame::default();
     let ssh::Connection {
         worker,
         mut events,
         initial_directory,
+        recoveries,
         mut system_probe,
     } = match job
-        .connect(Target::Sftp(options.policy), &updates, wake_ui)
+        .connect(
+            Target::Sftp {
+                policy: options.policy,
+                recovery_root: Some(options.recovery_root.clone()),
+            },
+            updates,
+            wake_ui,
+        )
         .await
     {
         Ok(connection) => connection,
         Err(error) => {
             frame.error = Some(error.message);
-            publish(&updates, wake_ui, &frame);
+            publish(updates, wake_ui, &frame);
             return;
         }
     };
     worker.set_latency_foreground(latency.foreground());
     latency.connected(wake_ui);
+    frame.recoveries = recoveries.into();
 
     let mut opener = super::preview::Opener::default();
+    let mut editor = super::edit::Editor::default();
     let mut reads = LocalReads::new();
     let mut batch: Option<Batch> = None;
     let mut next_id = 0u64;
-    let mut location = options.link_path.map(Location::Path);
+    let mut location = options.link_path.take().map(Location::Path);
     frame.local.begin_initial_read();
-    reads.spawn_blocking(move || read_local(&options.paths.local));
-    let mut restored_remote = options.paths.remote;
+    let local = options.paths.local.clone();
+    reads.spawn_blocking(move || read_local(&local));
+    let mut restored_remote = options.paths.remote.clone();
     if let Some(event) = initial_directory {
         browser_event(&mut frame.remote, event);
     }
@@ -136,7 +242,7 @@ async fn run(
         );
     }
     advance_location(&mut location, &mut frame, &worker, &mut reads, &mut next_id);
-    publish(&updates, wake_ui, &frame);
+    publish(updates, wake_ui, &frame);
     let reason = loop {
         tokio::select! {
             _ = updates.closed() => break None,
@@ -146,6 +252,11 @@ async fn run(
             }
             Some(result) = opener.tasks.join_next(), if !opener.tasks.is_empty() => {
                 frame.open_message = Some(opener.finish(result.map_err(anyhow::Error::from).and_then(|r| r)));
+            }
+            Some(result) = editor.tasks.join_next(), if !editor.tasks.is_empty() => {
+                let result = result.map_err(anyhow::Error::from).and_then(|result| result)
+                    .and_then(|work| editor.finish(&worker, work, options.edit_limit));
+                frame.open_message = Some(edit_message(result));
             }
             result = reads.join_next(), if !reads.is_empty() => {
                 match result {
@@ -172,7 +283,9 @@ async fn run(
                     }
                 }
                 Some(SshSessionEvent::SftpWrite(event)) => {
-                    if let Err(error) = opener.event(event, &updates) {
+                    if let Some(result) = editor.event(&event, updates, options.edit_limit) {
+                        frame.open_message = Some(edit_message(result));
+                    } else if let Err(error) = opener.event(event, updates) {
                         frame.open_message = Some(format!("Cannot open file: {error:#}"));
                     }
                 }
@@ -200,12 +313,30 @@ async fn run(
             },
             command = commands.recv() => match command {
                 Some(Intent::ClearHistory) => frame.history.clear(),
+                Some(Intent::Reconnect) => {}
+                Some(Intent::Recover(id)) => {
+                    let result = if batch.is_none() {
+                        recover_transfer(&mut frame, &worker, id).map(|new_batch| batch = Some(new_batch))
+                    } else {
+                        Err(anyhow::anyhow!("Wait for the active transfer batch."))
+                    };
+                    frame.transfer_message = result.err().map(|error| format!("{error:#}"));
+                }
+                Some(Intent::Edit(path)) => {
+                    frame.open_message = Some(edit_message(editor.open(&worker, &frame.remote, path, options.edit_limit)
+                        .map(|()| "Downloading the remote edit copy…".into())));
+                }
+                Some(Intent::UploadEdit) => {
+                    frame.open_message = Some(edit_message(editor.upload(options.edit_limit)
+                        .map(|()| "Reading the saved edit…".into())));
+                }
+                Some(Intent::CloseEdit) => frame.open_message = Some(edit_message(editor.close())),
                 Some(Intent::Open(side, path)) => {
                     let directory = match side {
                         Side::Local => &frame.local,
                         Side::Remote => &frame.remote,
                     };
-                    frame.open_message = Some(match opener.start(&worker, directory, side, path, &updates) {
+                    frame.open_message = Some(match opener.start(&worker, directory, side, path, updates) {
                         Ok(()) => "Opening file…".into(),
                         Err(error) => format!("Cannot open file: {error:#}"),
                     });
@@ -269,13 +400,27 @@ async fn run(
             }
         }
         frame.batch = batch.as_ref().map(Batch::view);
-        publish(&updates, wake_ui, &frame);
+        frame.edit = editor.view();
+        publish(updates, wake_ui, &frame);
     };
 
     opener.stop();
+    editor.stop();
+    if preserve.load(Ordering::Acquire) || reason.is_some() {
+        worker.preserve_sftp_transfers_on_shutdown();
+    }
     if let Some(reason) = reason {
+        if !frame.local.listing.path.is_empty() {
+            options.paths.local.clone_from(&frame.local.listing.path);
+        }
+        if !frame.remote.listing.path.is_empty() {
+            options.paths.remote.clone_from(&frame.remote.listing.path);
+        }
         frame.local.available = false;
-        frame.open_message = None;
+        frame.open_message = frame
+            .edit
+            .take()
+            .map(|edit| format!("Local edit copy kept at {}", edit.local.display()));
         frame.remote.available = false;
         frame.local.pending = None;
         frame.remote.pending = None;
@@ -298,7 +443,29 @@ async fn run(
         batch.join().await;
     }
     opener.shutdown().await;
+    editor.tasks.shutdown().await;
     reads.shutdown().await;
+}
+
+fn recover_transfer(frame: &mut Frame, worker: &SshSessionHandle, id: Uuid) -> Result<Batch> {
+    let recovery = frame
+        .recoveries
+        .iter()
+        .find(|record| record.transfer_id == id)
+        .cloned()
+        .ok_or_else(|| anyhow::anyhow!("Transfer recovery is no longer available."))?;
+    let batch = Batch::recover(worker, recovery)?;
+    frame.recoveries = frame
+        .recoveries
+        .iter()
+        .filter(|record| record.transfer_id != id)
+        .cloned()
+        .collect();
+    Ok(batch)
+}
+
+fn edit_message(result: Result<String>) -> String {
+    result.unwrap_or_else(|error| format!("Remote edit: {error:#}"))
 }
 
 fn advance_location(

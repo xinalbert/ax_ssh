@@ -377,7 +377,7 @@ pub(super) async fn run_terminal_session(task: TerminalSessionTask) {
                         .await;
                         continue;
                     }
-                    Some(SshCommand::OpenSftpFileAtLocalPath { request }) => {
+                    Some(SshCommand::OpenSftpFileAtLocalPath { request, .. }) => {
                         send_sftp_transfer_event(
                             &event_tx,
                             SftpTransferEvent::Failed {

@@ -302,6 +302,12 @@ impl Tab {
         }
     }
 
+    fn preserve_transfers(&self) {
+        if let TabView::Sftp(view) = &self.view {
+            view.preserve_transfers();
+        }
+    }
+
     fn blur(&mut self) {
         match &mut self.view {
             TabView::Terminal(view) => view.blur(),
@@ -396,16 +402,7 @@ impl Workspace {
     }
 
     fn open_sftp(&mut self, ctx: &egui::Context, profile: SessionProfile) {
-        self.open_sftp_at(ctx, profile, Default::default());
-    }
-
-    fn open_sftp_at(
-        &mut self,
-        ctx: &egui::Context,
-        profile: SessionProfile,
-        paths: sftp::WorkspacePaths,
-    ) {
-        self.start_sftp(ctx, profile, paths, None);
+        self.start_sftp(ctx, profile, Default::default(), None, None);
     }
 
     fn start_sftp(
@@ -414,6 +411,7 @@ impl Workspace {
         profile: SessionProfile,
         paths: sftp::WorkspacePaths,
         link_path: Option<String>,
+        checkpoint_id: Option<Uuid>,
     ) {
         let Some(config) = profile.ssh() else {
             return;
@@ -422,6 +420,7 @@ impl Workspace {
             return;
         };
         let transfers = &self.settings.sftp_transfers;
+        let checkpoint_id = checkpoint_id.unwrap_or_else(Uuid::new_v4);
         let options = sftp::Options {
             paths: sftp::WorkspacePaths {
                 local: if paths.local.is_empty() {
@@ -434,6 +433,11 @@ impl Workspace {
             policy: transfers.policy(config.sftp_transfer_policy),
             filters: self.sftp_filters.subscribe(),
             link_path,
+            edit_limit: transfers.remote_edit_max_file_bytes(),
+            recovery_root: workspace::checkpoint_config(&self.config)
+                .sftp_recovery_path(checkpoint_id),
+            checkpoint_id,
+            config: self.config.clone(),
         };
         let title = format!("{} · SFTP", profile.name);
         let profile_id = profile.id;
@@ -486,7 +490,13 @@ impl Workspace {
             detached::focus(ctx, egui::ViewportId::ROOT);
         } else if !self.locate_in_detached_sftp(ctx, &target) {
             if self.can_open_tab() {
-                self.start_sftp(ctx, profile.clone(), Default::default(), Some(target.path));
+                self.start_sftp(
+                    ctx,
+                    profile.clone(),
+                    Default::default(),
+                    Some(target.path),
+                    None,
+                );
                 detached::focus(ctx, egui::ViewportId::ROOT);
             } else {
                 self.saved_sessions.show_connection_limit(ctx);
@@ -777,9 +787,11 @@ impl Drop for Workspace {
     fn drop(&mut self) {
         self.save_final_checkpoint();
         for view in &mut self.views {
+            view.preserve_transfers();
             view.disconnect();
         }
         for window in &self.detached {
+            window.with_workspace_tab(|tab, _| tab.preserve_transfers());
             window.disconnect();
         }
     }

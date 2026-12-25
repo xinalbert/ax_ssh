@@ -31,6 +31,10 @@ mod file_open;
 #[cfg(any(feature = "slint-ui", feature = "egui-preview"))]
 mod forwarding_rules;
 #[cfg(any(feature = "slint-ui", feature = "egui-preview"))]
+mod local_file_identity;
+#[cfg(any(feature = "slint-ui", feature = "egui-preview"))]
+mod remote_edit_files;
+#[cfg(any(feature = "slint-ui", feature = "egui-preview"))]
 mod session_groups;
 #[cfg(any(feature = "slint-ui", feature = "egui-preview"))]
 mod session_transfer;

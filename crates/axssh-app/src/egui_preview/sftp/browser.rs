@@ -283,6 +283,18 @@ impl Pane {
                             intent = open_entry(side, entry);
                             ui.close();
                         }
+                        if side == Side::Remote
+                            && entry.regular_file
+                            && ui
+                                .add_enabled(
+                                    ready && frame.edit.is_none(),
+                                    egui::Button::new(locale.text("sftp-edit-remote-file")),
+                                )
+                                .clicked()
+                        {
+                            intent = Some(Intent::Edit(entry.path.clone()));
+                            ui.close();
+                        }
                         if ui.button(locale.text("sftp-copy-path")).clicked() {
                             ui.ctx().copy_text(entry.path.clone());
                             ui.close();

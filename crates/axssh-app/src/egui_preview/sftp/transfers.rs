@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, ensure};
 use axssh_transport::sftp::{
-    SftpConflictChoice, SftpTransferAction, SftpTransferEvent, transfer_name_matches_filter,
+    SftpConflictChoice, SftpRecovery, SftpTransferAction, SftpTransferEvent,
+    transfer_name_matches_filter,
 };
 use axssh_transport::ssh::SshSessionHandle;
 use tokio::runtime::Handle;
@@ -204,28 +205,11 @@ impl Batch {
         window: usize,
     ) -> Result<Self> {
         let (sources, destination) = resolve_request(request, local, remote)?;
-        let mut batch = Self {
-            id: Uuid::new_v4(),
-            from: match sources {
-                Sources::Upload(_) => Side::Local,
-                Sources::Download(_) => Side::Remote,
-            },
-            destination,
-            window: window.max(1),
-            filters: filters.to_vec(),
-            downloads: VecDeque::new(),
-            files: None,
-            scan: None,
-            upload: None,
-            rows: Vec::new(),
-            completed: 0,
-            skipped: 0,
-            failed: 0,
-            first_issue: None,
-            paused: false,
-            cancelling: false,
-            refresh: false,
+        let from = match sources {
+            Sources::Upload(_) => Side::Local,
+            Sources::Download(_) => Side::Remote,
         };
+        let mut batch = Self::new(from, destination, filters.to_vec(), window);
         match sources {
             Sources::Upload(paths) => {
                 let destination = batch.destination.clone();
@@ -247,6 +231,95 @@ impl Batch {
             }
         }
         Ok(batch)
+    }
+
+    fn new(from: Side, destination: String, filters: Vec<String>, window: usize) -> Self {
+        Self {
+            id: Uuid::new_v4(),
+            from,
+            destination,
+            window: window.max(1),
+            filters,
+            downloads: VecDeque::new(),
+            files: None,
+            scan: None,
+            upload: None,
+            rows: Vec::new(),
+            completed: 0,
+            skipped: 0,
+            failed: 0,
+            first_issue: None,
+            paused: false,
+            cancelling: false,
+            refresh: false,
+        }
+    }
+
+    pub(super) fn recover(worker: &SshSessionHandle, recovery: SftpRecovery) -> Result<Self> {
+        ensure!(
+            !recovery.publication_uncertain,
+            "Check the destination before retrying an interrupted publication."
+        );
+        let SftpRecovery {
+            transfer_id,
+            remote_path,
+            local_path,
+            total_bytes,
+            offset,
+            upload,
+            ..
+        } = recovery;
+        if upload {
+            let destination = super::directory::parent(Side::Remote, &remote_path)
+                .context("Recovery record has no remote directory.")?;
+            let mut batch = Self::new(Side::Local, destination, Vec::new(), 1);
+            batch.admit_upload(
+                worker,
+                PreparedLocalUpload {
+                    id: transfer_id,
+                    local_path,
+                    remote_path,
+                    remote_directories: Vec::new(),
+                    size: total_bytes,
+                },
+            );
+            if let Some(row) = batch.row(transfer_id) {
+                row.reset_progress(offset);
+            }
+            Ok(batch)
+        } else {
+            let destination = local_path
+                .parent()
+                .context("Recovery record has no local directory.")?;
+            let name = local_path
+                .file_name()
+                .context("Recovery record has no file name.")?
+                .to_string_lossy()
+                .into_owned();
+            let mut batch = Self::new(
+                Side::Remote,
+                destination.to_string_lossy().into_owned(),
+                Vec::new(),
+                1,
+            );
+            let mut row = Row::new(
+                transfer_id,
+                name,
+                local_path.to_string_lossy().into_owned(),
+                false,
+                total_bytes,
+                None,
+            );
+            row.reset_progress(offset);
+            worker.request_resume_sftp_download(
+                transfer_id,
+                remote_path,
+                local_path,
+                total_bytes,
+            )?;
+            batch.rows.push(row);
+            Ok(batch)
+        }
     }
 
     pub(super) fn view(&self) -> View {
@@ -376,41 +449,7 @@ impl Batch {
                     }
                 }
             }
-            Input::Upload(file) => {
-                let id = file.id;
-                let name = file
-                    .remote_path
-                    .rsplit('/')
-                    .next()
-                    .unwrap_or(&file.remote_path)
-                    .to_owned();
-                self.refresh |= !file.remote_directories.is_empty();
-                self.rows.push(Row::new(
-                    id,
-                    name,
-                    file.remote_path.clone(),
-                    false,
-                    file.size,
-                    None,
-                ));
-                let submitter = worker.sftp_upload_submitter();
-                let runtime = Handle::current();
-                let batch_id = self.id;
-                // The submitter validates local file metadata before enqueueing.
-                let task = tokio::task::spawn_blocking(move || {
-                    runtime.block_on(submitter.submit(
-                        batch_id,
-                        vec![(
-                            id,
-                            file.remote_path,
-                            file.local_path,
-                            file.size,
-                            file.remote_directories,
-                        )],
-                    ))
-                });
-                self.upload = Some((id, task));
-            }
+            Input::Upload(file) => self.admit_upload(worker, file),
             Input::UploadAdmitted(id, result) => {
                 self.upload = None;
                 if let Err(error) = result
@@ -423,6 +462,42 @@ impl Batch {
                 }
             }
         }
+    }
+
+    fn admit_upload(&mut self, worker: &SshSessionHandle, file: PreparedLocalUpload) {
+        let id = file.id;
+        let name = file
+            .remote_path
+            .rsplit('/')
+            .next()
+            .unwrap_or(&file.remote_path)
+            .to_owned();
+        self.refresh |= !file.remote_directories.is_empty();
+        self.rows.push(Row::new(
+            id,
+            name,
+            file.remote_path.clone(),
+            false,
+            file.size,
+            None,
+        ));
+        let submitter = worker.sftp_upload_submitter();
+        let runtime = Handle::current();
+        let batch_id = self.id;
+        // The submitter validates local file metadata before enqueueing.
+        let task = tokio::task::spawn_blocking(move || {
+            runtime.block_on(submitter.submit(
+                batch_id,
+                vec![(
+                    id,
+                    file.remote_path,
+                    file.local_path,
+                    file.size,
+                    file.remote_directories,
+                )],
+            ))
+        });
+        self.upload = Some((id, task));
     }
 
     pub(super) fn control(

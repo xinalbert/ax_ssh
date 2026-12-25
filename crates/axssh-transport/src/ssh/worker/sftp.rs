@@ -887,7 +887,10 @@ pub(super) async fn run_sftp_session(
                             Ok(())
                         }
                     }
-                    Some(SshCommand::OpenSftpFileAtLocalPath { request }) => {
+                    Some(SshCommand::OpenSftpFileAtLocalPath { mut request, resume }) => {
+                        if resume {
+                            request.enable_resume(connection.sftp_resume.as_ref());
+                        }
                         let transfer_id = request.transfer_id();
                         let control = controls.register(transfer_id, None);
                         if control.is_cancelled() {

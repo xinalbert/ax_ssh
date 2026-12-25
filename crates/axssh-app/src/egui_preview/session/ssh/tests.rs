@@ -52,16 +52,40 @@ async fn sftp_readiness_keeps_the_initial_page_until_connected() {
         has_more: true,
         truncated: false,
     };
+    let recovery = SftpRecovery {
+        transfer_id: Uuid::new_v4(),
+        remote_path: "/srv/files/report.txt".into(),
+        local_path: "/downloads/report.txt".into(),
+        total_bytes: 20,
+        offset: 5,
+        upload: false,
+        publication_uncertain: false,
+    };
     for event in [
         SshSessionEvent::Authenticated,
         SshSessionEvent::Sftp(page.clone()),
+        SshSessionEvent::SftpRecovery(vec![recovery.clone()]),
         SshSessionEvent::Connected,
     ] {
         send.send(event).await.unwrap();
     }
     let policy = axssh_config::config::SftpTransferSettings::default().policy(None);
-    match await_ready(&mut events, &Target::Sftp(policy)).await {
-        Arrival::Connected(Some(initial)) => assert_eq!(initial, page),
+    match await_ready(
+        &mut events,
+        &Target::Sftp {
+            policy,
+            recovery_root: None,
+        },
+    )
+    .await
+    {
+        Arrival::Connected {
+            initial_directory: Some(initial),
+            recoveries,
+        } => {
+            assert_eq!(initial, page);
+            assert_eq!(recoveries, [recovery]);
+        }
         _ => panic!("initial SFTP listing must reach the file browser"),
     }
 }

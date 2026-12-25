@@ -1,11 +1,11 @@
-use std::sync::Arc;
+use std::{path::PathBuf, sync::Arc};
 
 use axssh_config::config::{
     AuthMethod, CredentialStorage, SessionProfile, SftpTransferPolicy, X11ForwardingMode,
     X11Settings,
 };
 use axssh_core::terminal_dimensions::TerminalSize;
-use axssh_transport::sftp::SftpBrowserEvent;
+use axssh_transport::sftp::{SftpBrowserEvent, SftpRecovery};
 use axssh_transport::ssh::{
     HostKeyProbe, SshSessionEvent, SshSessionHandle, TrustDecision, probe_host_key,
 };
@@ -140,13 +140,17 @@ pub(in crate::egui_preview) enum Target {
         size: TerminalSize,
         x11: X11Settings,
     },
-    Sftp(SftpTransferPolicy),
+    Sftp {
+        policy: SftpTransferPolicy,
+        recovery_root: Option<PathBuf>,
+    },
 }
 
 pub(in crate::egui_preview) struct Connection {
     pub(in crate::egui_preview) worker: SshSessionHandle,
     pub(in crate::egui_preview) events: mpsc::Receiver<SshSessionEvent>,
     pub(in crate::egui_preview) initial_directory: Option<SftpBrowserEvent>,
+    pub(in crate::egui_preview) recoveries: Vec<SftpRecovery>,
     pub(in crate::egui_preview) system_probe: Option<Probe>,
 }
 
@@ -249,10 +253,14 @@ impl Job {
             // Use the exact confirmed fingerprint in the worker's normal handshake check.
             config.host_key_fingerprint = Some(probe.fingerprint);
         }
-        if matches!(target, Target::Sftp(_)) {
+        let recovery_directory = if let Target::Sftp { recovery_root, .. } = &target {
             config.x11_forwarding = X11ForwardingMode::Off;
             config.forward_agent = false;
-        }
+            // Transport binds each checkpoint to the final authenticated host key.
+            recovery_root.clone()
+        } else {
+            None
+        };
         let auth = config.auth.clone();
         let storage = config.credential_storage;
         let saved_unlock = config.credential_vault_key_saved;
@@ -284,15 +292,24 @@ impl Job {
                         ..Default::default()
                     },
                 ),
-                Target::Sftp(policy) => {
-                    SshSessionHandle::spawn_sftp(&runtime, id, profile.clone(), secret, *policy)
-                }
+                Target::Sftp { policy, .. } => SshSessionHandle::spawn_sftp_with_recovery(
+                    &runtime,
+                    id,
+                    profile.clone(),
+                    secret,
+                    *policy,
+                    recovery_directory.clone(),
+                ),
             };
             let outcome = tokio::select! {
                 _ = lifetime.closed() => Arrival::Failed("Connection cancelled.".into()),
                 outcome = await_ready(&mut events, &target) => outcome,
             };
-            if let Arrival::Connected(initial_directory) = outcome {
+            if let Arrival::Connected {
+                initial_directory,
+                recoveries,
+            } = outcome
+            {
                 let mut system_probe = self.system_probe.take();
                 if system_probe.is_some()
                     && let Err(error) = worker.request_system_release()
@@ -304,6 +321,7 @@ impl Job {
                     worker,
                     events,
                     initial_directory,
+                    recoveries,
                     system_probe,
                 });
             }
@@ -476,7 +494,10 @@ fn classify_host(probe: &HostKeyProbe, saved: Option<&str>) -> Result<HostTrust,
 }
 
 enum Arrival {
-    Connected(Option<SftpBrowserEvent>),
+    Connected {
+        initial_directory: Option<SftpBrowserEvent>,
+        recoveries: Vec<SftpRecovery>,
+    },
     PasswordRejected,
     PrivateKeyFailed,
     Failed(String),
@@ -485,9 +506,15 @@ enum Arrival {
 
 async fn await_ready(events: &mut mpsc::Receiver<SshSessionEvent>, target: &Target) -> Arrival {
     let mut initial_directory = None;
+    let mut recoveries = Vec::new();
     while let Some(event) = events.recv().await {
         match event {
-            SshSessionEvent::Connected => return Arrival::Connected(initial_directory),
+            SshSessionEvent::Connected => {
+                return Arrival::Connected {
+                    initial_directory,
+                    recoveries,
+                };
+            }
             // The SFTP worker publishes its first page before Connected.
             SshSessionEvent::Sftp(
                 event @ SftpBrowserEvent::DirectoryPage {
@@ -495,7 +522,10 @@ async fn await_ready(events: &mut mpsc::Receiver<SshSessionEvent>, target: &Targ
                     append: false,
                     ..
                 },
-            ) if matches!(target, Target::Sftp(_)) => initial_directory = Some(event),
+            ) if matches!(target, Target::Sftp { .. }) => initial_directory = Some(event),
+            SshSessionEvent::SftpRecovery(records) if matches!(target, Target::Sftp { .. }) => {
+                recoveries = records
+            }
             SshSessionEvent::AuthenticationFailed => return Arrival::PasswordRejected,
             SshSessionEvent::PrivateKeyFailed(_) => return Arrival::PrivateKeyFailed,
             SshSessionEvent::HostKeyRejected { actual, .. } => {
@@ -513,7 +543,7 @@ async fn await_ready(events: &mut mpsc::Receiver<SshSessionEvent>, target: &Targ
     }
     let service = match target {
         Target::Terminal { .. } => "the terminal",
-        Target::Sftp(_) => "SFTP",
+        Target::Sftp { .. } => "SFTP",
     };
     Arrival::Unavailable(format!("SSH disconnected before starting {service}."))
 }

@@ -14,6 +14,7 @@ use worker::Intent;
 mod browser;
 mod directory;
 mod drag;
+mod edit;
 mod icons;
 mod location;
 mod preview;
@@ -37,6 +38,7 @@ pub(super) struct WorkspacePaths {
 
 pub(super) struct SftpView {
     id: u64,
+    checkpoint_id: Uuid,
     title: String,
     prompt: ConnectionPrompt,
     pub(super) endpoint: super::session::ssh::Endpoint,
@@ -67,6 +69,7 @@ impl SftpView {
     ) -> Self {
         Self {
             id,
+            checkpoint_id: session.checkpoint_id,
             title,
             prompt,
             endpoint,
@@ -83,6 +86,16 @@ impl SftpView {
             split: split::Split::default(),
             dropped_upload: None,
             drop_notice: None,
+        }
+    }
+
+    pub(super) fn checkpoint_id(&self) -> Uuid {
+        self.checkpoint_id
+    }
+
+    pub(super) fn preserve_transfers(&self) {
+        if let Some(session) = &self.session {
+            session.preserve_transfers();
         }
     }
 
@@ -235,6 +248,81 @@ impl SftpView {
                     ui.add(egui::Label::new(message).truncate())
                         .on_hover_text(message);
                 }
+                let reconnect = frame.error.is_some()
+                    && ui
+                        .add_enabled(
+                            !session.intents.is_closed(),
+                            egui::Button::new(locale.text("sftp-reconnect")),
+                        )
+                        .clicked();
+                let recover = (!frame.recoveries.is_empty() && frame.error.is_none())
+                    .then(|| {
+                        ui.add_enabled_ui(transfer_idle, |ui| {
+                            ui.menu_button(locale.text("sftp-recover-transfer"), |ui| {
+                                ui.set_max_width(420.0);
+                                egui::ScrollArea::vertical()
+                                    .max_height(260.0)
+                                    .show(ui, |ui| {
+                                        for record in frame.recoveries.iter() {
+                                            let name = if record.upload {
+                                                record.remote_path.as_str().into()
+                                            } else {
+                                                record.local_path.display().to_string()
+                                            };
+                                            let label = format!(
+                                                "{name} ({} / {})",
+                                                widgets::bytes(record.offset),
+                                                widgets::bytes(record.total_bytes)
+                                            );
+                                            let button = ui.add_enabled(
+                                                !record.publication_uncertain,
+                                                egui::Button::new(label).truncate(),
+                                            );
+                                            if record.publication_uncertain {
+                                                button.on_disabled_hover_text(
+                                                    locale.text("sftp-recover-uncertain"),
+                                                );
+                                            } else if button.clicked() {
+                                                ui.close();
+                                                return Some(Intent::Recover(record.transfer_id));
+                                            }
+                                        }
+                                        None
+                                    })
+                                    .inner
+                            })
+                            .inner
+                            .flatten()
+                        })
+                        .inner
+                    })
+                    .flatten();
+                let edit_intent = frame.edit.as_ref().and_then(|edit| {
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add_enabled(
+                                !edit.busy,
+                                egui::Button::new(locale.text("sftp-upload-edit")),
+                            )
+                            .clicked()
+                        {
+                            return Some(Intent::UploadEdit);
+                        }
+                        if ui
+                            .add_enabled(
+                                !edit.busy,
+                                egui::Button::new(locale.text("sftp-close-edit")),
+                            )
+                            .clicked()
+                        {
+                            return Some(Intent::CloseEdit);
+                        }
+                        ui.add(egui::Label::new(&edit.name).truncate())
+                            .on_hover_text(edit.local.display().to_string());
+                        None
+                    })
+                    .inner
+                });
                 let (bounds, _) = ui.allocate_exact_size(ui.available_size(), egui::Sense::hover());
                 let panes = self.split.layout(ui, bounds, palette);
                 let mut remote_ui = region(ui, panes.remote, "remote-files");
@@ -276,7 +364,14 @@ impl SftpView {
                 } else {
                     None
                 };
-                transfer.or(dropped).or(remote.intent).or(local.intent)
+                reconnect
+                    .then_some(Intent::Reconnect)
+                    .or(recover)
+                    .or(edit_intent)
+                    .or(transfer)
+                    .or(dropped)
+                    .or(remote.intent)
+                    .or(local.intent)
             })
             .inner;
         self.icons.prewarm_visible(

@@ -473,6 +473,10 @@ struct Fixture {
 
 impl Fixture {
     async fn new(reject_subsystem: bool) -> Self {
+        Self::with_connections(reject_subsystem, 1).await
+    }
+
+    async fn with_connections(reject_subsystem: bool, connections: usize) -> Self {
         let mut rng = StdRng::seed_from_u64(601);
         let key = PrivateKey::random(&mut rng, russh::keys::Algorithm::Ed25519)
             .expect("fixture host key");
@@ -517,25 +521,28 @@ impl Fixture {
         });
         let server_files = files.clone();
         let server = tokio::spawn(async move {
-            let (stream, _) = listener.accept().await.expect("loopback accept");
             let config = Arc::new(server::Config {
                 keys: vec![key],
                 auth_rejection_time: Duration::ZERO,
                 auth_rejection_time_initial: Some(Duration::ZERO),
                 ..Default::default()
             });
-            let session = server::run_stream(
-                config,
-                stream,
-                Peer {
-                    channels: HashMap::new(),
-                    tasks: JoinSet::new(),
-                    files: server_files,
-                    reject_subsystem,
-                },
-            )
-            .await?;
-            session.await
+            for _ in 0..connections {
+                let (stream, _) = listener.accept().await.expect("loopback accept");
+                let session = server::run_stream(
+                    config.clone(),
+                    stream,
+                    Peer {
+                        channels: HashMap::new(),
+                        tasks: JoinSet::new(),
+                        files: server_files.clone(),
+                        reject_subsystem,
+                    },
+                )
+                .await?;
+                session.await?;
+            }
+            Ok(())
         });
         let directory = std::env::temp_dir().join(format!("axssh-worker-{}", Uuid::new_v4()));
         std::fs::create_dir(&directory).expect("isolated directory");
@@ -628,6 +635,93 @@ impl Fixture {
             event_rx,
         )
     }
+}
+
+#[tokio::test]
+async fn sftp_resume_to_exact_destination_reuses_the_checkpoint_prefix() {
+    let fixture = Fixture::with_connections(false, 2).await;
+    let recovery_root = fixture.directory.join("recovery");
+    let worker = || {
+        SshSessionHandle::spawn_sftp_with_recovery(
+            &Handle::current(),
+            Uuid::new_v4(),
+            fixture.profile.clone(),
+            Zeroizing::new("fixture-ephemeral".into()),
+            axssh_config::config::SftpTransferPolicy::normalized(1, 0),
+            Some(recovery_root.clone()),
+        )
+    };
+    let (first, mut events) = worker();
+    until(&mut events, |event| {
+        matches!(event, SshSessionEvent::Connected)
+    })
+    .await;
+    let transfer_id = Uuid::new_v4();
+    let remote = "/remote/slow.bin";
+    let target = fixture.directory.canonicalize().unwrap().join("slow.bin");
+    first
+        .request_open_sftp_file(
+            transfer_id,
+            remote.into(),
+            fixture.directory.clone(),
+            vec![],
+            false,
+        )
+        .unwrap();
+    timeout(
+        Duration::from_secs(5),
+        fixture.files.read_started.notified(),
+    )
+    .await
+    .unwrap();
+    // Allow the first progress sample to be published, then release exactly one read.
+    tokio::time::sleep(Duration::from_millis(125)).await;
+    fixture.files.read_gate.add_permits(1);
+    until(&mut events, |event| matches!(event,
+        SshSessionEvent::SftpTransfer(SftpTransferEvent::Progress { transfer_id: id, downloaded_bytes, .. })
+            if *id == transfer_id && *downloaded_bytes > 0
+    )).await;
+    first.preserve_sftp_transfers_on_shutdown();
+    drop(events);
+    first.shutdown().await.unwrap();
+    assert!(!target.exists());
+
+    fixture.files.read_gate.add_permits(64);
+    let (second, mut events) = worker();
+    let recovery = until(&mut events, |event| {
+        matches!(event, SshSessionEvent::SftpRecovery(_))
+    })
+    .await;
+    let SshSessionEvent::SftpRecovery(records) = recovery else {
+        unreachable!()
+    };
+    let record = records
+        .iter()
+        .find(|record| record.transfer_id == transfer_id)
+        .unwrap();
+    assert_eq!(record.local_path, target);
+    assert!(record.offset > 0);
+    until(&mut events, |event| {
+        matches!(event, SshSessionEvent::Connected)
+    })
+    .await;
+    second
+        .request_resume_sftp_download(
+            transfer_id,
+            remote.into(),
+            target.clone(),
+            record.total_bytes,
+        )
+        .unwrap();
+    until(&mut events, |event| matches!(event,
+        SshSessionEvent::SftpTransfer(SftpTransferEvent::ContinuedFromPartial { transfer_id: id, offset, .. })
+            if *id == transfer_id && *offset == record.offset
+    )).await;
+    until(&mut events, |event| matches!(event,
+        SshSessionEvent::SftpTransfer(SftpTransferEvent::Completed { transfer_id: id, .. }) if *id == transfer_id
+    )).await;
+    assert_eq!(std::fs::read(target).unwrap(), vec![42; 256 * 1024]);
+    second.shutdown().await.unwrap();
 }
 
 impl Drop for Fixture {

@@ -21,7 +21,7 @@ use super::worker::Frame;
 const MAX_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_COPIES: usize = 8;
 
-fn suffix(path: &str) -> Result<String> {
+pub(super) fn suffix(path: &str) -> Result<String> {
     let ext = path
         .rsplit('/')
         .next()
