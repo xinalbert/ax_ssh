@@ -39,11 +39,20 @@ define_class!(
     unsafe impl NSMenuItemValidation for MenuTarget {
         #[unsafe(method(validateMenuItem:))]
         fn validate_menu_item(&self, item: &NSMenuItem) -> bool {
-            item_enabled(item, self.ivars().availability.get())
+            item.action() == Some(sel!(quitAxsshEgui:))
+                || item_enabled(item, self.ivars().availability.get())
         }
     }
 
     impl MenuTarget {
+        #[unsafe(method(quitAxsshEgui:))]
+        fn quit(&self, _sender: &NSMenuItem) {
+            // AppKit's terminate: can exit before eframe returns to the checkpoint writer.
+            self.ivars()
+                .ctx
+                .send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close);
+        }
+
         #[unsafe(method(activateAxsshEguiMenuItem:))]
         fn activate(&self, item: &NSMenuItem) {
             if !item_enabled(item, self.ivars().availability.get()) {
@@ -142,6 +151,17 @@ impl NativeMenu {
         });
         // SAFETY: The target's ivars are initialized above and NSObject supports init.
         let target: Retained<MenuTarget> = unsafe { objc2::msg_send![super(target), init] };
+        if let Some(quit) = application_menu
+            .itemArray()
+            .iter()
+            .find(|item| item.action() == Some(sel!(terminate:)))
+        {
+            // SAFETY: NativeMenu retains the target and quitAxsshEgui: accepts an NSMenuItem.
+            unsafe {
+                quit.setTarget(Some(&target));
+                quit.setAction(Some(sel!(quitAxsshEgui:)));
+            }
+        }
 
         let mut items = Vec::new();
         let mut sections = Vec::new();

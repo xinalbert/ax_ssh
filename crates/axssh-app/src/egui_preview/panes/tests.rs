@@ -186,8 +186,10 @@ fn workspace_fixture(
     let mut settings = AppSettings::default();
     settings.terminal.local_shell = "/bin/sh".into();
     let runtime = tokio::runtime::Handle::current();
-    let (checkpoint, writer) =
-        workspace::Checkpoint::new(&runtime, workspace::checkpoint_config(&config));
+    let checkpoint_config = workspace::checkpoint_config(&config);
+    let (checkpoint, writer) = workspace::Checkpoint::new(&runtime, checkpoint_config.clone());
+    let mut sidebar = sidebar::Sidebar::new(&SessionStore::default());
+    sidebar.restore_compact(workspace::load_sidebar_compact(&checkpoint_config));
     let workspace = Workspace {
         menu: Default::default(),
         about: super::super::settings::About::fixture(context),
@@ -201,7 +203,7 @@ fn workspace_fixture(
         ),
         settings,
         config: config.clone(),
-        sidebar: sidebar::Sidebar::new(&SessionStore::default()),
+        sidebar,
         saved_sessions: SavedSessions::new(config),
         system_detection: Default::default(),
         runtime,
@@ -219,6 +221,34 @@ fn workspace_fixture(
     context.set_embed_viewports(false);
     super::super::configure_style(context, &workspace.settings);
     (workspace, writer)
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn restart_restores_the_last_sidebar_mode() {
+    use super::super::workspace;
+
+    let temp = tempfile::tempdir().unwrap();
+    let config = axssh_config::config::ConfigStore::new(temp.path().join("sessions.json"));
+    let context = Context::default();
+    for expected in [false, true, false] {
+        let (mut workspace, writer) = workspace_fixture(&context, config.clone());
+        assert_eq!(workspace.sidebar.is_compact(), expected);
+        workspace.sidebar.toggle();
+        if !expected {
+            workspace.update_checkpoint(&context);
+            let checkpoint = workspace::checkpoint_config(&config);
+            tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                while !workspace::load_sidebar_compact(&checkpoint) {
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .unwrap();
+        }
+        drop(workspace);
+        writer.await.unwrap().unwrap();
+    }
 }
 
 #[cfg(unix)]

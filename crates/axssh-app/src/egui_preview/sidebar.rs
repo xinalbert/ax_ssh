@@ -398,6 +398,14 @@ impl Sidebar {
             .filter(|name| !name.is_empty())
     }
 
+    pub(super) fn restore_compact(&mut self, compact: bool) {
+        self.compact = compact;
+    }
+
+    pub(super) fn is_compact(&self) -> bool {
+        self.compact
+    }
+
     pub(super) fn toggle(&mut self) {
         if self.compact {
             self.focus_search();

@@ -1,13 +1,16 @@
 //! Workspace persistence adapter for the egui frontend.
 
 use std::collections::HashMap;
+use std::fs::File;
+use std::io::{ErrorKind, Read};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
 use axssh_config::config::{
     ConfigStore, PaneNodeSnapshot, WORKSPACE_SNAPSHOT_VERSION, WindowPlacement, WorkspaceSnapshot,
-    WorkspaceTabSnapshot, WorkspaceWindowSnapshot,
+    WorkspaceTabSnapshot, WorkspaceWindowSnapshot, write_private_file_atomically,
 };
 use eframe::egui::{Context, ViewportBuilder, ViewportInfo};
 use tokio::{runtime::Handle, sync::watch, task::JoinHandle};
@@ -25,9 +28,36 @@ mod tests;
 const SAMPLE_INTERVAL: Duration = Duration::from_millis(500);
 const TEXT_INTERVAL: Duration = Duration::from_secs(30);
 const TERMINAL_TEXT_LIMIT: usize = 256 * 1024;
+const COMPACT_SIDEBAR: &str = "compact\n";
+const EXPANDED_SIDEBAR: &str = "expanded\n";
 
 pub(super) fn checkpoint_config(config: &ConfigStore) -> ConfigStore {
     ConfigStore::new(config.path().with_file_name("egui").join("sessions.json"))
+}
+
+fn sidebar_mode_path(config: &ConfigStore) -> PathBuf {
+    config.path().with_file_name("sidebar-state")
+}
+
+pub(super) fn load_sidebar_compact(config: &ConfigStore) -> bool {
+    let mut mode = String::new();
+    let read = File::open(sidebar_mode_path(config)).and_then(|file| {
+        file.take(EXPANDED_SIDEBAR.len() as u64 + 1)
+            .read_to_string(&mut mode)
+    });
+    match read {
+        Ok(_) if mode == COMPACT_SIDEBAR => true,
+        Ok(_) if mode == EXPANDED_SIDEBAR => false,
+        Ok(_) => {
+            tracing::warn!("Invalid egui sidebar state");
+            false
+        }
+        Err(error) if error.kind() == ErrorKind::NotFound => false,
+        Err(error) => {
+            tracing::warn!(%error, "Could not read the egui sidebar state");
+            false
+        }
+    }
 }
 
 pub(super) fn load_checkpoint(config: &ConfigStore) -> Option<WorkspaceSnapshot> {
@@ -122,9 +152,11 @@ fn snapshot_label(text: &str, max_bytes: usize) -> String {
 
 type Histories = Vec<(usize, watch::Receiver<Arc<str>>)>;
 
+#[derive(Clone)]
 struct Capture {
     snapshot: WorkspaceSnapshot,
     histories: Histories,
+    sidebar_compact: bool,
     shutting_down: bool,
 }
 
@@ -142,6 +174,7 @@ pub(super) struct Checkpoint {
     placement: Option<WindowPlacement>,
     namespace: Uuid,
     previous_layout: Option<WorkspaceSnapshot>,
+    previous_sidebar_compact: Option<bool>,
     last_sample: Instant,
     last_write: Instant,
     layout_pending: Option<(Instant, Instant)>,
@@ -161,6 +194,7 @@ impl Checkpoint {
                 placement: None,
                 namespace: Uuid::new_v4(),
                 previous_layout: None,
+                previous_sidebar_compact: None,
                 last_sample: now,
                 last_write: now,
                 layout_pending: None,
@@ -183,14 +217,32 @@ async fn write_checkpoints(
     mut pending: watch::Receiver<Option<Capture>>,
 ) -> anyhow::Result<()> {
     let mut last = None;
+    let mut saved_sidebar_compact = None;
     while pending.changed().await.is_ok() {
-        let request = pending.borrow_and_update().as_ref().map(|request| Capture {
-            snapshot: request.snapshot.clone(),
-            histories: request.histories.clone(),
-            shutting_down: request.shutting_down,
-        });
+        let request = pending.borrow_and_update().clone();
         let Some(mut request) = request else { continue };
-        if request.shutting_down {
+        let compact = request.sidebar_compact;
+        if saved_sidebar_compact != Some(compact) {
+            // Sidebar mode is local UI state and does not depend on snapshot validity.
+            let path = sidebar_mode_path(&config);
+            let mode = if compact {
+                COMPACT_SIDEBAR
+            } else {
+                EXPANDED_SIDEBAR
+            };
+            let saved = tokio::task::spawn_blocking(move || {
+                write_private_file_atomically(&path, mode.as_bytes())
+            })
+            .await
+            .context("egui sidebar state task failed")
+            .and_then(|result| result);
+            match saved {
+                Ok(()) => saved_sidebar_compact = Some(compact),
+                Err(error) => tracing::warn!(%error, "Could not save the egui sidebar state"),
+            }
+        }
+        let shutting_down = request.shutting_down;
+        if shutting_down {
             // All views release their frame receivers immediately after submission.
             // Let their workers export the final text before writing it to disk.
             let drained = tokio::time::timeout(Duration::from_secs(3), async {
@@ -203,7 +255,6 @@ async fn write_checkpoints(
                 tracing::warn!("Using cached text for the final egui workspace checkpoint");
             }
         }
-        let shutting_down = request.shutting_down;
         let snapshot = request.with_cached_text();
         if last.as_ref() == Some(&snapshot) {
             continue;
@@ -243,7 +294,9 @@ impl Workspace {
         ctx.input(|input| observe_placement(&mut self.checkpoint.placement, input.viewport()));
         ctx.request_repaint_after(SAMPLE_INTERVAL);
         let now = Instant::now();
-        if now.duration_since(self.checkpoint.last_sample) < SAMPLE_INTERVAL
+        let compact = self.sidebar.is_compact();
+        let sidebar_changed = self.checkpoint.previous_sidebar_compact != Some(compact);
+        if (!sidebar_changed && now.duration_since(self.checkpoint.last_sample) < SAMPLE_INTERVAL)
             || self.workspace_files.replacing()
         {
             return;
@@ -260,8 +313,12 @@ impl Workspace {
             now.duration_since(last) >= Duration::from_secs(1)
                 || now.duration_since(first) >= Duration::from_secs(5)
         });
-        if layout_due || now.duration_since(checkpoint.last_write) >= TEXT_INTERVAL {
+        if sidebar_changed
+            || layout_due
+            || now.duration_since(checkpoint.last_write) >= TEXT_INTERVAL
+        {
             checkpoint.sender.send_replace(Some(capture));
+            checkpoint.previous_sidebar_compact = Some(compact);
             checkpoint.layout_pending = None;
             checkpoint.last_write = now;
         }
@@ -272,6 +329,7 @@ impl Workspace {
             Some(snapshot) => Capture {
                 snapshot: snapshot.clone(),
                 histories: Vec::new(),
+                sidebar_compact: self.sidebar.is_compact(),
                 shutting_down: true,
             },
             None => self.capture_workspace(),
@@ -287,6 +345,7 @@ impl Workspace {
                 ..Default::default()
             },
             histories: Vec::new(),
+            sidebar_compact: self.sidebar.is_compact(),
             shutting_down: false,
         };
         let id = |value| self.checkpoint.id(value);
