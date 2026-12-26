@@ -13,6 +13,7 @@ pub(super) use self::navigation::{
 };
 pub(in crate::app) use self::transfers::requeue_transfer_intents;
 use self::transfers::*;
+use crate::sftp_paths::validate_remote_entry_name;
 
 use super::local_files::{
     LocalDirectoryEntry, PreparedLocalUpload, read_local_directory, validate_local_file_for_open,

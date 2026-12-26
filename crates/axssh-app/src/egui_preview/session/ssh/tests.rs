@@ -43,10 +43,10 @@ fn preview_requires_confirmation_for_unknown_keys_and_blocks_conflicts() {
 
 #[tokio::test]
 async fn sftp_readiness_keeps_the_initial_page_until_connected() {
-    let (send, mut events) = mpsc::channel(4);
+    let (send, mut events) = mpsc::channel(5);
     let page = SftpBrowserEvent::DirectoryPage {
         request_id: None,
-        path: "/srv/files".into(),
+        path: "/".into(),
         entries: Vec::new(),
         append: false,
         has_more: true,
@@ -63,6 +63,9 @@ async fn sftp_readiness_keeps_the_initial_page_until_connected() {
     };
     for event in [
         SshSessionEvent::Authenticated,
+        SshSessionEvent::Sftp(SftpBrowserEvent::Opened {
+            home: "/G:/Users/alice".into(),
+        }),
         SshSessionEvent::Sftp(page.clone()),
         SshSessionEvent::SftpRecovery(vec![recovery.clone()]),
         SshSessionEvent::Connected,
@@ -80,9 +83,11 @@ async fn sftp_readiness_keeps_the_initial_page_until_connected() {
     .await
     {
         Arrival::Connected {
+            sftp_home,
             initial_directory: Some(initial),
             recoveries,
         } => {
+            assert_eq!(sftp_home, "/G:/Users/alice");
             assert_eq!(initial, page);
             assert_eq!(recoveries, [recovery]);
         }

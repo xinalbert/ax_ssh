@@ -14,6 +14,13 @@ use super::{
     worker::{Frame, Intent},
 };
 
+fn display_path(side: Side, path: &str) -> String {
+    match side {
+        Side::Local => path.to_owned(),
+        Side::Remote => crate::sftp_paths::remote_display_path(path),
+    }
+}
+
 const ROW: f32 = 30.0;
 const TOOLBAR: f32 = 36.0;
 const PATH_BAR: f32 = 44.0;
@@ -24,7 +31,7 @@ const INSET: f32 = 8.0;
 
 #[derive(Default)]
 pub(super) struct Pane {
-    displayed_path: String,
+    current_path: String,
     revision: u64,
     input: String,
     selected: HashSet<String>,
@@ -96,7 +103,7 @@ impl Pane {
             destination.as_ref(),
             palette,
         );
-        let navigation = self.path_bar(&mut path_ui, side, directory, palette);
+        let navigation = self.path_bar(&mut path_ui, side, directory, frame, palette);
         intent = intent.or(navigation);
 
         let entries: Vec<_> = directory
@@ -296,7 +303,7 @@ impl Pane {
                             ui.close();
                         }
                         if ui.button(locale.text("sftp-copy-path")).clicked() {
-                            ui.ctx().copy_text(entry.path.clone());
+                            ui.ctx().copy_text(display_path(side, &entry.path));
                             ui.close();
                         }
                     });
@@ -329,14 +336,14 @@ impl Pane {
 
     fn sync(&mut self, directory: &Directory) {
         let listing = &directory.listing;
-        if self.displayed_path != listing.path {
-            self.displayed_path.clone_from(&listing.path);
+        if self.current_path != listing.path {
+            self.current_path.clone_from(&listing.path);
+            self.input.clone_from(&listing.path);
+            self.editing = false;
             self.selected.clear();
             self.anchor = None;
         }
         if directory.revision != self.revision {
-            self.input.clone_from(&listing.path);
-            self.editing = false;
             self.revision = directory.revision;
             if !self.selected.is_empty() {
                 let present: HashSet<_> = listing

@@ -41,7 +41,7 @@ fn dragging_a_selected_row_between_rendered_panes_queues_the_selection() {
     let palette = axssh_config::config::ThemePalette::default();
     let mut remote = Pane::default();
     let mut local = Pane {
-        displayed_path: "/local".into(),
+        current_path: "/local".into(),
         input: "/local".into(),
         revision: frame.local.revision,
         selected: ["/local/a.txt".into(), "/local/b.txt".into()].into(),
@@ -195,20 +195,33 @@ fn pane_keeps_the_hidden_filter_out_of_bulk_uploads() {
 }
 
 #[test]
-fn path_editor_submits_on_enter_and_uses_the_unabbreviated_path() {
+fn remote_address_editor_displays_and_accepts_native_windows_paths() {
     let ctx = egui::Context::default();
     let settings = axssh_config::config::AppSettings::default();
     super::super::super::configure_style(&ctx, &settings);
     let palette = settings.appearance.theme.dark_palette();
-    let frame = ready_frame();
+    let mut frame = ready_frame();
+    frame.remote_home = "/G:/Users/alice".into();
+    frame.remote.complete(Listing {
+        path: "/G:/albertxin/2026/mol_vs".into(),
+        ..Listing::default()
+    });
     let mut pane = Pane::default();
     pane.sync(&frame.remote);
-    pane.start_editing();
+    pane.start_editing(Side::Remote);
+    assert_eq!(pane.input, r"G:\albertxin\2026\mol_vs");
+    frame.remote.complete(Listing {
+        path: "/".into(),
+        ..Listing::default()
+    });
+    pane.sync(&frame.remote);
+    pane.start_editing(Side::Remote);
+    pane.input.clear();
     let mut intent = None;
     for events in [
         vec![],
         vec![
-            egui::Event::Text("/long-path/示例".into()),
+            egui::Event::Paste(r#""D:\Program Files/示例""#.into()),
             egui::Event::Key {
                 key: egui::Key::Enter,
                 physical_key: None,
@@ -241,6 +254,27 @@ fn path_editor_submits_on_enter_and_uses_the_unabbreviated_path() {
     let Some(Intent::Navigate(Side::Remote, Navigate::Open(path))) = intent else {
         panic!("Enter did not submit the directory");
     };
-    assert!(path.contains("/long-path/示例"));
-    assert!(!path.contains('…'));
+    assert_eq!(path, "/D:/Program Files/示例");
+}
+
+#[test]
+fn a_same_directory_refresh_preserves_the_address_draft() {
+    let mut frame = ready_frame();
+    let mut pane = Pane::default();
+    pane.sync(&frame.remote);
+    pane.start_editing(Side::Remote);
+    pane.input = "/other/path".into();
+
+    frame.remote.complete(frame.remote.listing.clone());
+    pane.sync(&frame.remote);
+    assert!(pane.editing);
+    assert_eq!(pane.input, "/other/path");
+
+    frame.remote.complete(Listing {
+        path: "/new".into(),
+        ..Listing::default()
+    });
+    pane.sync(&frame.remote);
+    assert!(!pane.editing);
+    assert_eq!(pane.input, "/new");
 }

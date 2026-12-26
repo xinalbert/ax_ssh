@@ -7,9 +7,9 @@ use super::super::{
     directory::{Directory, MAX_PATH, Navigate, Side, parent},
     transfers::{Destination, Request},
     widgets::{band, button, cell, font, left_part, right_part},
-    worker::Intent,
+    worker::{Frame, Intent},
 };
-use super::{INSET, Pane, TOOLBAR, interact};
+use super::{INSET, Pane, TOOLBAR, display_path, interact};
 
 impl Pane {
     pub(super) fn toolbar(
@@ -95,18 +95,18 @@ impl Pane {
                 copy,
                 Icon::Copy,
                 &locale.text("sftp-copy-current-path"),
-                !self.displayed_path.is_empty(),
+                !self.current_path.is_empty(),
             )
             .clicked()
         {
-            ui.ctx().copy_text(self.displayed_path.clone());
+            ui.ctx().copy_text(display_path(side, &self.current_path));
         }
         let reload = icon_button(
             ui,
             refresh,
             Icon::Refresh,
             &locale.text("sftp-refresh"),
-            ready && !self.displayed_path.is_empty(),
+            ready && !self.current_path.is_empty(),
         )
         .clicked();
         let transfer_label = format!("{short_label} {}", locale.text(transfer_label));
@@ -141,6 +141,7 @@ impl Pane {
         ui: &mut egui::Ui,
         side: Side,
         directory: &Directory,
+        frame: &Frame,
         palette: &ThemePalette,
     ) -> Option<Intent> {
         let locale = Localizer::current(ui.ctx());
@@ -168,7 +169,7 @@ impl Pane {
             (
                 Icon::Up,
                 "sftp-parent",
-                parent(side, &self.displayed_path).is_some(),
+                parent(side, &self.current_path).is_some(),
                 Navigate::Up,
             ),
         ];
@@ -206,9 +207,16 @@ impl Pane {
                 )
             });
             if (address.has_focus() || address.lost_focus()) && (enter || escape) {
-                self.editing = false;
-                if ready && enter && !self.input.is_empty() {
-                    intent = Some(Intent::Navigate(side, Navigate::Open(self.input.clone())));
+                if escape {
+                    self.editing = false;
+                } else if ready && !self.input.is_empty() {
+                    self.editing = false;
+                    intent = Some(Intent::Navigate(
+                        side,
+                        Navigate::Open(self.directory_input(side, &frame.remote_home)),
+                    ));
+                } else {
+                    address.request_focus();
                 }
             }
         } else {
@@ -244,10 +252,11 @@ impl Pane {
             );
             let text_rect = path_rect.shrink2(vec2(f32::from(path_padding), 0.0));
             let ink = color(&palette.text);
-            let caption = middle_ellipsize(ui, &self.displayed_path, text_rect.width(), ink);
+            let path = display_path(side, &self.current_path);
+            let caption = middle_ellipsize(ui, &path, text_rect.width(), ink);
             cell(ui, text_rect, &caption, path_font_size, ink, false, false);
-            if address.on_hover_text(&self.displayed_path).clicked() {
-                self.start_editing();
+            if address.on_hover_text(path).clicked() {
+                self.start_editing(side);
             }
         }
         let menu = icon_button(
@@ -258,6 +267,17 @@ impl Pane {
             true,
         );
         egui::Popup::menu(&menu).show(|ui| {
+            if side == Side::Remote
+                && ui
+                    .add_enabled(
+                        !frame.creating_folder && directory.transfer_ready(),
+                        egui::Button::new(locale.text("sftp-new-folder-menu")),
+                    )
+                    .clicked()
+            {
+                intent = Some(Intent::NewFolder);
+                ui.close();
+            }
             let action = if self.editing {
                 "action-open"
             } else {
@@ -270,25 +290,28 @@ impl Pane {
             {
                 if self.editing {
                     self.editing = false;
-                    intent = Some(Intent::Navigate(side, Navigate::Open(self.input.clone())));
+                    intent = Some(Intent::Navigate(
+                        side,
+                        Navigate::Open(self.directory_input(side, &frame.remote_home)),
+                    ));
                 } else {
-                    self.start_editing();
+                    self.start_editing(side);
                 }
                 ui.close();
             }
             if ui
                 .add_enabled(
-                    !self.displayed_path.is_empty(),
+                    !self.current_path.is_empty(),
                     egui::Button::new(locale.text("sftp-copy-current-path")),
                 )
                 .clicked()
             {
-                ui.ctx().copy_text(self.displayed_path.clone());
+                ui.ctx().copy_text(display_path(side, &self.current_path));
                 ui.close();
             }
             if ui
                 .add_enabled(
-                    ready && !self.displayed_path.is_empty(),
+                    ready && !self.current_path.is_empty(),
                     egui::Button::new(locale.text("sftp-refresh")),
                 )
                 .clicked()
@@ -300,8 +323,19 @@ impl Pane {
         intent
     }
 
-    pub(super) fn start_editing(&mut self) {
-        self.input.clone_from(&self.displayed_path);
+    fn directory_input(&self, side: Side, remote_home: &str) -> String {
+        match side {
+            Side::Local => self.input.clone(),
+            Side::Remote => crate::sftp_paths::remote_directory_input(
+                &self.input,
+                &self.current_path,
+                remote_home,
+            ),
+        }
+    }
+
+    pub(super) fn start_editing(&mut self, side: Side) {
+        self.input = display_path(side, &self.current_path);
         self.editing = true;
         self.focus_path = true;
     }

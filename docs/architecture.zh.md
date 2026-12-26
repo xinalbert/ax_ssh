@@ -176,12 +176,13 @@ SFTP 文件系统状态保留原始规范路径，用于目录历史、刷新、
 使用无状态的 `PathPresentation.local-path` 格式化：普通 Windows 扩展盘符路径显示为
 `D:\...`，扩展 UNC 路径显示为 `\\server\share\...`。该完整可读值同时用于编辑初值、
 无障碍标签和两处复制操作；设备/卷命名空间及依赖 verbatim 语义的组件保留前缀。
-远端地址栏通过 `PathPresentation.remote-path` 将 Windows SFTP 盘符地址 `/G:/work`
-显示为 `G:\work`，编辑、无障碍标签和两处复制使用同一值。`crates/axssh-app/src/app/sftp_paths.rs`
+Slint 远端地址栏通过 `PathPresentation.remote-path` 将 Windows SFTP 盘符地址 `/G:/work`
+显示为 `G:\work`，编辑、无障碍标签和两处复制使用同一值。`crates/axssh-app/src/sftp_paths.rs`
 负责纯展示与输入转换：仅当服务器当前目录或 home 已确认 `/X:/` 格式时，直接导航才把
 Windows 绝对盘符路径转换为 `/X:/...`，接受两种分隔符及资源管理器“复制为路径”的成对引号。
 POSIX 会话保留引号和反斜杠原文，远端 UNC 不映射为盘符路径；仍通过已有校验的目录请求提交，
-格式化不访问文件系统，也不改变原始操作路径。
+两套界面共用转换。egui 保留远端 home，使地址栏在服务器根目录也能接收盘符路径。
+新建文件夹弹窗记录所属 SFTP 标签的连接和目录版本，应用 worker 复核后提交写入，并按操作 ID 匹配结果。
 
 Slint 使用与可见文本相同的字体测量有界候选文本，在布局绑定之外执行有界二分适配。
 中间省略保持 UTF-8 字符边界并优先保留末尾，单个候选最多 4096 字符；栏宽/字体变化后重新适配。

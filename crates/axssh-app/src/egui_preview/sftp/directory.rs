@@ -64,9 +64,10 @@ pub(super) struct Directory {
     forward: VecDeque<String>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(super) struct Request {
     pub(super) id: u64,
+    pub(super) path: Arc<str>,
     movement: Movement,
 }
 
@@ -88,6 +89,7 @@ impl Directory {
         self.available = true;
         self.pending = Some(Request {
             id: 0,
+            path: Arc::default(),
             movement: Movement::Refresh,
         });
     }
@@ -123,7 +125,11 @@ impl Directory {
             self.error = Some(error.to_string());
             return None;
         }
-        self.pending = Some(Request { id, movement });
+        self.pending = Some(Request {
+            id,
+            path: Arc::from(path.as_str()),
+            movement,
+        });
         self.error = None;
         Some((path, movement == Movement::More))
     }
@@ -184,7 +190,7 @@ impl Directory {
     }
 
     pub(super) fn accepts(&self, id: Option<u64>, append: bool) -> bool {
-        match (self.pending, id) {
+        match (self.pending.as_ref(), id) {
             (Some(pending), Some(id)) => {
                 pending.id == id && (pending.movement == Movement::More) == append
             }

@@ -92,7 +92,6 @@ mod runtime;
 mod serial_bridge;
 mod settings_bridge;
 mod sftp_bridge;
-mod sftp_paths;
 #[cfg(target_os = "macos")]
 mod software_presentation;
 mod ssh_tools;
@@ -501,7 +500,7 @@ fn wire_path_presentation(ui: &AppWindow) {
     ui.global::<PathPresentation>()
         .on_local_path(|path| view::local_display_path(path.as_str()).into());
     ui.global::<PathPresentation>()
-        .on_remote_path(|path| sftp_paths::remote_display_path(path.as_str()).into());
+        .on_remote_path(|path| crate::sftp_paths::remote_display_path(path.as_str()).into());
 }
 
 fn wire_text_editing(ui: &AppWindow) {

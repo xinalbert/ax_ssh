@@ -149,6 +149,7 @@ pub(in crate::egui_preview) enum Target {
 pub(in crate::egui_preview) struct Connection {
     pub(in crate::egui_preview) worker: SshSessionHandle,
     pub(in crate::egui_preview) events: mpsc::Receiver<SshSessionEvent>,
+    pub(in crate::egui_preview) sftp_home: String,
     pub(in crate::egui_preview) initial_directory: Option<SftpBrowserEvent>,
     pub(in crate::egui_preview) recoveries: Vec<SftpRecovery>,
     pub(in crate::egui_preview) system_probe: Option<Probe>,
@@ -307,6 +308,7 @@ impl Job {
                 outcome = await_ready(&mut events, &target) => outcome,
             };
             if let Arrival::Connected {
+                sftp_home,
                 initial_directory,
                 recoveries,
             } = outcome
@@ -321,6 +323,7 @@ impl Job {
                 return Ok(Connection {
                     worker,
                     events,
+                    sftp_home,
                     initial_directory,
                     recoveries,
                     system_probe,
@@ -496,6 +499,7 @@ fn classify_host(probe: &HostKeyProbe, saved: Option<&str>) -> Result<HostTrust,
 
 enum Arrival {
     Connected {
+        sftp_home: String,
         initial_directory: Option<SftpBrowserEvent>,
         recoveries: Vec<SftpRecovery>,
     },
@@ -506,15 +510,22 @@ enum Arrival {
 }
 
 async fn await_ready(events: &mut mpsc::Receiver<SshSessionEvent>, target: &Target) -> Arrival {
+    let mut sftp_home = String::new();
     let mut initial_directory = None;
     let mut recoveries = Vec::new();
     while let Some(event) = events.recv().await {
         match event {
             SshSessionEvent::Connected => {
                 return Arrival::Connected {
+                    sftp_home,
                     initial_directory,
                     recoveries,
                 };
+            }
+            SshSessionEvent::Sftp(SftpBrowserEvent::Opened { home })
+                if matches!(target, Target::Sftp { .. }) =>
+            {
+                sftp_home = home;
             }
             // The SFTP worker publishes its first page before Connected.
             SshSessionEvent::Sftp(

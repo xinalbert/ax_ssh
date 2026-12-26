@@ -19,6 +19,7 @@ mod drag;
 mod edit;
 mod icons;
 mod location;
+mod new_folder;
 mod preview;
 mod split;
 mod transfer_panel;
@@ -53,6 +54,7 @@ pub(super) struct SftpView {
     queue_busy: bool,
     transfer_batch: Option<Uuid>,
     conflict: conflict::Prompt,
+    new_folder: Option<new_folder::Prompt>,
     transfer_filter: transfer_panel::Filter,
     split: split::Split,
     dropped_upload: Option<DroppedUpload>,
@@ -84,6 +86,7 @@ impl SftpView {
             queue_busy: false,
             transfer_batch: None,
             conflict: conflict::Prompt::default(),
+            new_folder: None,
             transfer_filter: transfer_panel::Filter::default(),
             split: split::Split::default(),
             dropped_upload: None,
@@ -135,6 +138,7 @@ impl SftpView {
     pub(super) fn dialog_open(&self) -> bool {
         self.prompt.is_waiting_for_decision()
             || self.dropped_upload.is_some()
+            || self.new_folder.is_some()
             || self.session.as_ref().is_some_and(|session| {
                 session
                     .frames
@@ -171,11 +175,15 @@ impl SftpView {
 
     pub(super) fn disconnect(&mut self) {
         self.session = None;
+        self.new_folder = None;
         self.icons = icons::Icons::default();
         self.blur();
     }
 
     pub(super) fn receive_native_drop(&mut self, files: &[egui::DroppedFileHandle]) {
+        if self.new_folder.is_some() {
+            return;
+        }
         if self.dropped_upload.is_some() {
             self.drop_notice = Some(DropNotice::PendingUpload);
             return;
@@ -209,6 +217,7 @@ impl SftpView {
             .set_foreground(ui.input(|input| input.focused));
         let frame = session.frames.borrow_and_update().clone();
         let Some(frame) = frame else {
+            self.new_folder = None;
             self.prompt.show(
                 ui.painter(),
                 ui.available_rect_before_wrap(),
@@ -235,6 +244,14 @@ impl SftpView {
             self.dropped_upload = None;
             self.drop_notice = Some(DropNotice::DestinationChanged);
         }
+        if self
+            .new_folder
+            .as_ref()
+            .is_some_and(|prompt| !prompt.matches(&frame))
+        {
+            self.new_folder = None;
+            self.queue_busy = false;
+        }
         let confirming_drop = self.dropped_upload.is_some();
         let conflict = self.conflict.pending(&frame);
         let drop_notice = self.drop_notice.map(|notice| notice.text(&locale));
@@ -242,7 +259,7 @@ impl SftpView {
 
         let intent = ui
             .push_id(self.id, |ui| {
-                if frame.error.is_some() || conflict.is_some() {
+                if frame.error.is_some() || conflict.is_some() || self.new_folder.is_some() {
                     ui.disable();
                 }
                 ui.spacing_mut().item_spacing.y = 0.0;
@@ -437,6 +454,28 @@ impl SftpView {
                 }
                 None => {}
             }
+        } else if let Some(prompt) = &mut self.new_folder {
+            match prompt.show(ui.ctx(), self.id, self.queue_busy, color(&palette.overlay)) {
+                Some(super::controls::DialogAction::Confirm) => {
+                    if let Ok(permit) = session.intents.try_reserve() {
+                        if let Some(prompt) = self.new_folder.take() {
+                            permit.send(prompt.into_intent());
+                        }
+                        self.queue_busy = false;
+                    } else {
+                        self.queue_busy = true;
+                    }
+                }
+                Some(super::controls::DialogAction::Cancel) => {
+                    self.new_folder = None;
+                    self.queue_busy = false;
+                }
+                None => {}
+            }
+        } else if matches!(intent, Some(Intent::NewFolder)) {
+            self.new_folder = new_folder::Prompt::capture(&frame);
+            self.queue_busy = false;
+            ui.ctx().request_repaint();
         } else if let Some(intent) = intent {
             self.queue_busy = session.intents.try_send(intent).is_err();
             self.drop_notice = None;

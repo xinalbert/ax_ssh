@@ -48,7 +48,7 @@ fn open_sftp_worker_uses_updated_filters_for_the_next_batch() {
 
     let mut next = None;
     start_batch(&mut next, request(), &frame, &filters, policy).unwrap();
-    assert_eq!(first.unwrap().view().waiting, 1);
+    assert_eq!(first.unwrap().view().row_count(), 1);
     let next = next.unwrap();
     assert!(next.ready_to_finish());
     assert!(next.finish().0.unwrap().contains("1 skipped"));
@@ -236,4 +236,71 @@ fn remote_listing_preserves_type_hints_for_file_icons() {
     assert_eq!(key("folder.txt"), FileIconKey::Folder);
     assert_eq!(key("shortcut.txt"), FileIconKey::Symlink);
     assert_eq!(key("report.PDF"), FileIconKey::Extension("pdf".into()));
+}
+
+#[test]
+fn new_folder_uses_the_captured_directory_and_rejects_stale_targets() {
+    let mut directory = Directory::default();
+    browser_event(&mut directory, page(None, "/G:/work", "first", false));
+    let destination = Destination::capture(&directory).unwrap();
+    assert_eq!(
+        folder_path(&directory, &destination, " 项目资料 ").unwrap(),
+        "/G:/work/项目资料"
+    );
+    assert!(folder_path(&directory, &destination, "../elsewhere").is_err());
+
+    assert!(directory.request(Side::Remote, Navigate::Up, 1).is_some());
+    assert!(folder_path(&directory, &destination, "new").is_err());
+    browser_event(&mut directory, page(Some(1), "/G:", "work", false));
+    assert!(folder_path(&directory, &destination, "new").is_err());
+
+    browser_event(&mut directory, page(None, "/G:/work", "first", false));
+    assert!(folder_path(&directory, &destination, "new").is_err());
+}
+
+#[tokio::test(start_paused = true)]
+async fn destination_refresh_coalesces_and_waits_for_a_pending_read() {
+    let mut directory = Directory::default();
+    let listing = Listing {
+        path: "/target".into(),
+        ..Listing::default()
+    };
+    directory.complete(listing.clone());
+    let mut refresh = DirectoryRefresh::default();
+    let now = Instant::now();
+    refresh.queue(&directory, &listing.path, DOWNLOAD_REFRESH_DELAY);
+    tokio::time::advance(Duration::from_millis(100)).await;
+    refresh.queue(&directory, &listing.path, DOWNLOAD_REFRESH_DELAY);
+    assert_eq!(refresh.deadline().unwrap(), now + DOWNLOAD_REFRESH_DELAY);
+
+    assert!(
+        directory
+            .request(Side::Local, Navigate::Refresh, 1)
+            .is_some()
+    );
+    wait_for_refresh(refresh.deadline()).await;
+    assert!(!refresh.take_due(&directory, Instant::now()));
+    directory.complete(listing.clone());
+    assert!(refresh.take_due(&directory, Instant::now()));
+    assert!(!refresh.take_due(&directory, Instant::now()));
+
+    refresh.queue(&directory, &listing.path, Duration::ZERO);
+    refresh.queue(&directory, "/unrelated", Duration::ZERO);
+    assert!(refresh.take_due(&directory, Instant::now()));
+
+    assert!(
+        directory
+            .request(Side::Local, Navigate::Open("/next".into()), 2)
+            .is_some()
+    );
+    refresh.queue(&directory, &listing.path, Duration::ZERO);
+    refresh.queue(&directory, "/next", Duration::ZERO);
+    refresh.queue(&directory, "/unrelated", Duration::ZERO);
+    assert!(!refresh.take_due(&directory, Instant::now()));
+    directory.complete(Listing {
+        path: "/next".into(),
+        ..Listing::default()
+    });
+    assert!(refresh.take_due(&directory, Instant::now()));
+    assert!(refresh.deadline().is_none());
 }

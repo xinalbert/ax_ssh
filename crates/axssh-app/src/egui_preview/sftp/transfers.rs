@@ -64,10 +64,32 @@ enum Sources {
 pub(super) struct View {
     pub(super) id: Uuid,
     pub(super) rows: Arc<[Row]>,
-    pub(super) waiting: usize,
+    waiting: Arc<[Download]>,
+    next_download: usize,
     pub(super) discovering: bool,
     pub(super) paused: bool,
     pub(super) cancelling: bool,
+}
+
+impl View {
+    pub(super) fn row_count(&self) -> usize {
+        self.rows.len() + self.waiting.len() - self.next_download
+    }
+
+    pub(super) fn row_at(&self, index: usize) -> Option<&Row> {
+        if index < self.rows.len() {
+            self.rows.get(index)
+        } else {
+            self.waiting[self.next_download..]
+                .get(index - self.rows.len())
+                .map(|download| &download.row)
+        }
+    }
+}
+
+struct Download {
+    remote_path: String,
+    row: Row,
 }
 
 #[derive(Clone)]
@@ -174,7 +196,8 @@ pub(super) struct Batch {
     destination: String,
     window: usize,
     filters: Vec<String>,
-    downloads: VecDeque<Entry>,
+    downloads: Arc<[Download]>,
+    next_download: usize,
     files: Option<mpsc::Receiver<PreparedLocalUpload>>,
     scan: Option<JoinHandle<Result<UploadDiscoverySummary>>>,
     upload: Option<(Uuid, JoinHandle<Result<()>>)>,
@@ -185,11 +208,11 @@ pub(super) struct Batch {
     first_issue: Option<String>,
     paused: bool,
     cancelling: bool,
-    refresh: bool,
+    refresh_upload_destination: bool,
 }
 
 pub(super) enum Input {
-    Download(Entry),
+    Download,
     Upload(PreparedLocalUpload),
     ScanFinished(Result<UploadDiscoverySummary>),
     UploadAdmitted(Uuid, Result<()>),
@@ -227,7 +250,24 @@ impl Batch {
                 if batch.skipped != 0 {
                     batch.first_issue = Some("Some entries matched a transfer filter.".into());
                 }
-                batch.downloads = selected.into();
+                let destination = PathBuf::from(&batch.destination);
+                batch.downloads = selected
+                    .into_iter()
+                    .map(|entry| {
+                        let target = destination.join(&entry.name);
+                        Download {
+                            remote_path: entry.path,
+                            row: Row::new(
+                                Uuid::new_v4(),
+                                entry.name,
+                                target.to_string_lossy().into_owned(),
+                                entry.directory,
+                                entry.size,
+                                None,
+                            ),
+                        }
+                    })
+                    .collect();
             }
         }
         Ok(batch)
@@ -240,7 +280,8 @@ impl Batch {
             destination,
             window: window.max(1),
             filters,
-            downloads: VecDeque::new(),
+            downloads: Arc::default(),
+            next_download: 0,
             files: None,
             scan: None,
             upload: None,
@@ -251,7 +292,7 @@ impl Batch {
             first_issue: None,
             paused: false,
             cancelling: false,
-            refresh: false,
+            refresh_upload_destination: false,
         }
     }
 
@@ -326,7 +367,8 @@ impl Batch {
         View {
             id: self.id,
             rows: self.rows.clone().into(),
-            waiting: self.downloads.len(),
+            waiting: self.downloads.clone(),
+            next_download: self.next_download,
             discovering: self.scan.is_some(),
             paused: self.paused,
             cancelling: self.cancelling,
@@ -334,13 +376,17 @@ impl Batch {
     }
 
     pub(super) fn ready_to_finish(&self) -> bool {
-        self.downloads.is_empty()
+        self.next_download == self.downloads.len()
             && self.rows.is_empty()
             && self.scan.is_none()
             && self.upload.is_none()
     }
 
-    pub(super) fn finish(self) -> (Option<String>, Option<(Side, String)>) {
+    pub(super) fn download_destination(&self) -> Option<&str> {
+        (self.from == Side::Remote).then_some(self.destination.as_str())
+    }
+
+    pub(super) fn finish(self) -> (Option<String>, Option<String>) {
         let needs_notice =
             self.cancelling || self.skipped != 0 || self.failed != 0 || self.first_issue.is_some();
         let message = needs_notice.then(|| {
@@ -359,11 +405,10 @@ impl Batch {
             }
             message
         });
-        let side = match self.from {
-            Side::Local => Side::Remote,
-            Side::Remote => Side::Local,
-        };
-        (message, self.refresh.then_some((side, self.destination)))
+        (
+            message,
+            self.refresh_upload_destination.then_some(self.destination),
+        )
     }
 
     pub(super) async fn next(&mut self) -> Input {
@@ -391,9 +436,7 @@ impl Batch {
                     None => std::future::pending().await,
                 }
             }, if self.upload.is_some() => Input::UploadAdmitted(result.0, result.1),
-            () = std::future::ready(()), if admit && !self.downloads.is_empty() => {
-                self.downloads.pop_front().map_or(Input::FeedClosed, Input::Download)
-            }
+            () = std::future::ready(()), if admit && self.next_download < self.downloads.len() => Input::Download,
             else => std::future::pending().await,
         }
     }
@@ -419,27 +462,21 @@ impl Batch {
                     Err(_) => {}
                 }
             }
-            Input::Download(entry) => {
-                let id = Uuid::new_v4();
-                let target = PathBuf::from(&self.destination).join(&entry.name);
-                let row = Row::new(
-                    id,
-                    entry.name,
-                    target.to_string_lossy().into_owned(),
-                    entry.directory,
-                    entry.size,
-                    None,
-                );
+            Input::Download => {
+                let Some(download) = self.downloads.get(self.next_download) else {
+                    return;
+                };
+                self.next_download += 1;
+                let row = download.row.clone();
                 match worker.request_open_sftp_file_in_batch(
-                    id,
+                    row.id,
                     self.id,
-                    entry.path,
+                    download.remote_path.clone(),
                     PathBuf::from(&self.destination),
                     self.filters.clone(),
-                    entry.directory,
+                    row.directory,
                 ) {
                     Ok(()) => {
-                        self.refresh |= entry.directory;
                         self.rows.push(row);
                     }
                     Err(error) => {
@@ -472,7 +509,7 @@ impl Batch {
             .next()
             .unwrap_or(&file.remote_path)
             .to_owned();
-        self.refresh |= !file.remote_directories.is_empty();
+        self.refresh_upload_destination |= !file.remote_directories.is_empty();
         self.rows.push(Row::new(
             id,
             name,
@@ -644,16 +681,20 @@ impl Batch {
             }
             SftpTransferEvent::Completed {
                 transfer_id,
+                local_path,
                 total_bytes,
-                ..
             } => {
                 let Some(mut row) = self.remove(transfer_id) else {
                     return false;
                 };
                 row.total = total_bytes;
+                if let Some(name) = local_path.file_name() {
+                    row.name = name.to_string_lossy().into_owned();
+                    row.target = local_path.to_string_lossy().into_owned();
+                }
+                self.refresh_upload_destination |= self.from == Side::Local;
                 history.push(row, Outcome::Success);
                 self.completed = self.completed.saturating_add(1);
-                self.refresh = true;
             }
             SftpTransferEvent::Skipped { transfer_id } => {
                 if self.remove(transfer_id).is_none() {
@@ -724,7 +765,8 @@ impl Batch {
 
     pub(super) fn stop_feed(&mut self) {
         self.files = None;
-        self.downloads.clear();
+        self.downloads = Arc::default();
+        self.next_download = 0;
     }
 
     pub(super) async fn join(self) {

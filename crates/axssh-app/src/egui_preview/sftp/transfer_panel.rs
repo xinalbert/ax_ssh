@@ -40,10 +40,7 @@ pub(super) fn show(
     let bounds = ui.max_rect();
     ui.painter().rect_filled(bounds, 0, color(&palette.panel));
     let toolbar = band(bounds, bounds.top(), TOOLBAR);
-    let active_count = frame
-        .batch
-        .as_ref()
-        .map_or(0, |batch| batch.rows.len() + batch.waiting);
+    let active_count = frame.batch.as_ref().map_or(0, View::row_count);
     let history = frame.history.rows();
     let failed = history
         .iter()
@@ -113,12 +110,8 @@ pub(super) fn show(
         .iter()
         .filter(|row| filter.matches(&row.result))
         .collect();
-    let active_rows = frame
-        .batch
-        .as_ref()
-        .map_or(&[][..], |batch| batch.rows.as_ref());
     let count = if *filter == Filter::Active {
-        active_rows.len()
+        active_count
     } else {
         entries.len()
     };
@@ -128,7 +121,6 @@ pub(super) fn show(
             Filter::Active if frame.batch.as_ref().is_some_and(|batch| batch.discovering) => {
                 "transfer-scanning"
             }
-            Filter::Active if active_count > 0 => "transfer-waiting",
             Filter::Active => "transfer-no-active",
             Filter::Failed => "transfer-no-failed",
             Filter::Success => "transfer-no-success",
@@ -142,12 +134,19 @@ pub(super) fn show(
                     let (rect, response) =
                         ui.allocate_exact_size(vec2(bounds.width(), ROW), egui::Sense::hover());
                     if *filter == Filter::Active {
-                        let row = &active_rows[index];
-                        let batch = frame.batch.as_ref();
-                        let paused = batch.is_some_and(|batch| batch.paused);
-                        let cancelling = batch.is_some_and(|batch| batch.cancelling);
-                        let status = active_status(&locale, row, paused, cancelling);
-                        let (speed, eta) = rate(row, paused || cancelling);
+                        let Some(batch) = frame.batch.as_ref() else {
+                            continue;
+                        };
+                        let Some(row) = batch.row_at(index) else {
+                            continue;
+                        };
+                        let waiting = index >= batch.rows.len();
+                        let status = if waiting && !batch.paused {
+                            locale.text("transfer-queued")
+                        } else {
+                            active_status(&locale, row, batch.paused, batch.cancelling)
+                        };
+                        let (speed, eta) = rate(row, batch.paused || batch.cancelling);
                         let size = if row.directory {
                             "–".into()
                         } else {

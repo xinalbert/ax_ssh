@@ -681,19 +681,6 @@ pub(super) fn remote_folder_target(
     Ok(attempt)
 }
 
-pub(super) fn validate_remote_entry_name(name: &str) -> Result<&str> {
-    let name = name.trim();
-    if name.is_empty()
-        || name == "."
-        || name == ".."
-        || name.contains(['/', '\\'])
-        || name.chars().any(char::is_control)
-    {
-        anyhow::bail!("remote name is invalid");
-    }
-    Ok(name)
-}
-
 pub(super) fn with_window_sftp_rename_target<T>(
     state: &Arc<Mutex<AppState>>,
     router: &WindowRouter,

@@ -33,3 +33,16 @@
   inline actions into the batch menu before shrinking the filters.
 - Verify — the transfer toolbar regression checks painted labels at wide,
   compact, and narrow widths, with a longer translation and larger count.
+
+## SFTP directory refresh — an in-flight read could drop a transfer update
+
+- Scope and trigger — a completed transfer needs to refresh a directory while
+  the egui pane is reading or changing directories.
+- Cause — a directory read already in flight can contain a listing from before
+  the write. Starting a second read immediately can fail as busy, and a single
+  pending path can lose a relevant update during navigation.
+- Action — retain refresh requests for the displayed path and any in-flight
+  destination. After the read, refresh only the path the pane actually displays.
+  Keep in-progress address edits across a same-directory refresh.
+- Verify — run `destination_refresh_coalesces_and_waits_for_a_pending_read`
+  and `a_same_directory_refresh_preserves_the_address_draft`.

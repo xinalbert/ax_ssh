@@ -1,6 +1,6 @@
 //! Address-bar conversion. Canonical server paths remain the operational identity.
 
-pub(super) fn remote_display_path(path: &str) -> String {
+pub(crate) fn remote_display_path(path: &str) -> String {
     let Some(drive_path) = windows_sftp_drive_path(path) else {
         return path.to_owned();
     };
@@ -16,7 +16,7 @@ pub(super) fn remote_display_path(path: &str) -> String {
     }
 }
 
-pub(super) fn remote_directory_input(path: &str, current: &str, home: &str) -> String {
+pub(crate) fn remote_directory_input(path: &str, current: &str, home: &str) -> String {
     // Infer the address convention from the server, never from the client OS.
     // A POSIX directory may legitimately contain colons, quotes or backslashes.
     if windows_sftp_drive_path(current).is_none() && windows_sftp_drive_path(home).is_none() {
@@ -46,6 +46,19 @@ fn windows_sftp_drive_path(path: &str) -> Option<&str> {
         && bytes[1] == b':'
         && (bytes.len() == 2 || bytes[2] == b'/'))
         .then_some(drive_path)
+}
+
+pub(crate) fn validate_remote_entry_name(name: &str) -> anyhow::Result<&str> {
+    let name = name.trim();
+    if name.is_empty()
+        || name == "."
+        || name == ".."
+        || name.contains(['/', '\\'])
+        || name.chars().any(char::is_control)
+    {
+        anyhow::bail!("remote name is invalid");
+    }
+    Ok(name)
 }
 
 #[cfg(test)]

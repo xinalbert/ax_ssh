@@ -155,8 +155,11 @@ fn batch_revalidates_the_selection_and_destination_and_deduplicates_entries() {
         2,
     )
     .unwrap();
-    assert_eq!(batch.downloads.len(), 2);
-    assert!(batch.downloads[0].directory);
+    let view = batch.view();
+    assert_eq!(view.row_count(), 2);
+    assert!(view.row_at(0).unwrap().directory);
+    assert!(view.row_at(1).is_some());
+    assert!(view.row_at(2).is_none());
     assert_eq!(batch.skipped, 1);
 }
 
@@ -177,18 +180,11 @@ async fn recursive_download_keeps_the_batch_until_the_final_root_summary() {
         1,
     )
     .unwrap();
-    let Input::Download(root) = batch.next().await else {
-        panic!("expected an admitted download root");
-    };
-    let root_id = Uuid::new_v4();
-    batch.rows.push(Row::new(
-        root_id,
-        root.name,
-        "/local/folder".into(),
-        true,
-        0,
-        None,
-    ));
+    assert!(matches!(batch.next().await, Input::Download));
+    let root = batch.downloads[0].row.clone();
+    let root_id = root.id;
+    batch.next_download += 1;
+    batch.rows.push(root);
     let child = Uuid::new_v4();
     let queue = SftpTransferEvent::Queued {
         transfer_id: child,
@@ -236,11 +232,11 @@ async fn recursive_download_keeps_the_batch_until_the_final_root_summary() {
     assert!(batch.ready_to_finish());
     let (message, destination) = batch.finish();
     assert!(message.unwrap().contains("1 completed, 1 skipped"));
-    assert!(matches!(destination, Some((Side::Local, path)) if path == "/local"));
+    assert!(destination.is_none());
 }
 
 #[tokio::test]
-async fn successful_download_refreshes_the_destination_without_a_notice() {
+async fn download_history_records_the_published_keep_both_filename() {
     let local = folder("/local", Vec::new());
     let remote = folder("/remote", vec![entry("/remote/document.txt", false)]);
     let mut batch = Batch::start(
@@ -256,19 +252,19 @@ async fn successful_download_refreshes_the_destination_without_a_notice() {
         1,
     )
     .unwrap();
-    let Input::Download(file) = batch.next().await else {
-        panic!("expected an admitted download");
-    };
-    let transfer_id = Uuid::new_v4();
-    let path = "/local/document.txt";
-    batch.rows.push(Row::new(
-        transfer_id,
-        file.name,
-        path.into(),
-        false,
-        1,
-        None,
-    ));
+    let queued = batch.view();
+    assert_eq!(queued.row_at(0).unwrap().name, "document.txt");
+    assert!(matches!(batch.next().await, Input::Download));
+    let row = batch.downloads[0].row.clone();
+    let transfer_id = row.id;
+    batch.next_download += 1;
+    batch.rows.push(row);
+    assert_eq!(batch.view().row_count(), 1);
+    assert_eq!(
+        batch.view().row_at(0).unwrap().id,
+        queued.row_at(0).unwrap().id
+    );
+    let path = "/local/document (1).txt";
     let mut history = History::default();
 
     assert!(batch.event(
@@ -280,12 +276,13 @@ async fn successful_download_refreshes_the_destination_without_a_notice() {
         &mut history
     ));
     assert!(batch.ready_to_finish());
-    assert_eq!(history.rows()[0].name, "document.txt");
+    assert_eq!(history.rows()[0].name, "document (1).txt");
+    assert_eq!(history.rows()[0].target, path);
     assert!(matches!(history.rows()[0].result, Outcome::Success));
 
     let (message, destination) = batch.finish();
     assert!(message.is_none());
-    assert!(matches!(destination, Some((Side::Local, path)) if path == "/local"));
+    assert!(destination.is_none());
 }
 
 #[tokio::test]

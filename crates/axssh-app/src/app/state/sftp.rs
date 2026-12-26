@@ -1223,7 +1223,7 @@ impl SftpBrowserState {
             anyhow::bail!("SFTP directory request already in progress");
         }
         let requested = match kind {
-            SftpNavigation::Direct => super::super::sftp_paths::remote_directory_input(
+            SftpNavigation::Direct => crate::sftp_paths::remote_directory_input(
                 path.context("SFTP directory path is missing")?.trim(),
                 &self.path,
                 &self.home,

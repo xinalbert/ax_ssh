@@ -39,6 +39,8 @@ mod session_groups;
 #[cfg(any(feature = "slint-ui", feature = "egui-preview"))]
 mod session_transfer;
 #[cfg(any(feature = "slint-ui", feature = "egui-preview"))]
+mod sftp_paths;
+#[cfg(any(feature = "slint-ui", feature = "egui-preview"))]
 mod sftp_uploads;
 #[cfg(any(feature = "slint-ui", feature = "egui-preview"))]
 mod system_icons;

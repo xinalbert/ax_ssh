@@ -209,15 +209,17 @@ refresh, file identity and transfers. The local address bar uses the stateless
 become `D:\...`, and extended UNC paths become `\\server\share\...`. This complete
 readable value also seeds editing, accessibility and both copy actions. Device or
 volume namespaces and components with verbatim-only semantics retain their prefix.
-The remote bar uses `PathPresentation.remote-path` to present Windows SFTP drive
+Slint’s remote bar uses `PathPresentation.remote-path` to present Windows SFTP drive
 addresses such as `/G:/work` as `G:\work`, including editing, accessibility and both
-copy actions. `crates/axssh-app/src/app/sftp_paths.rs` owns this pure presentation and input mapping.
+copy actions. `crates/axssh-app/src/sftp_paths.rs` owns this pure presentation and input mapping.
 When the server's current or home directory establishes the `/X:/` convention,
 direct navigation accepts absolute Windows drive paths with either separator,
 including Explorer's quoted Copy as path values, and submits `/X:/...` through the
 existing validated request. POSIX sessions retain literal quotes and backslashes;
-UNC addresses are not mapped to remote drive paths. Formatting performs no
-filesystem access and does not change the original operational paths.
+UNC addresses are not mapped to remote drive paths. Both frontends share the path conversion. egui retains the remote home so the
+address bar accepts drive paths at the server root. The new folder dialog binds
+to its SFTP tab’s connection and directory revision. The app worker revalidates
+that destination before queuing the write and matches the result by operation ID.
 
 Slint measures bounded display candidates with the same font as the visible text
 and performs a bounded binary search outside layout bindings. Middle elision

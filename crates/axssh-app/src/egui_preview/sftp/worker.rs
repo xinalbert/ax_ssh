@@ -7,26 +7,35 @@ use std::sync::{
 use anyhow::{Result, ensure};
 use axssh_config::config::{ConfigStore, SftpTransferPolicy};
 use axssh_transport::sftp::{
-    SftpBrowserEvent, SftpConflictChoice, SftpRecovery, SftpTransferAction,
+    SftpBrowserEvent, SftpConflictChoice, SftpRecovery, SftpTransferAction, SftpTransferEvent,
+    SftpWriteEvent, SftpWriteOperation,
 };
 use axssh_transport::ssh::{SshSessionEvent, SshSessionHandle};
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
+use tokio::time::{Duration, Instant};
 use uuid::Uuid;
 
 use super::directory::{
     Directory, Entry, Listing, Navigate, Side, modified, read_local, sort_entries, validate_path,
 };
 use super::location::Location;
-use super::transfers::{Batch, History, Request, View};
+use super::transfers::{Batch, Destination, History, Request, View};
 use crate::egui_preview::session::ssh::{self, Target};
+use crate::sftp_paths::validate_remote_entry_name;
 use crate::{
     connection_latency::Observation,
     egui_preview::session::latency::{Latency, Publisher},
 };
 
 pub(super) enum Intent {
+    NewFolder,
+    CreateFolder {
+        connection: Uuid,
+        destination: Destination,
+        name: String,
+    },
     Open(Side, String),
     Edit(String),
     UploadEdit,
@@ -52,6 +61,9 @@ pub(super) struct Frame {
     pub(super) recoveries: Arc<[SftpRecovery]>,
     pub(super) local: Directory,
     pub(super) remote: Directory,
+    pub(super) remote_home: String,
+    pub(super) creating_folder: bool,
+    pub(super) connection: Uuid,
     pub(super) error: Option<String>,
     pub(super) batch: Option<View>,
     pub(super) history: History,
@@ -193,6 +205,7 @@ async fn run_connection(
     let ssh::Connection {
         worker,
         mut events,
+        sftp_home,
         initial_directory,
         recoveries,
         mut system_probe,
@@ -217,11 +230,16 @@ async fn run_connection(
     worker.set_latency_foreground(latency.foreground());
     latency.connected(wake_ui);
     frame.recoveries = recoveries.into();
+    frame.remote_home = sftp_home;
+    frame.connection = Uuid::new_v4();
 
     let mut opener = super::preview::Opener::default();
     let mut editor = super::edit::Editor::default();
     let mut reads = LocalReads::new();
     let mut batch: Option<Batch> = None;
+    let mut creating_folder: Option<(Uuid, String)> = None;
+    let mut local_refresh = DirectoryRefresh::default();
+    let mut remote_refresh = DirectoryRefresh::default();
     let mut next_id = 0u64;
     let mut location = options.link_path.take().map(Location::Path);
     frame.local.begin_initial_read();
@@ -243,7 +261,10 @@ async fn run_connection(
     advance_location(&mut location, &mut frame, &worker, &mut reads, &mut next_id);
     publish(updates, wake_ui, &frame);
     let reason = loop {
+        let refresh_deadline = local_refresh.deadline();
         tokio::select! {
+            () = wait_for_refresh(refresh_deadline),
+                if frame.local.pending.is_none() => {}
             _ = updates.closed() => break None,
             foreground = latency.foreground_changed() => {
                 worker.set_latency_foreground(foreground);
@@ -282,11 +303,31 @@ async fn run_connection(
                     }
                 }
                 Some(SshSessionEvent::SftpWrite(event)) => {
-                    if let Some(result) = editor.event(&event, updates, options.edit_limit) {
+                    if let Some((id, _)) = creating_folder.as_ref()
+                        && matches!(&event,
+                            SftpWriteEvent::Completed { operation_id, .. }
+                            | SftpWriteEvent::Failed { operation_id, .. } if operation_id == id)
+                        && let Some((_, parent)) = creating_folder.take()
+                    {
+                        frame.creating_folder = false;
+                        match event {
+                            SftpWriteEvent::Completed { .. } => {
+                                frame.open_message = None;
+                                remote_refresh.queue(&frame.remote, &parent, Duration::ZERO);
+                            }
+                            SftpWriteEvent::Failed { message, .. } => {
+                                frame.open_message = Some(format!("Cannot create remote folder: {message}"));
+                            }
+                            _ => {}
+                        }
+                    } else if let Some(result) = editor.event(&event, updates, options.edit_limit) {
                         frame.open_message = Some(edit_message(result));
                     } else if let Err(error) = opener.event(event, updates) {
                         frame.open_message = Some(format!("Cannot open file: {error:#}"));
                     }
+                }
+                Some(SshSessionEvent::Sftp(SftpBrowserEvent::Opened { home })) => {
+                    frame.remote_home = home;
                 }
                 Some(SshSessionEvent::Sftp(event)) => {
                     browser_event(&mut frame.remote, event);
@@ -294,8 +335,15 @@ async fn run_connection(
                 }
                 Some(SshSessionEvent::SftpTransfer(event)) => {
                     if let Some(batch) = &mut batch {
+                        let refresh_download = matches!(event,
+                            SftpTransferEvent::Completed { .. }
+                            | SftpTransferEvent::DiscoveryFinished { .. }
+                            | SftpTransferEvent::DiscoveryFailed { .. });
                         if !batch.event(event, &mut frame.history) {
                             continue;
+                        }
+                        if refresh_download && let Some(path) = batch.download_destination() {
+                            local_refresh.queue(&frame.local, path, DOWNLOAD_REFRESH_DELAY);
                         }
                     } else {
                         continue;
@@ -312,7 +360,20 @@ async fn run_connection(
             },
             command = commands.recv() => match command {
                 Some(Intent::ClearHistory) => frame.history.clear(),
-                Some(Intent::Reconnect) => {}
+                Some(Intent::Reconnect | Intent::NewFolder) => {}
+                Some(Intent::CreateFolder { connection, destination, name }) => {
+                    let result = (|| {
+                        ensure!(connection == frame.connection, "The SFTP connection changed.");
+                        ensure!(creating_folder.is_none(), "A folder is already being created.");
+                        let path = folder_path(&frame.remote, &destination, &name)?;
+                        let id = Uuid::new_v4();
+                        worker.request_sftp_write(id, SftpWriteOperation::CreateDirectory { path })?;
+                        creating_folder = Some((id, destination.path));
+                        frame.creating_folder = true;
+                        Ok::<_, anyhow::Error>(())
+                    })();
+                    frame.open_message = result.err().map(|error| format!("Cannot create remote folder: {error:#}"));
+                }
                 Some(Intent::Recover(id)) => {
                     let result = if batch.is_none() {
                         recover_transfer(&mut frame, &worker, id).map(|new_batch| batch = Some(new_batch))
@@ -378,25 +439,31 @@ async fn run_connection(
         {
             let (message, refresh) = finished.finish();
             frame.transfer_message = message;
-            if let Some((side, destination)) = refresh {
-                let current = match side {
-                    Side::Local => &frame.local,
-                    Side::Remote => &frame.remote,
-                };
-                if current.listing.path == destination
-                    && (side != Side::Remote || location.is_none())
-                {
-                    next_id = next_id.wrapping_add(1);
-                    navigate(
-                        &mut frame,
-                        &worker,
-                        &mut reads,
-                        side,
-                        Navigate::Refresh,
-                        next_id,
-                    );
-                }
+            if let Some(destination) = refresh {
+                remote_refresh.queue(&frame.remote, &destination, Duration::ZERO);
             }
+        }
+        if local_refresh.take_due(&frame.local, Instant::now()) {
+            next_id = next_id.wrapping_add(1);
+            navigate(
+                &mut frame,
+                &worker,
+                &mut reads,
+                Side::Local,
+                Navigate::Refresh,
+                next_id,
+            );
+        }
+        if location.is_none() && remote_refresh.take_due(&frame.remote, Instant::now()) {
+            next_id = next_id.wrapping_add(1);
+            navigate(
+                &mut frame,
+                &worker,
+                &mut reads,
+                Side::Remote,
+                Navigate::Refresh,
+                next_id,
+            );
         }
         frame.batch = batch.as_ref().map(Batch::view);
         frame.edit = editor.view();
@@ -421,6 +488,7 @@ async fn run_connection(
             .take()
             .map(|edit| format!("Local edit copy kept at {}", edit.local.display()));
         frame.remote.available = false;
+        frame.creating_folder = false;
         frame.local.pending = None;
         frame.remote.pending = None;
         frame.located_file = None;
@@ -444,6 +512,68 @@ async fn run_connection(
     opener.shutdown().await;
     editor.tasks.shutdown().await;
     reads.shutdown().await;
+}
+
+const DOWNLOAD_REFRESH_DELAY: Duration = Duration::from_millis(150);
+
+#[derive(Default)]
+struct DirectoryRefresh {
+    paths: Vec<(String, Instant)>,
+}
+
+impl DirectoryRefresh {
+    fn queue(&mut self, directory: &Directory, path: &str, delay: Duration) {
+        let relevant = |path: &str| {
+            directory.listing.path == path
+                || directory
+                    .pending
+                    .as_ref()
+                    .is_some_and(|read| read.path.as_ref() == path)
+        };
+        // Keep at most the displayed path and the target of the in-flight read.
+        self.paths.retain(|(path, _)| relevant(path));
+        if relevant(path) && self.paths.iter().all(|(queued, _)| queued != path) {
+            self.paths.push((path.to_owned(), Instant::now() + delay));
+        }
+    }
+
+    fn deadline(&self) -> Option<Instant> {
+        self.paths.iter().map(|(_, due)| *due).min()
+    }
+
+    fn take_due(&mut self, directory: &Directory, now: Instant) -> bool {
+        if directory.pending.is_some() {
+            return false;
+        }
+        let mut ready = false;
+        self.paths.retain(|(path, due)| {
+            if !directory.available || directory.listing.path != *path {
+                return false;
+            }
+            ready = *due <= now;
+            !ready
+        });
+        ready
+    }
+}
+
+async fn wait_for_refresh(deadline: Option<Instant>) {
+    if let Some(deadline) = deadline {
+        tokio::time::sleep_until(deadline).await;
+    } else {
+        std::future::pending().await
+    }
+}
+
+fn folder_path(directory: &Directory, destination: &Destination, name: &str) -> Result<String> {
+    ensure!(
+        destination.matches(directory) && destination.path.starts_with('/'),
+        "The original remote directory is no longer ready."
+    );
+    let name = validate_remote_entry_name(name)?;
+    let path = format!("{}/{name}", destination.path.trim_end_matches('/'));
+    validate_path(&path)?;
+    Ok(path)
 }
 
 fn recover_transfer(frame: &mut Frame, worker: &SshSessionHandle, id: Uuid) -> Result<Batch> {
@@ -588,7 +718,9 @@ fn browser_event(directory: &mut Directory, event: SftpBrowserEvent) {
         SftpBrowserEvent::Failed {
             request_id,
             message,
-        } if request_id.is_none() || request_id == directory.pending.map(|pending| pending.id) => {
+        } if request_id.is_none()
+            || request_id == directory.pending.as_ref().map(|pending| pending.id) =>
+        {
             directory.fail(message);
         }
         SftpBrowserEvent::Closed => {
