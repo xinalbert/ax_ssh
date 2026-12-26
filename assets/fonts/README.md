@@ -24,6 +24,7 @@ font size; this does not guarantee their ink fits a narrower terminal cell.
 | AxSSH Han Fallback | Regular, egui fallback from Noto Sans Mono CJK SC | `LICENSE-NotoCJK.txt` |
 | AxSSH Noto script and music subsets | Regular, egui terminal fallbacks | `LICENSE-NotoScripts.txt` |
 | Noto Emoji | Variable, monochrome egui terminal fallback | `LICENSE-NotoEmoji.txt` |
+| Noto Color Emoji | CBDT/CBLC bitmap font embedded in the egui executable | `LICENSE-NotoColorEmoji.txt` |
 | JetBrains Mono | Regular, Bold, Italic, Bold Italic | `LICENSE-JetBrainsMono.txt`, `AUTHORS-JetBrainsMono.txt` |
 | Monaspace Neon Var | Variable | `LICENSE-Monaspace.txt` |
 
@@ -56,8 +57,8 @@ python3 scripts/subset_nerd_font.py glyphnames.json NerdFontsSymbolsOnly.zip
 The egui preview embeds its font files at build time. Its terminal starts
 with JetBrains Mono and the JuliaMono subset. Maple Mono NF CN, the Hangul
 and Nerd Font subsets, and the Noto fallbacks provide further script and
-symbol coverage. Runs classified as Emoji try Noto Emoji first so its
-OpenType substitutions can combine sequences such as `👩‍💻`.
+symbol coverage. Noto Color Emoji supplies color bitmaps for supported
+sequences such as `👩‍💻`. The monochrome path uses Noto Emoji outlines.
 
 | Bundled file | Pinned source |
 | --- | --- |
@@ -65,6 +66,9 @@ OpenType substitutions can combine sequences such as `👩‍💻`.
 | `AxSSH-HanFallback-Regular.otf` | [NotoSansMonoCJKsc-Regular.otf, Sans2.004](https://github.com/notofonts/noto-cjk/blob/Sans2.004/Sans/Mono/NotoSansMonoCJKsc-Regular.otf) |
 | `AxSSH-{Sans…,SerifTibetan,Music}Fallback-Regular.ttf` | [Static Noto faces at ffebf8c](https://github.com/notofonts/noto-fonts/tree/ffebf8c1ee449e544955a7e813c54f9b73848eac) |
 | `NotoEmoji-Variable.ttf` | Unmodified [Noto Emoji 3.002 from Google Fonts](https://github.com/google/fonts/tree/8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5/ofl/notoemoji) |
+| [`NotoColorEmoji.ttf`](../egui/NotoColorEmoji.ttf) | Unmodified [Noto Color Emoji v2.051](https://github.com/googlefonts/noto-emoji/blob/8998f5dd683424a73e2314a8c1f1e359c19e8742/fonts/NotoColorEmoji.ttf) |
+
+Noto Color Emoji SHA-256 is `72a635cb3d2f3524c51620cdde406b217204e8a6a06c6a096ff8ed4b5fd6e27b`.
 
 Rebuild the renamed subsets with FontTools 4.69.1 and the pinned originals.
 Copy the `Noto<face>-Regular.ttf` files listed in the script into one

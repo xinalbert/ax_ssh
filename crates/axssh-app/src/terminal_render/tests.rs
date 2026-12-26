@@ -1116,6 +1116,10 @@ fn compact_spans_omit_default_backgrounds_and_merge_adjacent_decorations() {
         decoration_foreground: foreground,
         bold: false,
         italic: false,
+        #[cfg(feature = "egui-preview")]
+        dim: false,
+        #[cfg(feature = "egui-preview")]
+        hidden: false,
         blink: TerminalBlink::None,
         underline,
         underline_style: if underline {

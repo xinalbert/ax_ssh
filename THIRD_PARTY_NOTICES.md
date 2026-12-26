@@ -313,6 +313,8 @@ License 1.1. The renamed subsets retain their upstream copyright records.
   `assets/fonts/LICENSE-NotoScripts.txt` and `assets/fonts/README.md`.
 - Noto Emoji 3.002 is distributed as the original monochrome variable font.
   Copyright 2013 Google LLC. See `assets/fonts/LICENSE-NotoEmoji.txt`.
+- Noto Color Emoji v2.051 is embedded in the egui executable. Copyright
+  2013 Google LLC. See `assets/fonts/LICENSE-NotoColorEmoji.txt`.
 
 ## Platform File Icons
 

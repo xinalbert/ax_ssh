@@ -204,6 +204,8 @@ pub struct AppearanceSettings {
     pub theme: ThemeSettings,
     #[serde(default = "default_terminal_text_brightness_percent")]
     pub terminal_text_brightness_percent: u16,
+    #[serde(default = "default_true")]
+    pub terminal_color_emoji: bool,
     #[serde(default)]
     pub terminal_semantic_highlighting: bool,
     #[serde(default = "default_true")]
@@ -286,6 +288,7 @@ impl AppearanceSettings {
             terminal_text_brightness_percent: normalize_terminal_text_brightness(
                 input.text_brightness,
             ),
+            terminal_color_emoji: true,
             terminal_semantic_highlighting: input.semantic_highlighting,
             terminal_compact_rendering: input.terminal_compact_rendering,
             terminal_row_render_cache: input.terminal_row_render_cache,
@@ -354,9 +357,11 @@ impl AppearanceSettings {
             .and_then(crate::config::system_icon_id)
             .map(str::to_owned);
         let limit_background_refresh = self.limit_egui_background_terminal_refresh;
+        let color_emoji = self.terminal_color_emoji;
         *self = Self::normalized_with_theme(input, theme);
         self.local_shell_icon_override = icon;
         self.limit_egui_background_terminal_refresh = limit_background_refresh;
+        self.terminal_color_emoji = color_emoji;
     }
 }
 
@@ -374,6 +379,7 @@ impl Default for AppearanceSettings {
             terminal_color_scheme: TerminalColorScheme::default(),
             theme: ThemeSettings::default(),
             terminal_text_brightness_percent: default_terminal_text_brightness_percent(),
+            terminal_color_emoji: true,
             terminal_semantic_highlighting: false,
             terminal_compact_rendering: true,
             terminal_row_render_cache: false,

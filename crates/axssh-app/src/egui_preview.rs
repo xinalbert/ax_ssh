@@ -100,6 +100,7 @@ pub fn run(log_directory: PathBuf, version: &'static str, revision: &'static str
             #[cfg(target_os = "macos")]
             macos_window::configure_tab_bar(creation)?;
             configure_style(context, &settings);
+            terminal::emoji::Cache::install(context, handle.clone());
             sidebar.upload_icons(context);
             locale.install(context);
             let mut workspace = Workspace {

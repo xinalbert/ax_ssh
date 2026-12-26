@@ -69,6 +69,7 @@ pub(super) fn save(
         appearance.terminal_font_size,
         appearance.terminal_line_height_percent,
         appearance.terminal_text_brightness_percent,
+        appearance.terminal_color_emoji,
         appearance.terminal_semantic_highlighting,
         appearance.terminal_cursor_blink,
         appearance.focused_terminal_refresh_fps,
@@ -206,6 +207,31 @@ mod tests {
         let saved = save(&config, &original, draft.clone()).unwrap();
         assert_eq!(saved.settings.appearance, draft.appearance);
         assert_eq!(config.load().unwrap().settings.appearance, draft.appearance);
+    }
+
+    #[test]
+    fn saves_monochrome_emoji_and_preserves_it_on_unrelated_changes() {
+        let temp = tempfile::tempdir().unwrap();
+        let config = ConfigStore::new(temp.path().join("sessions.json"));
+        let original = config.load().unwrap().settings;
+        assert!(original.appearance.terminal_color_emoji);
+
+        let mut draft = original.clone();
+        draft.appearance.terminal_color_emoji = false;
+        assert!(
+            !save(&config, &original, draft)
+                .unwrap()
+                .settings
+                .appearance
+                .terminal_color_emoji
+        );
+
+        let mut other_draft = original.clone();
+        other_draft.appearance.terminal_text_brightness_percent = 90;
+        save(&config, &original, other_draft).unwrap();
+        let settings = config.load().unwrap().settings.appearance;
+        assert_eq!(settings.terminal_text_brightness_percent, 90);
+        assert!(!settings.terminal_color_emoji);
     }
 
     #[test]

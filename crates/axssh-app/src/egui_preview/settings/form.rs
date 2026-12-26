@@ -193,6 +193,18 @@ pub(super) fn show(
                     "settings-bright-bold",
                     &mut draft.appearance.bright_bold_text,
                 );
+                form.row("settings-emoji-appearance", |ui, width, label| {
+                    combo(
+                        ui,
+                        width,
+                        label,
+                        &mut draft.appearance.terminal_color_emoji,
+                        [
+                            (true, locale.text("settings-emoji-color")),
+                            (false, locale.text("settings-emoji-monochrome")),
+                        ],
+                    );
+                });
                 form.toggle(
                     "settings-semantic-highlighting",
                     &mut draft.appearance.terminal_semantic_highlighting,

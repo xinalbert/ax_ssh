@@ -81,7 +81,9 @@ In an SSH terminal, the preview recognizes printed Unix absolute paths such as `
 
 The system input method places its candidate window near the cursor in the focused terminal pane. Composition appears inline, and the session receives the text once you confirm it.
 
-The egui terminal includes font fallbacks for legacy computing graphics, mathematical symbols, less common Han characters such as `𠮷`, and monochrome Emoji such as `🫠` and `🫨`. Box drawing, block elements, Braille and Nerd Font symbols also use bundled glyphs. How closely adjacent glyphs meet depends on the font and display scale. [Bundled fonts](../assets/fonts/README.md)
+The egui terminal includes font fallbacks for legacy computing graphics, mathematical symbols, less common Han characters such as `𠮷`, and Emoji such as `🫠` and `🫨`. Box drawing, block elements, Braille and Nerd Font symbols also use bundled glyphs. How closely adjacent glyphs meet depends on the font and display scale. [Bundled fonts](../assets/fonts/README.md)
+
+Emoji are in color by default. Under **Settings > Terminal > Text > Emoji appearance**, choose **Monochrome** to use the terminal foreground color. Plain text variants such as `♥` and `♥︎` retain their text appearance. Supported combinations such as `♥️`, `👍🏽`, `🇨🇳`, and `👩‍💻` draw within their terminal cells. Selection and copying still use the original text.
 
 The egui terminal draws Sixel and OSC 1337 images with Painter and ignores Kitty Graphics commands. Programs that only emit Kitty Graphics will lose inline images. Local shells receive `TERM_PROGRAM=AxSSH`. SSH requests the same value, subject to server policy.
 

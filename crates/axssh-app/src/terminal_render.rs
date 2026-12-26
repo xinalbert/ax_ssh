@@ -33,7 +33,7 @@ use self::highlighting::HighlightSpan;
 const MAX_SEMANTIC_HIGHLIGHT_BYTES: usize = 512;
 const MIN_TEXT_BRIGHTNESS: f64 = 0.60;
 const MAX_TEXT_BRIGHTNESS: f64 = 1.20;
-const DIM_TEXT_BRIGHTNESS_FACTOR: f64 = 0.70;
+pub(super) const DIM_TEXT_BRIGHTNESS_FACTOR: f64 = 0.70;
 
 pub(super) fn prepare_semantic_highlighting() {
     highlighting::prepare();
@@ -181,6 +181,10 @@ pub(super) struct RenderedTerminalRun {
     pub(super) decoration_foreground: RgbColor,
     pub(super) bold: bool,
     pub(super) italic: bool,
+    #[cfg(feature = "egui-preview")]
+    pub(super) dim: bool,
+    #[cfg(feature = "egui-preview")]
+    pub(super) hidden: bool,
     pub(super) blink: TerminalBlink,
     pub(super) underline: bool,
     pub(super) underline_style: TerminalUnderlineStyle,
@@ -431,6 +435,10 @@ fn render_run(
         decoration_foreground,
         bold: style.bold,
         italic: style.italic,
+        #[cfg(feature = "egui-preview")]
+        dim: style.dim,
+        #[cfg(feature = "egui-preview")]
+        hidden: style.hidden,
         blink: style.blink,
         underline: style.underline || hyperlink_underline,
         underline_style: if hyperlink_underline {
@@ -563,6 +571,10 @@ fn split_semantic_run(
         decoration_foreground: run.decoration_foreground,
         bold: run.bold,
         italic: run.italic,
+        #[cfg(feature = "egui-preview")]
+        dim: run.dim,
+        #[cfg(feature = "egui-preview")]
+        hidden: run.hidden,
         blink: run.blink,
         underline: run.underline,
         underline_style: run.underline_style,

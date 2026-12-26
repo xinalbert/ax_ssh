@@ -21,6 +21,7 @@ use super::sidebar::State;
 use super::ssh_prompt::ConnectionPrompt;
 use super::{TERMINAL_BOLD_FONT, TERMINAL_EMOJI_FONT, TERMINAL_FONT, forwarding, remote_command};
 
+pub(super) mod emoji;
 mod mouse;
 
 pub(super) struct TerminalView {
@@ -434,7 +435,7 @@ impl TerminalView {
         );
         self.paint_rows(
             &painter.with_clip_rect(text_area),
-            ui.ctx(),
+            settings.terminal_color_emoji,
             &frame.terminal,
             &renderer,
             grid,
@@ -758,12 +759,14 @@ impl TerminalView {
     fn paint_rows(
         &mut self,
         painter: &egui::Painter,
-        ctx: &egui::Context,
+        color_emoji: bool,
         snapshot: &TerminalSnapshot,
         renderer: &TerminalRenderer,
         grid: Grid,
         font: &FontId,
     ) {
+        let ctx = painter.ctx();
+        let emoji_cache = color_emoji.then(|| emoji::Cache::get(ctx)).flatten();
         self.textures.update(ctx, snapshot);
         self.rows.truncate(snapshot.lines.len());
         for (row, source) in snapshot.lines.iter().enumerate() {
@@ -817,16 +820,21 @@ impl TerminalView {
                 }
             }
             for run in &line.runs {
-                if run.text.trim().is_empty() || !blink_on(ctx, run.blink) {
+                if run.hidden || run.text.trim().is_empty() || !blink_on(ctx, run.blink) {
                     continue;
                 }
+                let cell = grid.cell(row, run.column, run.cells);
                 let mut font = font.clone();
                 if run.font_role == FontRole::Emoji {
+                    if let Some(cache) = &emoji_cache
+                        && cache.paint(painter, cell, font.size, run)
+                    {
+                        continue;
+                    }
                     font.family = FontFamily::Name(TERMINAL_EMOJI_FONT.into());
                 } else if run.bold {
                     font.family = FontFamily::Name(TERMINAL_BOLD_FONT.into());
                 }
-                let cell = grid.cell(row, run.column, run.cells);
                 paint_cell_text(painter, cell, &run.text, font, to_color(run.foreground));
             }
             for run in &line.decorations {
@@ -1193,7 +1201,7 @@ mod tests {
                     height,
                 };
                 let painter = ui.painter().with_clip_rect(bounds);
-                view.paint_rows(&painter, &ctx, &snapshot, &renderer, grid, &font);
+                view.paint_rows(&painter, false, &snapshot, &renderer, grid, &font);
             },
         );
         output.textures_delta.clear();

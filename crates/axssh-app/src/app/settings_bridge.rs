@@ -568,6 +568,8 @@ fn save_workspace_settings(
         .map_err(|_| anyhow::anyhow!("state lock poisoned"))?;
     settings.audio = app.sessions.settings.audio.clone();
     settings.ui_language = app.sessions.settings.ui_language;
+    settings.appearance.terminal_color_emoji =
+        app.sessions.settings.appearance.terminal_color_emoji;
     settings.appearance.limit_egui_background_terminal_refresh = app
         .sessions
         .settings
@@ -702,6 +704,8 @@ fn apply_preview_settings(
         .map_err(|_| anyhow::anyhow!("state lock poisoned"))?;
     settings.audio = app.sessions.settings.audio.clone();
     settings.ui_language = app.sessions.settings.ui_language;
+    settings.appearance.terminal_color_emoji =
+        app.sessions.settings.appearance.terminal_color_emoji;
     settings.appearance.limit_egui_background_terminal_refresh = app
         .sessions
         .settings

@@ -469,6 +469,7 @@ fn appearance_settings_normalize_application_and_terminal_fonts() {
                 custom_dark: ThemePalette::axssh_dark(),
             },
             terminal_text_brightness_percent: 115,
+            terminal_color_emoji: true,
             terminal_semantic_highlighting: true,
             terminal_compact_rendering: false,
             terminal_row_render_cache: true,
@@ -534,6 +535,7 @@ fn appearance_settings_normalize_application_and_terminal_fonts() {
             terminal_color_scheme: TerminalColorScheme::Dark,
             theme: ThemeSettings::default(),
             terminal_text_brightness_percent: MAX_TERMINAL_TEXT_BRIGHTNESS_PERCENT,
+            terminal_color_emoji: true,
             terminal_semantic_highlighting: false,
             terminal_compact_rendering: true,
             terminal_row_render_cache: false,
@@ -654,6 +656,7 @@ fn legacy_appearance_migrates_into_versioned_settings() {
         store.settings.appearance.terminal_text_brightness_percent,
         DEFAULT_TERMINAL_TEXT_BRIGHTNESS_PERCENT
     );
+    assert!(store.settings.appearance.terminal_color_emoji);
     assert!(!store.settings.appearance.terminal_semantic_highlighting);
     assert!(store.settings.appearance.terminal_compact_rendering);
     assert!(!store.settings.appearance.terminal_row_render_cache);
