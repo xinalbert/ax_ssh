@@ -113,7 +113,7 @@ fn snapshot_frame(revision: u64, terminal: &mut TerminalModel) -> Frame {
         attempt: 1,
         terminal: snapshot,
         links,
-        exited: false,
+        end: None,
         notice: None,
         recovery: None,
         paste_failure: None,

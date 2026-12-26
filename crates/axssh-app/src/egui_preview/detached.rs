@@ -48,6 +48,10 @@ impl Repaint {
         };
         self.ctx.request_repaint_of(viewport);
     }
+
+    pub(super) fn request_workspace(&self) {
+        self.ctx.request_repaint_of(ViewportId::ROOT);
+    }
 }
 
 pub(super) struct Window {
@@ -463,6 +467,18 @@ impl Workspace {
         while index < self.detached.len() {
             let window = &self.detached[index];
             let mut state = window.state();
+            if let Some(Tab {
+                view: TabView::Terminal(panes),
+                ..
+            }) = state.tab.as_mut()
+            {
+                let pane_count = panes.workspace_views().len();
+                if panes.close_exited_panes(true) {
+                    state.exit_requested = Some(Exit::Close);
+                } else if panes.workspace_views().len() != pane_count {
+                    ctx.request_repaint_of(window.id);
+                }
+            }
             let native_close = ctx.input(|input| {
                 input
                     .raw
@@ -482,6 +498,7 @@ impl Workspace {
             let window = self.detached.remove(index);
             if let Some(mut tab) = tab {
                 if matches!(exit, Exit::Close) {
+                    ctx.send_viewport_cmd_to(window.id, egui::ViewportCommand::Close);
                     tab.disconnect();
                     continue;
                 }

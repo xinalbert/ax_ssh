@@ -102,19 +102,25 @@ impl TerminalView {
     }
 
     pub(super) fn x11_forwarding_enabled(&self) -> bool {
-        self.session
-            .frames
-            .borrow()
-            .as_ref()
-            .is_some_and(|frame| !frame.exited && frame.forwarding.x11 == Some(X11Status::Enabled))
+        self.session.frames.borrow().as_ref().is_some_and(|frame| {
+            !frame.exited() && frame.forwarding.x11 == Some(X11Status::Enabled)
+        })
     }
 
     pub(super) fn connection_state(&self) -> State {
         match self.session.frames.borrow().as_deref() {
             None => State::Connecting,
-            Some(frame) if frame.exited => State::Ended,
+            Some(frame) if frame.exited() => State::Ended,
             Some(_) => State::Connected,
         }
+    }
+
+    pub(super) fn shell_exited(&self) -> bool {
+        self.session
+            .frames
+            .borrow()
+            .as_ref()
+            .is_some_and(|frame| frame.end == Some(super::session::End::ShellExited))
     }
 
     pub(super) fn close_message(&self) -> &'static str {
@@ -222,7 +228,7 @@ impl TerminalView {
             .frames
             .borrow()
             .as_ref()
-            .is_some_and(|frame| !frame.exited)
+            .is_some_and(|frame| !frame.exited())
     }
 
     pub(super) fn can_copy(&self) -> bool {
@@ -250,7 +256,7 @@ impl TerminalView {
             .frames
             .borrow()
             .clone()
-            .filter(|frame| !frame.exited)
+            .filter(|frame| !frame.exited())
         else {
             return;
         };
@@ -382,7 +388,7 @@ impl TerminalView {
                 self.metrics = None;
                 self.focused = false;
             } else {
-                self.update_mouse_selection(&previous.terminal, &frame.terminal, frame.exited);
+                self.update_mouse_selection(&previous.terminal, &frame.terminal, frame.exited());
             }
         }
 
@@ -403,7 +409,7 @@ impl TerminalView {
             height,
         };
         let scale = f64::from(ui.ctx().pixels_per_point());
-        if !frame.exited {
+        if !frame.exited() {
             let metrics = TerminalGridMetrics::from_physical_cells(
                 (text_area.width() / width).floor() as usize,
                 (text_area.height() / height).floor() as usize,
@@ -453,7 +459,7 @@ impl TerminalView {
                 .on_hover_cursor(egui::CursorIcon::PointingHand);
             response.on_hover_text_at_pointer(link.action.destination());
         }
-        if frame.terminal.cursor_visible && !frame.exited {
+        if frame.terminal.cursor_visible && !frame.exited() {
             let should_blink =
                 self.focused && settings.terminal_cursor_blink && frame.terminal.cursor_blinking;
             if !should_blink || blink_on(ui.ctx(), TerminalBlink::Slow) {
@@ -469,7 +475,7 @@ impl TerminalView {
         }
         if allow_focus
             && response.has_focus()
-            && !frame.exited
+            && !frame.exited()
             && let Some(anchor) = ime_anchor(cursor, text_area.intersect(ui.clip_rect()))
         {
             let to_global = ui
@@ -592,7 +598,7 @@ impl TerminalView {
                 Err(oneshot::error::TryRecvError::Empty) => {}
             }
         }
-        if frame.exited {
+        if frame.exited() {
             self.mouse = mouse::State::default();
             self.selection_reply = None;
             return;
@@ -1176,7 +1182,7 @@ mod tests {
             attempt: 1,
             terminal: snapshot.clone(),
             links: Default::default(),
-            exited: false,
+            end: None,
             notice: None,
             recovery: None,
             paste_failure: None,
@@ -1321,7 +1327,7 @@ mod tests {
             attempt: 1,
             terminal: terminal.snapshot(),
             links: Default::default(),
-            exited: false,
+            end: None,
             notice: None,
             recovery: None,
             paste_failure: None,

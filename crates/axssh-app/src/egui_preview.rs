@@ -563,7 +563,10 @@ impl Workspace {
             options,
             launch,
             history,
-            move || repaint.request(),
+            move |wake| match wake {
+                session::Wake::Tab => repaint.request(),
+                session::Wake::Workspace => repaint.request_workspace(),
+            },
         );
         TerminalView::new(self.next_id, profile_id, title, session, prompt)
     }
@@ -700,6 +703,19 @@ impl Workspace {
             }
         }
         tab
+    }
+
+    fn close_exited_terminals(&mut self) {
+        let mut index = 0;
+        while let Some(tab) = self.views.get_mut(index) {
+            if let TabView::Terminal(panes) = &mut tab.view
+                && panes.close_exited_panes(self.active == Some(tab.id))
+            {
+                self.remove_tab(index).disconnect();
+            } else {
+                index += 1;
+            }
+        }
     }
 
     fn tabs(&mut self, ui: &mut egui::Ui, palette: &ThemePalette) {
@@ -858,6 +874,7 @@ impl eframe::App for Workspace {
     }
 
     fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        self.close_exited_terminals();
         if ctx.input(|input| input.viewport().close_requested()) {
             return;
         }

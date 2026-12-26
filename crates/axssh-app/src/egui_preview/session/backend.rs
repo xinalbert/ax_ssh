@@ -25,7 +25,7 @@ pub(super) enum Backend {
 
 pub(super) enum Event {
     Output(TerminalOutputChunk),
-    Finished(String),
+    ShellExited,
     Lost(String),
     Latency(Observation),
     X11(X11Status),
@@ -243,10 +243,8 @@ impl Backend {
             match self {
                 Self::Local(_, events) => match events.recv().await? {
                     LocalShellEvent::Output(chunk) => return Some(Event::Output(chunk)),
-                    LocalShellEvent::Exited { status } => {
-                        return Some(Event::Finished(format!("Shell exited ({status}).")));
-                    }
-                    LocalShellEvent::Failed(reason) => return Some(Event::Finished(reason)),
+                    LocalShellEvent::Exited { .. } => return Some(Event::ShellExited),
+                    LocalShellEvent::Failed(reason) => return Some(Event::Lost(reason)),
                     LocalShellEvent::Started { .. } | LocalShellEvent::Resized { .. } => {}
                 },
                 Self::Ssh(_, events) => match events.recv().await? {
@@ -254,9 +252,7 @@ impl Backend {
                     SshSessionEvent::SystemRelease(release) => {
                         return Some(Event::SystemRelease(release));
                     }
-                    SshSessionEvent::ShellExited => {
-                        return Some(Event::Finished("Remote shell exited.".into()));
-                    }
+                    SshSessionEvent::ShellExited => return Some(Event::ShellExited),
                     SshSessionEvent::Disconnected => return None,
                     SshSessionEvent::Failed(reason) => return Some(Event::Lost(reason)),
                     SshSessionEvent::X11ForwardingEnabled => {

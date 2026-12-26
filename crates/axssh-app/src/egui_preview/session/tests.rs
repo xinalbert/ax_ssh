@@ -61,7 +61,7 @@ async fn live_terminal_applies_saved_refresh_policy_and_flushes_on_activation() 
         ),
         Launch::Telnet(profile.id, telnet.clone()),
         String::new(),
-        || {},
+        |_| {},
     );
     let (_peer, _) = timeout(Duration::from_secs(5), listener.accept())
         .await
@@ -191,7 +191,7 @@ async fn verify_telnet_reconnect(stop_automatic: bool) {
         options,
         launch,
         String::new(),
-        || {},
+        |_| {},
     );
 
     let mut stage = "accept first connection";
@@ -202,7 +202,7 @@ async fn verify_telnet_reconnect(stop_automatic: bool) {
             .frames
             .borrow_and_update()
             .as_ref()
-            .is_none_or(|frame| frame.attempt != 1 || frame.exited)
+            .is_none_or(|frame| frame.attempt != 1 || frame.exited())
         {
             session.frames.changed().await.unwrap();
         }
@@ -242,7 +242,7 @@ async fn verify_telnet_reconnect(stop_automatic: bool) {
             .frames
             .borrow_and_update()
             .as_ref()
-            .is_none_or(|frame| frame.attempt != 2 || frame.exited)
+            .is_none_or(|frame| frame.attempt != 2 || frame.exited())
         {
             session.frames.changed().await.unwrap();
         }
@@ -289,7 +289,7 @@ fn has_first_output(frame: &Option<Arc<Frame>>) -> bool {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn preview_publishes_local_pty_output_and_releases_worker_on_close() {
+async fn preview_publishes_local_pty_output_and_releases_worker_on_shell_exit() {
     let settings = AppSettings {
         terminal: TerminalSettings {
             local_shell: "/bin/sh".into(),
@@ -299,6 +299,7 @@ async fn preview_publishes_local_pty_output_and_releases_worker_on_close() {
     };
     let workers = tokio::sync::watch::Sender::new(());
     let wakes = Arc::new(AtomicUsize::new(0));
+    let workspace_wakes = Arc::new(AtomicUsize::new(0));
     let refresh = watch::Sender::new(RefreshPolicy::new(&settings.appearance, true));
     let mut session = Session::start(
         &tokio::runtime::Handle::current(),
@@ -312,8 +313,13 @@ async fn preview_publishes_local_pty_output_and_releases_worker_on_close() {
         String::new(),
         {
             let wakes = wakes.clone();
-            move || {
-                wakes.fetch_add(1, Ordering::Relaxed);
+            let workspace_wakes = workspace_wakes.clone();
+            move |wake| {
+                let count = match wake {
+                    Wake::Tab => &wakes,
+                    Wake::Workspace => &workspace_wakes,
+                };
+                count.fetch_add(1, Ordering::Relaxed);
             }
         },
     );
@@ -351,7 +357,7 @@ async fn preview_publishes_local_pty_output_and_releases_worker_on_close() {
             }) {
                 return;
             }
-            assert!(!frame.exited, "local PTY exited before displaying output");
+            assert!(!frame.exited(), "local PTY exited before displaying output");
         }
         panic!("the preview stopped publishing terminal snapshots");
     })
@@ -402,8 +408,25 @@ async fn preview_publishes_local_pty_output_and_releases_worker_on_close() {
     .expect("the tab bar was woken for both title changes");
     assert_eq!(wakes.load(Ordering::Relaxed), 3);
 
-    drop(session);
+    session
+        .intents()
+        .send(Intent::Commit("exit".into()))
+        .await
+        .unwrap();
+    session
+        .intents()
+        .send(Intent::Key(
+            TerminalKey::Return,
+            TerminalModifiers::default(),
+        ))
+        .await
+        .unwrap();
     timeout(Duration::from_secs(9), workers.closed())
         .await
-        .expect("closing the preview released the worker");
+        .expect("exiting the shell released the worker while the view still exists");
+    let frame = session.frames.borrow();
+    let frame = frame.as_ref().unwrap();
+    assert_eq!(frame.end, Some(End::ShellExited));
+    assert!(frame.recovery.is_none());
+    assert_eq!(workspace_wakes.load(Ordering::Relaxed), 1);
 }

@@ -112,12 +112,29 @@ pub(super) struct Frame {
     pub(super) attempt: u64,
     pub(super) terminal: TerminalSnapshot,
     pub(super) links: links::Links,
-    pub(super) exited: bool,
+    pub(super) end: Option<End>,
     pub(super) notice: Option<String>,
     pub(super) recovery: Option<reconnect::Offer>,
     pub(super) paste_failure: Option<clipboard::Failure>,
     pub(super) forwarding: ForwardingStatus,
     pub(super) title: Option<Arc<str>>,
+}
+
+impl Frame {
+    pub(super) fn exited(&self) -> bool {
+        self.end.is_some()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum End {
+    ShellExited,
+    Disconnected,
+}
+
+pub(super) enum Wake {
+    Tab,
+    Workspace,
 }
 
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -180,7 +197,7 @@ impl Session {
         options: TerminalOptions,
         launch: Launch,
         restored_text: String,
-        wake_ui: impl Fn() + Send + Sync + 'static,
+        wake: impl Fn(Wake) + Send + Sync + 'static,
     ) -> Self {
         let (intents, closed_input) = mpsc::channel(1);
         drop(closed_input);
@@ -195,7 +212,7 @@ impl Session {
                 options,
                 launch,
                 decisions,
-                &wake_ui,
+                &wake,
                 visibility,
                 Updates {
                     frames: frame_tx,
@@ -206,7 +223,7 @@ impl Session {
             )
             .await;
             drop(task_lifetime);
-            wake_ui();
+            wake(Wake::Tab);
         });
         Self {
             intents,
@@ -301,7 +318,7 @@ async fn run_session(
     mut options: TerminalOptions,
     mut launch: Launch,
     mut decisions: mpsc::Receiver<(u64, reconnect::Action)>,
-    wake_ui: &impl Fn(),
+    wake: &impl Fn(Wake),
     mut visibility: watch::Receiver<bool>,
     Updates {
         frames,
@@ -310,6 +327,7 @@ async fn run_session(
         mut latency,
     }: Updates,
 ) {
+    let wake_ui = &|| wake(Wake::Tab);
     let size = TerminalSize::model(
         options.settings.default_columns.into(),
         options.settings.default_rows.into(),
@@ -467,7 +485,6 @@ async fn run_session(
                 break;
             }
         };
-        let mut unexpected = false;
         attempt += 1;
         let (send, mut intents) = mpsc::channel(32);
         inputs.send_replace(send);
@@ -480,7 +497,7 @@ async fn run_session(
         let mut clipboard = clipboard::Clipboard::default();
         let mut paste_failure = None;
         let mut forwarding_status = ForwardingStatus::default();
-        let mut exited = false;
+        let mut end = None;
         let mut title = None;
         let mut history_dirty = false;
         let mut next_history = Instant::now() + Duration::from_secs(2);
@@ -488,12 +505,17 @@ async fn run_session(
         let mut command: Option<backend::RemoteCommand> = None;
 
         loop {
+            let exited = end.is_some();
             let sync_remaining = terminal.synchronized_output_remaining();
             let next_frame =
                 last_frame.map_or_else(Instant::now, |last| last + refresh.interval(visible));
-            let deadline = sync_remaining
-                .map(|remaining| next_frame.max(Instant::now() + remaining))
-                .unwrap_or(next_frame);
+            let deadline = if end == Some(End::ShellExited) {
+                Instant::now()
+            } else {
+                sync_remaining
+                    .map(|remaining| next_frame.max(Instant::now() + remaining))
+                    .unwrap_or(next_frame)
+            };
             tokio::select! {
                 _ = frames.closed() => break,
                 _ = sleep_until(next_history), if history_dirty => {
@@ -531,9 +553,10 @@ async fn run_session(
                         attempt,
                         terminal: snapshot,
                         links,
-                        exited,
+                        end,
                         notice: notice.clone(),
-                        recovery: (exited && reconnectable).then_some(reconnect::Offer::Closing),
+                        recovery: (end == Some(End::Disconnected) && reconnectable)
+                            .then_some(reconnect::Offer::Closing),
                         paste_failure,
                         forwarding: forwarding_status.clone(),
                         title: title.clone(),
@@ -541,7 +564,9 @@ async fn run_session(
                     if exited { latency.disconnected(); }
                     let visible_now = *visibility.borrow();
                     // The tab bar displays title and connection changes for hidden sessions.
-                    if visible_now || exited || previous.is_none_or(|frame| {
+                    if end == Some(End::ShellExited) {
+                        wake(Wake::Workspace);
+                    } else if visible_now || exited || previous.is_none_or(|frame| {
                         frame.title != title || frame.forwarding != forwarding_status
                     }) {
                         wake_ui();
@@ -607,19 +632,16 @@ async fn run_session(
                             }
                             continue;
                         }
-                        Some(Event::Finished(reason)) => {
-                            notice = Some(reason);
-                            exited = true;
+                        Some(Event::ShellExited) => {
+                            end = Some(End::ShellExited);
                         }
                         Some(Event::Lost(reason)) => {
                             notice = Some(reason);
-                            unexpected = true;
-                            exited = true;
+                            end = Some(End::Disconnected);
                         }
                         None => {
                             notice = Some("The terminal disconnected.".into());
-                            unexpected = true;
-                            exited = true;
+                            end = Some(End::Disconnected);
                         }
                     }
                     changed_since_frame = true;
@@ -719,14 +741,14 @@ async fn run_session(
         wake_ui();
         shell.shutdown().await;
         clipboard.shutdown().await;
-        if frames.is_closed() || !reconnectable {
+        if frames.is_closed() || !reconnectable || end != Some(End::Disconnected) {
             break;
         }
         if connected_at.elapsed() >= Duration::from_secs(30) {
             attempts = 0;
         }
         if let Some(notice) = notice {
-            disconnected = Some((notice, unexpected));
+            disconnected = Some((notice, true));
         } else {
             break;
         }
@@ -751,7 +773,7 @@ fn publish_ended(
         attempt: 0,
         terminal: terminal.snapshot(),
         links: links::Links::default(),
-        exited: true,
+        end: Some(End::Disconnected),
         notice: Some(notice.into()),
         recovery,
         paste_failure: None,

@@ -279,13 +279,34 @@ impl TerminalPanes {
             .position(|view| view.id() == id)
             .filter(|&i| i > 0)
         {
-            self.views.remove(index).disconnect();
-            self.layout.remove(id);
-            if self.focused == id {
-                self.focused = self.views[index.saturating_sub(1)].id();
-            }
+            self.remove(index);
             self.request_focus();
         }
+    }
+
+    fn remove(&mut self, index: usize) {
+        let mut view = self.views.remove(index);
+        let id = view.id();
+        view.disconnect();
+        self.layout.remove(id);
+        if self.focused == id {
+            self.focused = self.views[index.saturating_sub(1)].id();
+        }
+    }
+
+    // The tab owner closes the last pane along with its tab or window.
+    pub(super) fn close_exited_panes(&mut self, visible: bool) -> bool {
+        let focused = self.focused;
+        while let Some(index) = self.views.iter().position(TerminalView::shell_exited) {
+            if self.views.len() == 1 {
+                return true;
+            }
+            self.remove(index);
+        }
+        if visible && self.focused != focused {
+            self.request_focus();
+        }
+        false
     }
 
     pub(super) fn show(

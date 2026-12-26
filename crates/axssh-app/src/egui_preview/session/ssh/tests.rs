@@ -307,7 +307,7 @@ async fn saved_ssh_profile_runs_a_shell_and_remote_commands_until_close() {
         ),
         Launch::Ssh(Box::new(job)),
         String::new(),
-        || {},
+        |_| {},
     );
 
     timeout(Duration::from_secs(10), async {
@@ -330,7 +330,14 @@ async fn saved_ssh_profile_runs_a_shell_and_remote_commands_until_close() {
             }
         }
         session.frames.changed().await.unwrap();
-        assert!(!session.frames.borrow_and_update().as_ref().unwrap().exited);
+        assert!(
+            !session
+                .frames
+                .borrow_and_update()
+                .as_ref()
+                .unwrap()
+                .exited()
+        );
         session
             .intents()
             .send(Intent::Commit("egui-ssh-echo".into()))
@@ -340,7 +347,7 @@ async fn saved_ssh_profile_runs_a_shell_and_remote_commands_until_close() {
             session.frames.changed().await.unwrap();
             let frame = session.frames.borrow_and_update();
             let frame = frame.as_ref().unwrap();
-            assert!(!frame.exited, "SSH closed before echoing terminal input");
+            assert!(!frame.exited(), "SSH closed before echoing terminal input");
             if frame.terminal.lines.iter().any(|line| {
                 let row: String = line.runs.iter().map(|run| run.text.as_str()).collect();
                 row.contains("egui-ssh-echo")

@@ -11,7 +11,7 @@
 - `egui_preview/sftp/edit.rs` 管理单个远端编辑及明确上传，两套前端共用 `remote_edit_files.rs` 和 `local_file_identity.rs`。SFTP worker 按标签检查点 ID 启用传输恢复，transport 用实际认证身份和原始目标复核记录。
 - `crates/axssh-app/src/egui_preview/tab_bar.rs` 负责窗口空白区拖动、标签排序、拖出手势与分离和返回按钮。macOS 的 `egui_preview/macos_window.rs` 将标签手势交给 egui，并补回内容区外的释放位置。`egui_preview/detached.rs` 负责独立 viewport、输入分派、worker 唤醒、归还标签与原生窗口焦点。
 - `crates/axssh-app/src/egui_preview/workspace.rs` 与 `egui_preview/workspace/files.rs` 管理 egui 检查点、显式工作区文件操作和恢复。复用配置层的快照版本、校验和原子写入，恢复连接沿用常规 SSH 认证。终端和 SFTP worker 通过各自持有的接收端报告生命周期，工作区在替换和退出时等待清理完成。超出布局校验范围时保留上一份有效检查点。
-- `crates/axssh-app/src/egui_preview/panes.rs` 管理单个终端标签的窗格树、比例、焦点和子窗格关闭。标签栏与 Pane 菜单发送分屏意图，工作区为新增窗格创建独立会话，各会话的命令队列有界。
+- `crates/axssh-app/src/egui_preview/panes.rs` 管理单个终端标签的窗格树、比例、焦点和窗格关闭。标签栏与 Pane 菜单发送分屏意图，工作区为新增窗格创建独立会话，各会话的命令队列有界。本地或 SSH Shell 退出时移除所属窗格，最后一个窗格退出时由工作区关闭标签或独立窗口。
 - `crates/axssh-app/src/egui_preview/shortcuts.rs` 负责快捷键解析、终端控制键还原和粘贴焦点校验，`egui_preview/shortcuts/editor.rs` 提供快捷键字段映射和冲突检查。
 - `crates/axssh-app/src/egui_preview/session/clipboard.rs` 负责手动粘贴时的后台剪贴板读取、PNG 附件及清理，远端图片沿用当前 SSH worker 上传，路径交回发起窗格。
 - `crates/axssh-app/src/egui_preview/session/links.rs` 将可见字符格映射到网页和 SSH 路径链接。`egui_preview/terminal/mouse.rs` 处理悬停和修饰键点击，会话 worker 校验实时连接及帧版本。工作区核对 SSH 端点后路由到 SFTP，由 `egui_preview/sftp/location.rs` 按目录请求分页定位。

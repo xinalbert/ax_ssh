@@ -32,7 +32,7 @@ fn check_ssh_tool_dialog_routing(forwarding: bool) {
         attempt: 1,
         terminal: TerminalModel::new(80, 24, 0).snapshot(),
         links: Default::default(),
-        exited: false,
+        end: None,
         notice: None,
         recovery: None,
         paste_failure: None,
@@ -352,7 +352,7 @@ async fn switching_tabs_paints_the_selection_and_terminal_in_the_same_frame() {
             attempt: 1,
             terminal: terminal.snapshot(),
             links: Default::default(),
-            exited: false,
+            end: None,
             notice: None,
             recovery: None,
             paste_failure: None,
@@ -656,6 +656,97 @@ async fn close_tab_shortcut_disconnects_a_detached_tab() {
     tokio::time::timeout(Duration::from_secs(5), session_tasks.closed())
         .await
         .expect("closing the detached tab should stop its worker");
+    drop(workspace);
+    writer.await.unwrap().unwrap();
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn shell_exit_closes_its_pane_tab_or_detached_window() {
+    use std::sync::Arc;
+
+    use axssh_config::config::ConfigStore;
+    use axssh_terminal::terminal::TerminalModel;
+    use eframe::App;
+
+    use super::super::{TabView, session};
+
+    let dir = tempfile::tempdir().unwrap();
+    let config = ConfigStore::new(dir.path().join("sessions.json"));
+    let context = Context::default();
+    let (mut workspace, writer) = workspace_fixture(&context, config);
+    let frame = |end| session::Frame {
+        revision: 1,
+        attempt: 1,
+        terminal: TerminalModel::new(80, 24, 0).snapshot(),
+        links: Default::default(),
+        end,
+        notice: None,
+        recovery: None,
+        paste_failure: None,
+        forwarding: Default::default(),
+        title: None,
+    };
+    let terminal = |id| {
+        let (session, frames, _input) = session::Session::fixture(frame(None));
+        (
+            TerminalView::new(id, None, "Shell".into(), session, None),
+            frames,
+        )
+    };
+    let (root, root_frames) = terminal(1);
+    let (split, split_frames) = terminal(2);
+    let (other, other_frames) = terminal(3);
+    let mut panes = TerminalPanes::new(root);
+    panes.split(split, Direction::Right);
+    workspace.add_tab(TabView::Terminal(panes), None, None);
+    let first_tab = workspace.active.unwrap();
+    workspace.add_tab(TabView::Terminal(TerminalPanes::new(other)), None, None);
+    let second_tab = workspace.active.unwrap();
+
+    let run = |workspace: &mut Workspace| {
+        let mut output = context.run_ui(RawInput::default(), |ui| {
+            workspace.logic(ui.ctx(), &mut eframe::Frame::_new_kittest());
+            workspace.show_detached(ui.ctx());
+        });
+        output.textures_delta.clear();
+        output
+    };
+    let exited = Some(session::End::ShellExited);
+    root_frames.send_replace(Some(Arc::new(frame(exited))));
+    split_frames.send_replace(Some(Arc::new(frame(Some(session::End::Disconnected)))));
+    run(&mut workspace);
+    let TabView::Terminal(panes) = &workspace.views[0].view else {
+        panic!("expected surviving split");
+    };
+    assert_eq!(panes.views.len(), 1);
+    assert_eq!(panes.root().id(), 2);
+    assert!(matches!(panes.layout, Layout::Pane(2)));
+    assert_eq!(workspace.active, Some(second_tab));
+
+    workspace.detach(&context, first_tab, None);
+    let window = workspace.detached[0].id;
+    assert!(
+        run(&mut workspace).viewport_output[&window]
+            .viewport_ui_cb
+            .is_some()
+    );
+    split_frames.send_replace(Some(Arc::new(frame(exited))));
+    let output = run(&mut workspace);
+    assert!(workspace.detached.is_empty());
+    assert!(!output.viewport_output.contains_key(&window));
+    assert_eq!(workspace.views.len(), 1);
+    assert_eq!(workspace.active, Some(second_tab));
+
+    other_frames.send_replace(Some(Arc::new(frame(exited))));
+    let output = run(&mut workspace);
+    assert!(workspace.views.is_empty());
+    assert_eq!(workspace.active, None);
+    assert!(
+        !output.viewport_output[&egui::ViewportId::ROOT]
+            .commands
+            .contains(&egui::ViewportCommand::Close)
+    );
     drop(workspace);
     writer.await.unwrap().unwrap();
 }
