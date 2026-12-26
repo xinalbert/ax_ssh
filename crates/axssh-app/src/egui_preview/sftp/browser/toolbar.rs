@@ -5,11 +5,11 @@ use eframe::egui::{self, Color32, Rect, Stroke, pos2, vec2};
 use super::super::{
     color,
     directory::{Directory, MAX_PATH, Navigate, Side, parent},
-    transfers::{Destination, Request},
+    transfers::Destination,
     widgets::{band, button, cell, font, left_part, right_part},
     worker::{Frame, Intent},
 };
-use super::{INSET, Pane, TOOLBAR, display_path, interact};
+use super::{INSET, Pane, TOOLBAR, display_path, interact, transfer_label, transfer_selection};
 
 impl Pane {
     pub(super) fn toolbar(
@@ -27,9 +27,9 @@ impl Pane {
         let controls = band(rect, rect.bottom() - TOOLBAR, TOOLBAR).shrink2(vec2(INSET, 3.0));
         let wide = rect.width() >= 365.0;
         let compact = rect.width() < 260.0;
-        let (title, transfer_label, short_label) = match side {
-            Side::Local => ("sftp-local-files", "sftp-upload", "←"),
-            Side::Remote => ("sftp-remote-files", "sftp-download", "→"),
+        let (title, short_label) = match side {
+            Side::Local => ("sftp-local-files", "←"),
+            Side::Remote => ("sftp-remote-files", "→"),
         };
         let transfer = right_part(controls, if compact { 30.0 } else { 104.0 });
         let refresh = right_part(
@@ -109,7 +109,7 @@ impl Pane {
             ready && !self.current_path.is_empty(),
         )
         .clicked();
-        let transfer_label = format!("{short_label} {}", locale.text(transfer_label));
+        let transfer_label = format!("{short_label} {}", locale.text(transfer_label(side)));
         let transfer = button(
             ui,
             transfer,
@@ -126,12 +126,12 @@ impl Pane {
             .on_disabled_hover_text(transfer_label)
             .clicked();
         if pressed && let Some(destination) = destination {
-            return Some(Intent::Transfer(Request::Selection {
-                from: side,
-                source_revision: directory.revision,
-                sources: self.selected.iter().cloned().collect(),
-                destination: destination.clone(),
-            }));
+            return Some(transfer_selection(
+                side,
+                directory,
+                destination,
+                self.selected.iter().cloned().collect(),
+            ));
         }
         reload.then_some(Intent::Navigate(side, Navigate::Refresh))
     }

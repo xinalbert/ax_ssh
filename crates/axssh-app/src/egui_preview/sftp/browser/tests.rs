@@ -16,6 +16,131 @@ fn ready_frame() -> Frame {
 }
 
 #[test]
+fn file_row_context_menu_uses_the_same_transfer_request_as_the_toolbar() {
+    for (side, directory_path, target_path, label, row_index, idle) in [
+        (Side::Local, "/local", "/remote", "Upload", 0, true),
+        (Side::Remote, "/remote", "/local", "Download", 2, true),
+        (Side::Local, "/local", "/remote", "Upload", 0, false),
+    ] {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let settings = axssh_config::config::AppSettings::default();
+        super::super::super::configure_style(&ctx, &settings);
+        let palette = settings.appearance.theme.dark_palette();
+        let mut frame = ready_frame();
+        let (source, target) = match side {
+            Side::Local => (&mut frame.local, &frame.remote),
+            Side::Remote => (&mut frame.remote, &frame.local),
+        };
+        let names = ["a.txt", "b.txt", "folder"];
+        let paths = names.map(|name| format!("{directory_path}/{name}"));
+        source.complete(Listing {
+            path: directory_path.into(),
+            entries: names
+                .into_iter()
+                .zip(&paths)
+                .map(|(name, path)| Entry {
+                    name: name.into(),
+                    path: path.clone(),
+                    directory: name == "folder",
+                    symlink: false,
+                    regular_file: name != "folder",
+                    size: 4,
+                    modified: String::new(),
+                })
+                .collect::<Vec<_>>()
+                .into(),
+            ..Listing::default()
+        });
+        let source_revision = source.revision;
+        let mut pane = Pane {
+            current_path: directory_path.into(),
+            revision: source_revision,
+            selected: paths[..2].iter().cloned().collect(),
+            ..Pane::default()
+        };
+        let mut render = |events| {
+            let mut pane_output = None;
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(500.0, 450.0))),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    pane_output = Some(pane.show(
+                        ui,
+                        (12, side),
+                        &frame,
+                        idle,
+                        &palette,
+                        &mut Icons::default(),
+                    ));
+                },
+            );
+            output.textures_delta.clear();
+            (
+                pane_output.unwrap(),
+                output.platform_output.accesskit_update.unwrap(),
+            )
+        };
+        let (pane_output, _) = render(vec![]);
+        let row = pane_output.drop_rect.left_top() + vec2(70.0, ROW * (row_index as f32 + 0.5));
+        let right_click = |pressed| egui::Event::PointerButton {
+            pos: row,
+            button: PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let (output, _) = render(vec![
+            egui::Event::PointerMoved(row),
+            right_click(true),
+            right_click(false),
+        ]);
+        assert!(output.intent.is_none());
+        let (output, tree) = render(vec![]);
+        assert!(output.intent.is_none());
+        let (id, action) = tree
+            .nodes
+            .iter()
+            .find(|(_, node)| node.label() == Some(label))
+            .unwrap();
+        assert_eq!(action.is_disabled(), !idle);
+        let (output, _) = render(vec![egui::Event::AccessKitActionRequest(
+            egui::accesskit::ActionRequest {
+                action: egui::accesskit::Action::Click,
+                target_tree: egui::accesskit::TreeId::ROOT,
+                target_node: *id,
+                data: None,
+            },
+        )]);
+        if !idle {
+            assert!(output.intent.is_none());
+            continue;
+        }
+        let Some(Intent::Transfer(Request::Selection {
+            from,
+            source_revision: revision,
+            mut sources,
+            destination,
+        })) = output.intent
+        else {
+            panic!("{label} did not submit a transfer");
+        };
+        sources.sort();
+        assert!(from == side);
+        assert_eq!(revision, source_revision);
+        assert_eq!(destination.path, target_path);
+        assert!(destination.matches(target));
+        if row_index == 0 {
+            assert_eq!(sources, paths[..2]);
+        } else {
+            assert_eq!(sources, paths[2..]);
+        }
+    }
+}
+
+#[test]
 fn dragging_a_selected_row_between_rendered_panes_queues_the_selection() {
     let ctx = egui::Context::default();
     let settings = axssh_config::config::AppSettings::default();

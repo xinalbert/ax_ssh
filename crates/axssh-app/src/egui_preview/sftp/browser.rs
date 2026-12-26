@@ -9,7 +9,7 @@ use super::{
     directory::{Directory, Entry, Navigate, Side},
     drag::PaneDrag,
     icons::Icons,
-    transfers::Destination,
+    transfers::{Destination, Request},
     widgets::{band, bottom_rule, button, bytes, cell, empty, left_part, region, right_part},
     worker::{Frame, Intent},
 };
@@ -249,18 +249,13 @@ impl Pane {
                         && entry.transferable()
                         && response.drag_started_by(egui::PointerButton::Primary)
                     {
-                        let paths = if selected {
-                            self.selected.iter().cloned().collect()
-                        } else {
-                            vec![entry.path.clone()]
-                        };
                         egui::DragAndDrop::set_payload(
                             ui.ctx(),
                             PaneDrag {
                                 tab,
                                 from: side,
                                 source_revision: directory.revision,
-                                paths,
+                                paths: self.transfer_paths_for_row(entry),
                                 destination: destination.clone(),
                             },
                         );
@@ -288,6 +283,22 @@ impl Pane {
                             .clicked()
                         {
                             intent = open_entry(side, entry);
+                            ui.close();
+                        }
+                        if ui
+                            .add_enabled(
+                                destination.is_some() && entry.transferable(),
+                                egui::Button::new(locale.text(transfer_label(side))),
+                            )
+                            .clicked()
+                            && let Some(destination) = destination.as_ref()
+                        {
+                            intent = Some(transfer_selection(
+                                side,
+                                directory,
+                                destination,
+                                self.transfer_paths_for_row(entry),
+                            ));
                             ui.close();
                         }
                         if side == Side::Remote
@@ -420,6 +431,14 @@ impl Pane {
             .on_hover_text(caption);
     }
 
+    fn transfer_paths_for_row(&self, entry: &Entry) -> Vec<String> {
+        if self.selected.contains(&entry.path) {
+            self.selected.iter().cloned().collect()
+        } else {
+            vec![entry.path.clone()]
+        }
+    }
+
     fn pick(&mut self, entries: &[&Entry], index: usize, toggle: bool, range: bool) {
         let path = &entries[index].path;
         if range
@@ -445,6 +464,27 @@ impl Pane {
             self.anchor = Some(path.clone());
         }
     }
+}
+
+fn transfer_label(side: Side) -> &'static str {
+    match side {
+        Side::Local => "sftp-upload",
+        Side::Remote => "sftp-download",
+    }
+}
+
+fn transfer_selection(
+    side: Side,
+    directory: &Directory,
+    destination: &Destination,
+    sources: Vec<String>,
+) -> Intent {
+    Intent::Transfer(Request::Selection {
+        from: side,
+        source_revision: directory.revision,
+        sources,
+        destination: destination.clone(),
+    })
 }
 
 fn open_entry(side: Side, entry: &Entry) -> Option<Intent> {

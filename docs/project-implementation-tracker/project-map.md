@@ -3,7 +3,7 @@
 ## 项目概览
 
 - `egui` 分支的 `egui-preview` feature 提供本地 PTY、SSH、Telnet、串口和独立 SFTP 标签。`crates/axssh-app/src/egui_preview.rs` 负责工作区布局和主题，`egui_preview/session.rs` 负责有界终端会话和快照发布，`egui_preview/session/ssh.rs` 与 `egui_preview/ssh_prompt.rs` 接线终端和 SFTP 的临时主机信任、认证和弹窗。`egui_preview/sftp.rs` 接入 SFTP 标签并分派交互，`egui_preview/sftp/{browser,split,transfer_panel}.rs` 负责双栏、分隔线和传输面板，`egui_preview/sftp/{directory,worker}.rs` 负责有界列表、目录请求和 SFTP worker 生命周期，`egui_preview/sftp/transfers.rs` 负责批次入队、进度、控制和有界结果历史，`egui_preview/sftp/preview.rs` 负责本地打开与远端限长临时副本，`file_open.rs` 负责共享的系统打开检查，`egui_preview/sftp/drag.rs` 负责双栏命中与系统拖入确认。`crates/axssh-app/src/credential_reads.rs` 为两个前端提供同一后台凭据读取入口。默认入口与发布流程走 Slint。
-- egui SFTP 地址栏和复制路径共用 sftp_paths.rs 的盘符格式转换。new_folder.rs 记录目标连接和目录版本，worker.rs 复核后提交有界写队列，按操作 ID 接收结果并在当前目录仍是目标时刷新。 worker 按目录合并下载完成后的刷新请求，等已有读取结束再应用。浏览器保留同目录地址草稿。传输视图共享有界的待下载条目，使用稳定任务 ID，成功记录采用实际落盘路径。
+- egui SFTP 地址栏和复制路径共用 sftp_paths.rs 的盘符格式转换。new_folder.rs 记录目标连接和目录版本，worker.rs 复核后提交有界写队列，按操作 ID 接收结果并在当前目录仍是目标时刷新。 worker 按目录合并下载完成后的刷新请求，等已有读取结束再应用。浏览器保留同目录地址草稿。本地和远端行菜单与工具栏共用选区传输请求。右击已选项采用当前选区，右击未选项采用该行。传输视图共享有界的待下载条目，使用稳定任务 ID，成功记录采用实际落盘路径。
 
 - `crates/axssh-app/src/egui_preview/menu.rs` 定义工作区菜单命令和启用条件。Mac 系统菜单由 `crates/axssh-app/src/egui_preview/menu/macos.rs` 接入，窗口内菜单共用命令。
 - `crates/axssh-app/src/session_transfer.rs` 管理两个前端的服务器与分组剪贴板格式、导入校验、命名和脱敏。egui 主窗口拦截显式导入的粘贴事件，由 `egui_preview/saved_sessions.rs` 在后台写入会话配置。
