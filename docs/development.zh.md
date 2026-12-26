@@ -120,7 +120,7 @@ python3 -m unittest scripts/test_translations.py -v
 
 ## egui 工作区预览
 
-在 macOS 桌面登录会话的终端里运行下面的脚本。它构建 `ax_ssh_egui`，在 `target/AxSSH egui Preview.app` 生成使用独立 bundle ID 的预览包，然后通过 Launch Services 打开一个新实例。加上 `--build-only` 可以只生成预览包，也可以从 Finder 打开。
+在 macOS 桌面登录会话的终端里运行下面的脚本。它构建优化版 `ax_ssh_egui`，使用标准 AxSSH 应用包元数据生成 `target/AxSSH.app`，然后通过 Launch Services 打开一个新实例。加上 `--build-only` 可以只打包，生成的应用可在 Finder 中双击启动。
 
 ```bash
 sh scripts/run-egui-macos.sh

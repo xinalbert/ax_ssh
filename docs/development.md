@@ -145,7 +145,7 @@ Settings options; adding a locale requires no language-specific Rust/Slint edits
 
 ## egui workspace preview
 
-On macOS, run the preview launcher from a terminal in your desktop login session. It builds `ax_ssh_egui`, creates `target/AxSSH egui Preview.app` with its own bundle identifier, and opens a new instance through Launch Services. Run it with `--build-only` to assemble the bundle without opening it. You can also open the bundle from Finder.
+On macOS, run the launcher from a terminal in your desktop login session. It builds an optimized `ax_ssh_egui`, packages it as `target/AxSSH.app` with the standard AxSSH bundle metadata, and opens a new instance through Launch Services. Pass `--build-only` to assemble the bundle without opening it. You can double-click the bundle in Finder.
 
 ```bash
 sh scripts/run-egui-macos.sh

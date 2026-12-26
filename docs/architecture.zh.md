@@ -63,7 +63,7 @@ egui 工作区菜单的命令类型定义在 `egui_preview/menu.rs`。macOS 在�
 
 桌面入口向 egui 传递构建信息和已有日志目录。eframe 使用内置 AxSSH PNG 作为原生 viewport 图标，「关于」页复用同一份解码图像。AppKit 和窗口内的「关于」命令都打开该设置页。支持入口由后台任务打开，剪贴板内容仅由版本、构建修订、平台、构建类型和界面信息组成。
 
-macOS 上，egui 预览可以通过 Launch Services 打开应用包，走与 Slint 发行包相同的前台启动路径。eframe 显示主窗口，主窗口获得原生键盘焦点后，初始本地终端接收键盘输入。
+macOS 上，egui 本地启动脚本将优化后的二进制交给现有 macOS 打包脚本，生成 `target/AxSSH.app`，并通过 Launch Services 启动。eframe 显示主窗口，主窗口获得原生键盘焦点后，初始本地终端接收键盘输入。
 
 标签栏只有空白区响应窗口拖动，标签排序在松开鼠标时提交。macOS 上，`egui_preview/macos_window.rs` 关闭主窗口内容视图的 AppKit 自动拖窗，并补回拖动标签时在内容区外释放的位置。红绿灯按钮仍由各自的 AppKit 视图接收输入。点击重叠窗口按钮或拖出标签，会将原视图连同标签 ID、终端窗格和 SFTP 状态移入 eframe 的独立 viewport。worker 更新只唤醒当前承载会话的窗口。点击返回按钮或关闭独立窗口，会将标签放回主工作区。目标窗口激活后恢复上次聚焦的终端窗格。独立窗口单独处理输入和文件拖入。macOS 的独立 viewport 在透明原生标题栏上绘制会话标题、系统图标、分屏和返回按钮，背景沿用终端或 SFTP 的主题色。Shell 标题更新由独立 viewport 同步到可见标题和原生窗口标题。
 
