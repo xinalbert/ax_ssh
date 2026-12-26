@@ -3,7 +3,9 @@ use eframe::egui;
 use uuid::Uuid;
 
 use super::{Connection, Fields, Live, Localizer, Request, Status, describe};
-use crate::egui_preview::{Sidebar, Tab, TabView, Workspace, color, controls};
+use crate::egui_preview::{
+    Sidebar, Tab, TabView, Workspace, color, controls, sidebar::CONNECTION_ICON_SIZE,
+};
 use crate::forwarding_rules::parse_forwarding_preset;
 
 #[cfg(test)]
@@ -258,26 +260,12 @@ impl Manager {
                 ui.allocate_ui_with_layout(size, column, |ui| {
                     let label = ui.label(locale.text("forward-server"));
                     ui.add_enabled_ui(!pending, |ui| {
-                        egui::ComboBox::from_id_salt("forward-server")
-                            .width(column_width)
-                            .truncate()
-                            .selected_text(&profile.name)
-                            .show_ui(ui, |ui| {
-                                for candidate in
-                                    sidebar.profiles().filter(|profile| profile.ssh().is_some())
-                                {
-                                    if ui
-                                        .selectable_label(
-                                            Some(candidate.id) == self.profile,
-                                            &candidate.name,
-                                        )
-                                        .clicked()
-                                    {
-                                        self.profile = Some(candidate.id);
-                                        selected_profile = candidate;
-                                    }
-                                }
-                            })
+                        let picker = server_picker(ui, sidebar, profile, column_width);
+                        if let Some(candidate) = picker.inner {
+                            self.profile = Some(candidate.id);
+                            selected_profile = candidate;
+                        }
+                        picker
                             .response
                             .labelled_by(label.id)
                             .on_hover_text(&profile.name);
@@ -423,6 +411,79 @@ impl Manager {
             },
         );
     }
+}
+
+fn server_picker<'a>(
+    ui: &mut egui::Ui,
+    sidebar: &'a Sidebar,
+    profile: &SessionProfile,
+    width: f32,
+) -> egui::InnerResponse<Option<&'a SessionProfile>> {
+    let padding = ui.spacing().button_padding;
+    // Leave room for the leading icon while keeping the server name as the combo box's value.
+    let mut text = egui::text::LayoutJob {
+        first_row_min_height: ui.spacing().interact_size.y - 2.0 * padding.y,
+        ..Default::default()
+    };
+    text.append(
+        &profile.name,
+        CONNECTION_ICON_SIZE + 6.0,
+        egui::TextFormat {
+            font_id: egui::TextStyle::Button.resolve(ui.style()),
+            color: egui::Color32::PLACEHOLDER,
+            valign: egui::Align::Center,
+            ..Default::default()
+        },
+    );
+    let picker = egui::ComboBox::from_id_salt("forward-server")
+        .width(width)
+        .truncate()
+        .selected_text(text)
+        .show_ui(ui, |ui| {
+            let mut selection = None;
+            for (candidate, icon) in sidebar
+                .profiles_with_icons()
+                .filter(|(profile, _)| profile.ssh().is_some())
+            {
+                let icon_id = ui.id().with(candidate.id);
+                let row = egui::Button::selectable(
+                    candidate.id == profile.id,
+                    (
+                        egui::Atom::custom(icon_id, egui::Vec2::splat(CONNECTION_ICON_SIZE)),
+                        candidate.name.as_str(),
+                    ),
+                )
+                .truncate()
+                .min_size(egui::vec2(ui.available_width(), 0.0))
+                .atom_ui(ui);
+                if let Some(slot) = row.rect(icon_id) {
+                    sidebar.paint_connection_icon(
+                        ui.painter(),
+                        slot.center(),
+                        icon,
+                        ui.visuals().text_color(),
+                    );
+                }
+                if row.response.clicked() {
+                    selection = Some(candidate);
+                    ui.close();
+                }
+            }
+            selection
+        });
+    let rect = picker.response.rect;
+    if ui.is_rect_visible(rect) {
+        sidebar.paint_connection_icon(
+            ui.painter(),
+            egui::pos2(
+                rect.left() + padding.x + CONNECTION_ICON_SIZE / 2.0,
+                rect.center().y,
+            ),
+            sidebar.tab_icon(Some(profile.id)),
+            ui.style().interact(&picker.response).text_color(),
+        );
+    }
+    egui::InnerResponse::new(picker.inner.flatten(), picker.response)
 }
 
 impl Workspace {

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use axssh_config::config::SessionStore;
-use egui::accesskit::{Action, ActionRequest, Node, NodeId, Role, TreeId, TreeUpdate};
+use egui::accesskit::{Action, ActionRequest, Node, NodeId, Role, Toggled, TreeId, TreeUpdate};
 use tokio::sync::mpsc;
 
 use super::*;
@@ -23,6 +23,20 @@ fn render(
     width: f32,
     events: Vec<egui::Event>,
 ) -> TreeUpdate {
+    render_frame(ctx, manager, sidebar, targets, width, events)
+        .platform_output
+        .accesskit_update
+        .unwrap()
+}
+
+fn render_frame(
+    ctx: &egui::Context,
+    manager: &mut Manager,
+    sidebar: &Sidebar,
+    targets: &[Target],
+    width: f32,
+    events: Vec<egui::Event>,
+) -> egui::FullOutput {
     let mut output = ctx.run_ui(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
@@ -41,7 +55,7 @@ fn render(
         },
     );
     output.textures_delta.clear();
-    output.platform_output.accesskit_update.unwrap()
+    output
 }
 
 fn node<'a>(tree: &'a TreeUpdate, role: Role, name: &str) -> (NodeId, &'a Node) {
@@ -103,6 +117,75 @@ fn empty_manager_centers_the_controls_and_stacks_them_in_a_narrow_window() {
     assert!((server.x0 - session.x0).abs() < 1.0 && server.y1 < session.y0);
     assert!(session.x1 < 395.0);
     assert!(!node(&narrow, Role::Button, "New Rule").1.is_disabled());
+}
+
+#[test]
+fn saved_server_picker_shows_the_same_system_icon_in_the_field_and_menu() {
+    let ctx = context();
+    let mut manager = Manager::default();
+    let mut database = SessionProfile::new("Database", "db.example.test", "alice");
+    database.system_icon_override = Some("ubuntu".into());
+    let gateway = SessionProfile::new("Gateway", "gateway.example.test", "alice");
+    let gateway_id = gateway.id;
+    let mut sidebar = Sidebar::new(&SessionStore {
+        sessions: vec![
+            database,
+            gateway,
+            SessionProfile::new_telnet("Telnet only", "telnet.example.test"),
+        ],
+        ..SessionStore::default()
+    });
+    sidebar.load_icons();
+    sidebar.upload_icons(&ctx);
+    let icon = ctx
+        .tex_manager()
+        .read()
+        .allocated()
+        .find_map(|(id, meta)| (meta.name == "sidebar-system-icon-ubuntu").then_some(*id))
+        .unwrap();
+    let frame = render_frame(&ctx, &mut manager, &sidebar, &[], 395.0, vec![]);
+    let tree = frame.platform_output.accesskit_update.as_ref().unwrap();
+    let (picker, _) = node(tree, Role::ComboBox, "Database");
+    let count_icons =
+        |frame: &egui::FullOutput| {
+            frame.shapes.iter().filter(|shape| {
+            matches!(&shape.shape, egui::Shape::Mesh(mesh) if mesh.texture_id == icon)
+        }).count()
+        };
+    assert_eq!(count_icons(&frame), 1);
+
+    let click = |target_node| {
+        vec![egui::Event::AccessKitActionRequest(ActionRequest {
+            action: Action::Click,
+            target_tree: TreeId::ROOT,
+            target_node,
+            data: None,
+        })]
+    };
+    render_frame(&ctx, &mut manager, &sidebar, &[], 395.0, click(picker));
+    let menu = render_frame(&ctx, &mut manager, &sidebar, &[], 395.0, vec![]);
+    assert_eq!(count_icons(&menu), 2);
+    let tree = menu.platform_output.accesskit_update.as_ref().unwrap();
+    assert_eq!(
+        node(tree, Role::Button, "Database").1.toggled(),
+        Some(Toggled::True)
+    );
+    assert!(
+        !tree
+            .nodes
+            .iter()
+            .any(|(_, node)| node.label() == Some("Telnet only"))
+    );
+    let (gateway_row, _) = node(tree, Role::Button, "Gateway");
+    render_frame(&ctx, &mut manager, &sidebar, &[], 395.0, click(gateway_row));
+    let changed = render_frame(&ctx, &mut manager, &sidebar, &[], 395.0, vec![]);
+    assert_eq!(manager.profile, Some(gateway_id));
+    assert_eq!(count_icons(&changed), 0);
+    node(
+        changed.platform_output.accesskit_update.as_ref().unwrap(),
+        Role::ComboBox,
+        "Gateway",
+    );
 }
 
 #[test]

@@ -18,7 +18,7 @@ use super::{
     i18n::Localizer,
     menu::Command,
     panes::Direction,
-    sidebar::{Sidebar, State, SystemIcon},
+    sidebar::{CONNECTION_ICON_SIZE, Sidebar, State, SystemIcon, paint_default_connection_icon},
 };
 
 mod picker;
@@ -491,12 +491,12 @@ fn paint_detached_title(
 ) {
     let icon_slot = Rect::from_center_size(
         pos2(bar.left() + TRAFFIC_LIGHTS + 8.0, bar.center().y),
-        vec2(16.0, 16.0),
+        egui::Vec2::splat(CONNECTION_ICON_SIZE),
     );
     if let Some(image) = &icon.image {
         image.paint(ui.painter(), icon_slot, colors.text);
     } else {
-        paint_default_icon(ui.painter(), icon_slot, colors.text);
+        paint_default_connection_icon(ui.painter(), icon_slot, colors.text);
     }
     let info_slot = if let Some(latency) = latency {
         let center = pos2(icon_slot.right() + 6.0, icon_slot.top() + 2.0);
@@ -750,7 +750,7 @@ impl TabRect {
         let ink = if active { colors.text } else { colors.muted };
         let icon = self.body.min + vec2(16.0, 16.0);
         if tab.state.is_some() {
-            paint_icon(painter, sidebar, icon, tab.icon, ink);
+            sidebar.paint_connection_icon(painter, icon, tab.icon, ink);
         } else {
             super::settings::paint_gear(painter, icon, ink);
         }
@@ -851,26 +851,6 @@ pub(super) fn button(ui: &Ui, rect: Rect, id: egui::Id, label: &str, enabled: bo
     } else {
         response
     }
-}
-
-fn paint_icon(
-    painter: &Painter,
-    sidebar: &Sidebar,
-    center: Pos2,
-    icon: Option<&str>,
-    ink: Color32,
-) {
-    let slot = Rect::from_center_size(center, vec2(16.0, 16.0));
-    if !sidebar.paint_system_icon(painter, slot, icon, ink) {
-        paint_default_icon(painter, slot, ink);
-    }
-}
-
-fn paint_default_icon(painter: &Painter, slot: Rect, ink: Color32) {
-    let rect = slot.shrink2(vec2(1.0, 2.5));
-    let stroke = Stroke::new(1.0, ink);
-    painter.rect_stroke(rect, 3, stroke, StrokeKind::Inside);
-    painter.hline(rect.shrink(1.0).x_range(), rect.bottom() - 3.0, stroke);
 }
 
 fn font(size: f32, bold: bool) -> FontId {

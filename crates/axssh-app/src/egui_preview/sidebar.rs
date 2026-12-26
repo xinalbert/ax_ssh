@@ -23,6 +23,18 @@ pub(super) use menu::Management;
 
 const RAIL_WIDTH: f32 = 52.0;
 const SIDE_PADDING: i8 = 8;
+pub(super) const CONNECTION_ICON_SIZE: f32 = 16.0;
+
+pub(super) fn paint_default_connection_icon(
+    painter: &egui::Painter,
+    slot: egui::Rect,
+    ink: egui::Color32,
+) {
+    let rect = slot.shrink2(egui::vec2(1.0, 2.5));
+    let stroke = egui::Stroke::new(1.0, ink);
+    painter.rect_stroke(rect, 3, stroke, egui::StrokeKind::Inside);
+    painter.hline(rect.shrink(1.0).x_range(), rect.bottom() - 3.0, stroke);
+}
 
 #[derive(Clone, Copy)]
 pub(super) enum Kind {
@@ -312,10 +324,16 @@ impl Sidebar {
     }
 
     pub(super) fn profiles(&self) -> impl Iterator<Item = &SessionProfile> {
+        self.profiles_with_icons().map(|(profile, _)| profile)
+    }
+
+    pub(super) fn profiles_with_icons(
+        &self,
+    ) -> impl Iterator<Item = (&SessionProfile, Option<&'static str>)> {
         self.groups
             .iter()
             .flat_map(|group| &group.servers)
-            .map(|server| &server.profile)
+            .map(|server| (&server.profile, server.icon))
     }
 
     pub(super) fn profile(&self, id: Uuid) -> Option<&SessionProfile> {
@@ -367,6 +385,19 @@ impl Sidebar {
         color: egui::Color32,
     ) -> bool {
         self.icons.paint_image(painter, slot, icon, color)
+    }
+
+    pub(super) fn paint_connection_icon(
+        &self,
+        painter: &egui::Painter,
+        center: egui::Pos2,
+        icon: Option<&str>,
+        ink: egui::Color32,
+    ) {
+        let slot = egui::Rect::from_center_size(center, egui::Vec2::splat(CONNECTION_ICON_SIZE));
+        if !self.paint_system_icon(painter, slot, icon, ink) {
+            paint_default_connection_icon(painter, slot, ink);
+        }
     }
 
     pub(super) fn system_icon(&self, profile: Option<Uuid>) -> Option<&SystemIcon> {

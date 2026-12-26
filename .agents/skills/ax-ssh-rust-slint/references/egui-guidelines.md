@@ -56,6 +56,10 @@
 - Prefer keyboard-accessible controls and readable labels. Verify the native
   focus and shortcut path before opening or dismissing a modal. Keep secret
   edit buffers transient and clear widget undo state for secret fields.
+- When a custom `ComboBox::show_ui` option accepts a selection, call
+  `ui.close()` from its activation handler. In egui 0.36.2 the automatic click
+  dismissal observes pointer input. The forwarding server picker regression
+  activates an option through AccessKit and checks that the menu closes.
 - When a form moves inputs between columns and stacked rows, derive the
   field scopes from the same parent ID in both layouts. The profile editor
   regression verifies that the focused field keeps its ID on resize.

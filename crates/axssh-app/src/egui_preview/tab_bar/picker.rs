@@ -3,7 +3,7 @@ use eframe::egui::{
     self, Popup, PopupCloseBehavior, Rect, RectAlign, ScrollArea, Stroke, Ui, pos2, vec2,
 };
 
-use super::{Action, Colors, Sidebar, button, font, paint_icon, paint_text};
+use super::{Action, Colors, Sidebar, button, font, paint_text};
 
 const WIDTH: f32 = 300.0;
 const ROW_HEIGHT: f32 = 38.0;
@@ -130,9 +130,8 @@ pub(super) fn show(
                             }
                             let left = rect.left() + 32.0;
                             let painter = ui.painter();
-                            paint_icon(
+                            sidebar.paint_connection_icon(
                                 painter,
-                                sidebar,
                                 pos2(rect.left() + 16.0, rect.center().y),
                                 icon,
                                 colors.text,
