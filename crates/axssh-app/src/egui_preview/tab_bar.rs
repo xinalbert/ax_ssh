@@ -7,7 +7,7 @@ use std::time::Duration;
 use axssh_config::config::ThemePalette;
 use eframe::egui::{
     self, Align2, Color32, FontFamily, FontId, Key, Modifiers, Painter, PointerButton, Pos2, Rect,
-    Response, Sense, Stroke, StrokeKind, Ui, WidgetInfo, WidgetType, pos2, vec2,
+    Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
 };
 use uuid::Uuid;
 
@@ -170,7 +170,7 @@ impl TabBar {
         self.scroll
             .reveal(strip.width(), width, active, options.reveal_active);
 
-        let wheel = ui.interact(strip, ui.id().with("scroll"), Sense::hover());
+        let wheel = ui.interact(strip, ui.scope_id().with("scroll"), Sense::hover());
         let mut delta = wheel_scroll(ui, &wheel);
         let pointer = ui.input(|input| input.pointer.interact_pos());
         if self.drag.is_some()
@@ -212,7 +212,7 @@ impl TabBar {
                 if area.width() <= 0.0 {
                     continue;
                 }
-                let grip = ui.interact(area, ui.id().with(id), Sense::drag());
+                let grip = ui.interact(area, ui.scope_id().with(id), Sense::drag());
                 if grip.drag_started_by(PointerButton::Primary) {
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
                 }
@@ -238,7 +238,7 @@ impl TabBar {
                 continue;
             }
             let tab = TabRect::new(rect, entry.state.is_some());
-            let id = ui.id().with(entry.id);
+            let id = ui.scope_id().with(entry.id);
             let clipped_body = tab.body.intersect(strip);
             let body = (clipped_body.width() > 0.0).then(|| {
                 ui.interact(clipped_body, id, Sense::click_and_drag())
@@ -282,7 +282,7 @@ impl TabBar {
                                 ))
                             },
                         );
-                    WidgetInfo::selected(WidgetType::Button, true, selected, label)
+                    WidgetInfo::selected(Role::Button, true, selected, label)
                 });
                 if self.drag.is_none() {
                     tab_tooltip(body, entry);
@@ -363,7 +363,7 @@ impl TabBar {
             {
                 let painter = ui.ctx().layer_painter(egui::LayerId::new(
                     egui::Order::Tooltip,
-                    ui.id().with("dragged_tab"),
+                    ui.scope_id().with("dragged_tab"),
                 ));
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
                 let tab = TabRect::new(
@@ -451,8 +451,12 @@ pub(super) fn detached_title_bar(
                         colors.status_dot(Some(latency)),
                     );
                     let locale = Localizer::current(ui.ctx());
-                    ui.interact(slot, ui.id().with("connection_latency"), Sense::hover())
-                        .on_hover_text(latency_text(&locale, latency));
+                    ui.interact(
+                        slot,
+                        ui.scope_id().with("connection_latency"),
+                        Sense::hover(),
+                    )
+                    .on_hover_text(latency_text(&locale, latency));
                 }
             }
             let return_rect = Rect::from_center_size(
@@ -461,8 +465,14 @@ pub(super) fn detached_title_bar(
             );
             let locale = Localizer::current(ui.ctx());
             let label = locale.text("tab-return");
-            let response = button(ui, return_rect, ui.id().with("return"), &label, can_return)
-                .on_hover_text(label.as_ref());
+            let response = button(
+                ui,
+                return_rect,
+                ui.scope_id().with("return"),
+                &label,
+                can_return,
+            )
+            .on_hover_text(label.as_ref());
             paint_window_button(ui.painter(), &colors, return_rect, Some(&response), true);
             let split = split.and_then(|enabled| {
                 let right = bar.right() - SPLIT_BUTTON_WIDTH;
@@ -506,17 +516,21 @@ fn paint_detached_title(
     } else {
         icon_slot
     };
-    ui.interact(info_slot, ui.id().with("connection_icon"), Sense::hover())
-        .on_hover_ui(|ui| {
-            ui.set_max_width(340.0);
-            ui.label(title);
-            if let Some(release) = &icon.system_release {
-                ui.label(release);
-            }
-            if let Some(latency) = latency {
-                ui.weak(latency_text(&Localizer::current(ui.ctx()), latency));
-            }
-        });
+    ui.interact(
+        info_slot,
+        ui.scope_id().with("connection_icon"),
+        Sense::hover(),
+    )
+    .on_hover_ui(|ui| {
+        ui.set_max_width(340.0);
+        ui.label(title);
+        if let Some(release) = &icon.system_release {
+            ui.label(release);
+        }
+        if let Some(latency) = latency {
+            ui.weak(latency_text(&Localizer::current(ui.ctx()), latency));
+        }
+    });
 
     let grip = bar
         .with_min_x(info_slot.right() + 8.0)
@@ -533,7 +547,7 @@ fn paint_detached_title(
     if !ui.input(|input| input.viewport().fullscreen.unwrap_or(false))
         && grip.width() > 0.0
         && ui
-            .interact(grip, ui.id().with("drag"), Sense::drag())
+            .interact(grip, ui.scope_id().with("drag"), Sense::drag())
             .drag_started_by(PointerButton::Primary)
     {
         ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
@@ -585,7 +599,13 @@ fn split_buttons(ui: &Ui, rect: Rect, colors: &Colors, enabled: bool) -> Option<
         );
         let slot = Rect::from_center_size(center, vec2(26.0, 26.0));
         let label = locale.text(command.message());
-        let response = button(ui, slot, ui.id().with(command.message()), &label, enabled);
+        let response = button(
+            ui,
+            slot,
+            ui.scope_id().with(command.message()),
+            &label,
+            enabled,
+        );
         let highlighted = enabled && (response.hovered() || response.has_focus());
         let ink = if highlighted {
             colors.text
@@ -845,7 +865,7 @@ pub(super) fn button(ui: &Ui, rect: Rect, id: egui::Id, label: &str, enabled: bo
         Sense::hover()
     };
     let response = ui.interact(rect, id, sense);
-    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, label));
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label));
     if enabled {
         response.on_hover_cursor(egui::CursorIcon::PointingHand)
     } else {

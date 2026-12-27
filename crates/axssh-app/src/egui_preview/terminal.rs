@@ -325,8 +325,7 @@ impl TerminalView {
             })
             .inner;
         self.input_id = Some(response.id);
-        response
-            .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Other, true, &self.title));
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Terminal, true, &self.title));
         let primary = egui::PointerButton::Primary;
         if allow_focus
             && frame.as_ref().is_none_or(|frame| frame.recovery.is_none())
@@ -1161,8 +1160,7 @@ mod tests {
         let mut output = ctx.run_ui(Default::default(), |_| {
             ctx.fonts_mut(|fonts| {
                 for family in [TERMINAL_FONT, TERMINAL_BOLD_FONT, TERMINAL_EMOJI_FONT] {
-                    let mut font = fonts.fonts.font(&FontFamily::Name(family.into()));
-                    let coverage = font.characters();
+                    let coverage = fonts.characters(&FontFamily::Name(family.into()));
                     let missing: String = samples
                         .iter()
                         .filter(|ch| !coverage.contains_key(ch))

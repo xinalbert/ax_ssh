@@ -176,7 +176,7 @@ impl DroppedUpload {
         let locale = Localizer::current(ctx);
         let response = dialog(
             ctx,
-            egui::Id::new(("sftp-dropped-upload", tab)),
+            egui::Id::unique(("sftp-dropped-upload", tab)),
             locale.with(
                 "sftp-dropped-upload-title",
                 [("count", self.paths.len().into())],

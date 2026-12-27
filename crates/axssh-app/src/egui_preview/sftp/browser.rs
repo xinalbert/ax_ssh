@@ -183,12 +183,7 @@ impl Pane {
                     let hit = Rect::from_min_max(select_area.right_top(), row.rect.right_bottom());
                     let response = interact(ui, hit, "open", sense, ready);
                     response.widget_info(|| {
-                        egui::WidgetInfo::selected(
-                            egui::WidgetType::SelectableLabel,
-                            ready,
-                            selected,
-                            &entry.name,
-                        )
+                        egui::WidgetInfo::selected(egui::Role::Button, ready, selected, &entry.name)
                     });
                     let hovered =
                         row.contains_pointer() || response.hovered() || response.has_focus();
@@ -427,7 +422,7 @@ impl Pane {
             false,
             false,
         );
-        ui.interact(details, ui.id().with("status"), egui::Sense::hover())
+        ui.interact(details, ui.scope_id().with("status"), egui::Sense::hover())
             .on_hover_text(caption);
     }
 
@@ -561,9 +556,8 @@ fn checkbox(
 ) -> bool {
     let slot = left_part(row, 30.0);
     let response = interact(ui, slot, "select", egui::Sense::click(), enabled);
-    response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::WidgetType::Checkbox, enabled, checked, label)
-    });
+    response
+        .widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, enabled, checked, label));
     let mark = Rect::from_center_size(pos2(row.left() + 16.0, row.center().y), vec2(16.0, 16.0));
     let accent = color(&palette.accent);
     let outline = if response.hovered() || response.has_focus() {
@@ -608,7 +602,7 @@ fn interact(
     sense: egui::Sense,
     enabled: bool,
 ) -> egui::Response {
-    let id = ui.id().with(id);
+    let id = ui.scope_id().with(id);
     if enabled {
         ui.interact(rect, id, sense)
     } else {

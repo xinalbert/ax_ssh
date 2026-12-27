@@ -6,7 +6,7 @@ use axssh_config::config::{
     MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH, SessionProfile, SessionStore, ThemePalette,
     system_icon_id,
 };
-use eframe::egui::{self, Response, WidgetInfo, WidgetType};
+use eframe::egui::{self, Response, Role, WidgetInfo};
 use uuid::Uuid;
 
 use crate::session_groups::{profile_sidebar_details, profile_sidebar_endpoint, session_groups};
@@ -316,7 +316,7 @@ impl Sidebar {
     }
 
     pub(super) fn set_width(&self, ctx: &egui::Context, width: u16) {
-        let id = egui::Id::new("session_navigation");
+        let id = egui::Id::unique("session_navigation");
         if let Some(mut state) = egui::containers::panel::PanelState::load(ctx, id) {
             state.outer_rect.set_width(f32::from(width));
             ctx.data_mut(|data| data.insert_persisted(id, state));
@@ -502,17 +502,13 @@ impl Sidebar {
         };
         let list_menu = ui.interact(
             ui.available_rect_before_wrap(),
-            ui.id().with("saved-servers-menu"),
+            ui.scope_id().with("saved-servers-menu"),
             egui::Sense::click(),
         );
         let locale = super::i18n::Localizer::current(ui.ctx());
         let ungrouped = locale.text("sidebar-ungrouped").to_lowercase();
         list_menu.widget_info(|| {
-            WidgetInfo::labeled(
-                WidgetType::Button,
-                true,
-                locale.text("sidebar-list-actions"),
-            )
+            WidgetInfo::labeled(Role::Button, true, locale.text("sidebar-list-actions"))
         });
         let mut tree = Tree {
             locale: &locale,
@@ -550,7 +546,7 @@ fn row_menu(response: &Response) -> egui::Popup<'_> {
 }
 
 fn context_menu(response: &Response, keyboard_position: egui::Pos2) -> egui::Popup<'_> {
-    let key = egui::Id::new("sidebar-keyboard-menu");
+    let key = egui::Id::unique("sidebar-keyboard-menu");
     let keyboard = response.has_focus()
         && response
             .ctx

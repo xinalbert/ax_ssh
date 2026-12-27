@@ -56,12 +56,15 @@ impl Localizer {
 
     pub(super) fn install(self: &Arc<Self>, ctx: &egui::Context) {
         ctx.data_mut(|data| {
-            data.insert_temp(egui::Id::new("axssh-interface-language"), Arc::clone(self))
+            data.insert_temp(
+                egui::Id::unique("axssh-interface-language"),
+                Arc::clone(self),
+            )
         });
     }
 
     pub(super) fn current(ctx: &egui::Context) -> Arc<Self> {
-        ctx.data(|data| data.get_temp(egui::Id::new("axssh-interface-language")))
+        ctx.data(|data| data.get_temp(egui::Id::unique("axssh-interface-language")))
             .unwrap_or_else(|| {
                 static DEFAULT: OnceLock<Arc<Localizer>> = OnceLock::new();
                 Arc::clone(DEFAULT.get_or_init(|| Arc::new(Self { translated: None })))

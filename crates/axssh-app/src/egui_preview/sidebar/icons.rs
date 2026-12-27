@@ -74,7 +74,7 @@ impl Icons {
                 continue;
             };
             if self.follow_theme || id == "folder" {
-                for pixel in &mut image.pixels {
+                for pixel in image.pixels_mut() {
                     *pixel = egui::Color32::from_white_alpha(pixel.a());
                 }
             }
@@ -207,7 +207,7 @@ mod tests {
         for &(id, bytes) in super::catalog::ICONS {
             let image = super::decode(bytes).unwrap_or_else(|| panic!("could not decode {id}"));
             assert!(
-                image.pixels.iter().any(|pixel| pixel.a() > 0),
+                image.pixels().iter().any(|pixel| pixel.a() > 0),
                 "{id} has no visible pixels",
             );
         }

@@ -337,7 +337,7 @@ impl TerminalPanes {
             };
             let mut pane = ui.new_child(
                 egui::UiBuilder::new()
-                    .id(ui.id().with(("terminal-pane", id)))
+                    .scope_id(ui.scope_id().with(("terminal-pane", id)))
                     .max_rect(rect),
             );
             pane.shrink_clip_rect(rect);
@@ -351,7 +351,8 @@ impl TerminalPanes {
             if id != root && rect.width() >= 20.0 && rect.height() >= 20.0 {
                 let slot =
                     Rect::from_min_size(rect.right_top() + vec2(-20.0, 0.0), vec2(20.0, 20.0));
-                let button = tab_bar::button(&pane, slot, pane.id().with("close"), &close, true);
+                let button =
+                    tab_bar::button(&pane, slot, pane.scope_id().with("close"), &close, true);
                 let painter = pane.painter();
                 let background = if button.hovered() || button.has_focus() {
                     &palette.panel_alt
@@ -430,7 +431,7 @@ fn divider(
     let response = ui
         .interact(
             handle,
-            ui.id().with(("terminal-divider", id)),
+            ui.scope_id().with(("terminal-divider", id)),
             egui::Sense::click_and_drag(),
         )
         .on_hover_and_drag_cursor(cursor);
@@ -440,7 +441,7 @@ fn divider(
     let locale = Localizer::current(ui.ctx());
     response.widget_info(|| {
         egui::WidgetInfo::labeled(
-            egui::WidgetType::Button,
+            egui::Role::Button,
             true,
             locale.text("terminal-resize-panes"),
         )

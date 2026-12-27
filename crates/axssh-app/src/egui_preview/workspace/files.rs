@@ -170,7 +170,7 @@ impl Workspace {
             }
             controls::dialog(
                 ctx,
-                Id::new("workspace-file-progress"),
+                Id::unique("workspace-file-progress"),
                 locale.text("workspace-working"),
                 backdrop,
                 |ui| {
@@ -182,7 +182,7 @@ impl Workspace {
         if let Some(error) = self.workspace_files.error.as_deref() {
             let response = controls::dialog(
                 ctx,
-                Id::new("workspace-file-error"),
+                Id::unique("workspace-file-error"),
                 locale.text("workspace-file-error"),
                 backdrop,
                 |ui| {
@@ -206,7 +206,7 @@ impl Workspace {
         let is_recent = dialog.command == Command::WorkspaceRecent;
         let response = controls::dialog(
             ctx,
-            Id::new("workspace-file"),
+            Id::unique("workspace-file"),
             locale.text(dialog.command.message()),
             backdrop,
             |ui| {

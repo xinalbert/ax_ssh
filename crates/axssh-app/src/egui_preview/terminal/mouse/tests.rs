@@ -310,6 +310,7 @@ fn shift_and_alt_keep_the_existing_terminal_mouse_routes_over_links() {
 
 fn wheel(x: f32, y: f32, modifiers: Modifiers) -> Event {
     Event::MouseWheel {
+        source: egui::MouseWheelSource::Unknown,
         unit: MouseWheelUnit::Line,
         delta: vec2(x, y),
         phase: TouchPhase::Move,

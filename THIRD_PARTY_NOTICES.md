@@ -26,8 +26,8 @@ upstream per-component layer cache cleanup.
 
 ## egui and eframe
 
-The optional `egui-preview` feature uses egui and eframe 0.36.2 under the
-`MIT OR Apache-2.0` license choice. See the [upstream license files](https://github.com/emilk/egui/tree/0.36.2).
+The optional `egui-preview` feature uses egui and eframe 0.38.1 under the
+`MIT OR Apache-2.0` license choice. See the [upstream license files](https://github.com/emilk/egui/tree/0.38.1).
 
 ## Alacritty terminal core
 

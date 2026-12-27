@@ -45,7 +45,7 @@ impl Dialog {
         let locale = Localizer::current(ctx);
         let response = controls::dialog(
             ctx,
-            egui::Id::new("openssh-import-dialog"),
+            egui::Id::unique("openssh-import-dialog"),
             locale.text("openssh-title"),
             backdrop,
             |ui| match self {

@@ -6,6 +6,7 @@
 
 - Rust `1.95.0` 或更高版本
 - Cargo
+- 可选的 `egui-preview` 前端使用 eframe 和 egui `0.38.1`。
 - Slint winit 后端支持的桌面环境
 - 实机 Serial 测试所需的目标平台驱动和设备权限
 - Linux 构建需要 CPAL 使用的 ALSA 开发头文件和 pkg-config

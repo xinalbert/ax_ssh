@@ -1,7 +1,7 @@
 use crate::egui_preview::{controls, i18n::Localizer};
 use eframe::egui::{
-    self, Color32, FontFamily, FontId, Painter, Pos2, Rect, Response, Stroke, StrokeKind, Ui,
-    WidgetInfo, WidgetType, pos2, vec2,
+    self, Color32, FontFamily, FontId, Painter, Pos2, Rect, Response, Role, Stroke, StrokeKind, Ui,
+    WidgetInfo, pos2, vec2,
 };
 
 use super::{
@@ -193,7 +193,7 @@ pub(super) fn local_shell(
 pub(super) fn search(ui: &mut Ui, colors: &Colors, filter: &mut String) -> Response {
     let locale = Localizer::current(ui.ctx());
     let rect = row_rect(ui, 32.0);
-    let id = ui.id().with("connection-search");
+    let id = ui.scope_id().with("connection-search");
     let focused = ui.memory(|memory| memory.has_focus(id));
     let fill = if focused { colors.hover } else { colors.panel };
     let border = if focused {
@@ -622,8 +622,8 @@ fn hit(
     } else {
         egui::Sense::hover()
     };
-    let response = ui.interact(rect, ui.id().with(id), sense);
-    response.widget_info(|| WidgetInfo::selected(WidgetType::Button, enabled, selected, label));
+    let response = ui.interact(rect, ui.scope_id().with(id), sense);
+    response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, selected, label));
     if enabled {
         response.on_hover_cursor(egui::CursorIcon::PointingHand)
     } else {

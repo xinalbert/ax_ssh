@@ -48,7 +48,7 @@ impl Prompt {
         };
         let response = controls::dialog(
             ctx,
-            egui::Id::new(("sftp-conflict", tab, row.id)),
+            egui::Id::unique(("sftp-conflict", tab, row.id)),
             locale.text("transfer-name-conflict"),
             backdrop,
             |ui| {

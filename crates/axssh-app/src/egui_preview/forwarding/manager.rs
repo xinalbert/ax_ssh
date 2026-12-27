@@ -66,7 +66,7 @@ impl Manager {
         let editor = self.editor.as_mut()?;
         let modal = controls::dialog(
             ui.ctx(),
-            egui::Id::new("forwarding-rule"),
+            egui::Id::unique("forwarding-rule"),
             locale.text(match editor {
                 Editor::Rule { original: None, .. } => "forward-new",
                 Editor::Rule { .. } => "forward-edit-rule",
@@ -445,7 +445,7 @@ fn server_picker<'a>(
                 .profiles_with_icons()
                 .filter(|(profile, _)| profile.ssh().is_some())
             {
-                let icon_id = ui.id().with(candidate.id);
+                let icon_id = egui::IdSalt::new(candidate.id);
                 let row = egui::Button::selectable(
                     candidate.id == profile.id,
                     (

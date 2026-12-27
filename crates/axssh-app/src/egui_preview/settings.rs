@@ -277,9 +277,8 @@ impl SettingsView {
         let (rect, response) =
             ui.allocate_exact_size(vec2(ui.available_width(), 32.0), egui::Sense::click());
         let active = self.search.trim().is_empty() && self.page == page;
-        response.widget_info(|| {
-            egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, active, &title)
-        });
+        response
+            .widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, active, &title));
         let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
         if active || response.hovered() || response.has_focus() {
             ui.painter().rect_filled(rect, 4, color(&palette.panel_alt));
@@ -413,7 +412,7 @@ impl SettingsView {
         let target = self.discard?;
         let response = controls::dialog(
             ctx,
-            egui::Id::new("discard_settings"),
+            egui::Id::unique("discard_settings"),
             locale.text("settings-discard-title"),
             color(&palette.overlay),
             |ui| {

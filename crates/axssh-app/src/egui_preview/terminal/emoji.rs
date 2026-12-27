@@ -7,7 +7,7 @@ use eframe::egui::{
     self, Color32, ColorImage, Id, Painter, Rect, TextureHandle, TextureOptions, ViewportId, pos2,
     vec2,
 };
-use harfrust::{ShapeOptions, ShaperData, UnicodeBuffer};
+use harfrust::{Buffer, ShapeOptions, ShaperFont};
 use icu_properties::{CodePointSetData, props::Emoji};
 use image::{DynamicImage, ImageDecoder, codecs::png::PngDecoder};
 use skrifa::{
@@ -57,7 +57,7 @@ impl Cache {
     pub(in crate::egui_preview) fn install(ctx: &egui::Context, runtime: Handle) {
         ctx.data_mut(|data| {
             data.insert_temp(
-                Id::new("terminal-color-emoji"),
+                Id::unique("terminal-color-emoji"),
                 Self {
                     runtime,
                     glyphs: Arc::default(),
@@ -67,7 +67,7 @@ impl Cache {
     }
 
     pub(super) fn get(ctx: &egui::Context) -> Option<Self> {
-        let cache: Self = ctx.data(|data| data.get_temp(Id::new("terminal-color-emoji")))?;
+        let cache: Self = ctx.data(|data| data.get_temp(Id::unique("terminal-color-emoji")))?;
         cache.glyphs.lock().ok()?.collect(ctx);
         Some(cache)
     }
@@ -85,7 +85,7 @@ impl Cache {
         let Some(texture) = self.texture(painter.ctx(), &run.text) else {
             return false;
         };
-        let [width, height] = texture.size();
+        let [width, height] = texture.resolution();
         let footprint = bitmap_rect(cell, font_size, width as f32, height as f32);
         let tint = if run.dim {
             Color32::WHITE.gamma_multiply(DIM_TEXT_BRIGHTNESS_FACTOR as f32)
@@ -185,23 +185,20 @@ fn is_color_candidate(text: &str) -> bool {
 }
 
 fn rasterize(cluster: &str) -> Option<ColorImage> {
-    static EMOJI_FONT: OnceLock<Option<(FontRef<'static>, ShaperData)>> = OnceLock::new();
+    static EMOJI_FONT: OnceLock<Option<(FontRef<'static>, harfrust::Font)>> = OnceLock::new();
     let (font, data) = EMOJI_FONT
         .get_or_init(|| {
             let font = FontRef::new(FONT).ok()?;
-            let data = ShaperData::new(&font);
+            let data = harfrust::Font::new(FONT, 0)?;
             Some((font, data))
         })
         .as_ref()?;
-    let mut buffer = UnicodeBuffer::new();
+    let mut buffer = Buffer::new();
     buffer.push_str(cluster);
     buffer.guess_segment_properties();
-    let shaped = data
-        .shaper(font)
-        .build()
-        .shape(buffer, ShapeOptions::default());
+    harfrust::shape(&ShaperFont::new(data), &mut buffer, ShapeOptions::new()).ok()?;
     // An unsupported sequence may shape as several valid glyphs. Leave the original run intact.
-    let [glyph] = shaped.glyph_infos() else {
+    let [glyph] = buffer.glyph_infos() else {
         return None;
     };
     if glyph.glyph_id == 0 {
@@ -243,7 +240,7 @@ mod tests {
             let image = rasterize(cluster).unwrap_or_else(|| panic!("missing {cluster:?}"));
             assert!(
                 image
-                    .pixels
+                    .pixels()
                     .iter()
                     .any(|pixel| pixel.a() > 128 && pixel.r() != pixel.b()),
                 "{cluster:?} has no colored pixels"
@@ -331,8 +328,17 @@ mod tests {
             output.shapes
         };
         paint(true);
+        // Shutting down Tokio can cancel glyph jobs that are still queued.
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let cache = loop {
+            let cache = Cache::get(&ctx).unwrap();
+            if cache.glyphs.lock().unwrap().pending.is_empty() {
+                break cache;
+            }
+            assert!(Instant::now() < deadline, "emoji workers did not finish");
+            std::thread::sleep(Duration::from_millis(1));
+        };
         runtime.shutdown_timeout(Duration::from_secs(2));
-        let cache = Cache::get(&ctx).unwrap();
         let textures = ["🙂", "♥️", "🇨🇳", "👩‍💻"].map(|cluster| {
             cache
                 .texture(&ctx, cluster)

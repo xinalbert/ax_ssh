@@ -43,7 +43,7 @@ impl Prompt {
         let locale = Localizer::current(ctx);
         let response = dialog(
             ctx,
-            egui::Id::new(("sftp-new-folder", tab)),
+            egui::Id::unique(("sftp-new-folder", tab)),
             locale.text("sftp-new-folder"),
             backdrop,
             |ui| {

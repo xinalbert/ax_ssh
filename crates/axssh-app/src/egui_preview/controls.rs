@@ -133,7 +133,7 @@ pub(super) fn primary_button(ui: &mut egui::Ui, enabled: bool, label: &str) -> e
 }
 
 pub(super) fn text_input(text: &mut dyn egui::TextBuffer) -> egui::TextEdit<'_> {
-    egui::TextEdit::singleline(text).vertical_align(egui::Align::Center)
+    egui::TextEdit::singleline(text).align(egui::Align2::LEFT_CENTER)
 }
 
 pub(super) fn dialog<T>(
@@ -266,7 +266,7 @@ mod tests {
         let mut previous_height: Option<f32> = None;
         for height in [360.0, 1360.0] {
             let viewport = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, height));
-            let id = egui::Id::new("saved-session-test");
+            let id = egui::Id::unique("saved-session-test");
             let backdrop = Color32::from_black_alpha(100);
             let input = || egui::RawInput {
                 screen_rect: Some(viewport),
@@ -319,7 +319,7 @@ mod tests {
                 |ui| {
                     let response = dialog(
                         ui.ctx(),
-                        egui::Id::new("dialog-test"),
+                        egui::Id::unique("dialog-test"),
                         "SSH connection",
                         Color32::from_black_alpha(100),
                         |ui| dialog_actions(ui, "Trust once and connect", true),

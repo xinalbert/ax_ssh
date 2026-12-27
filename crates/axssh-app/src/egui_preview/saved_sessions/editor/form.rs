@@ -376,7 +376,7 @@ fn pair<L, R>(
     let column = |ui: &Ui, id, width| {
         let rect = egui::Rect::from_min_size(ui.next_widget_position(), egui::vec2(width, 0.0));
         UiBuilder::new()
-            .id(id)
+            .scope_id(id)
             .max_rect(rect)
             .layout(Layout::top_down(Align::Min))
     };

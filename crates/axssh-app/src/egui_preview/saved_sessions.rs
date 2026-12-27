@@ -485,7 +485,7 @@ impl SavedSessions {
     ) {
         let locale = super::i18n::Localizer::current(ctx);
         let backdrop = egui::Color32::from_black_alpha(100);
-        let id = egui::Id::new("saved-session-dialog");
+        let id = egui::Id::unique("saved-session-dialog");
         if let Some(pending) = &self.pending {
             if pending.progress == Progress::Background {
                 return;

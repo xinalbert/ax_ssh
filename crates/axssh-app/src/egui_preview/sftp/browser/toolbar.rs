@@ -222,7 +222,7 @@ impl Pane {
         } else {
             let address = ui.interact(
                 path_rect,
-                ui.id().with("edit"),
+                ui.scope_id().with("edit"),
                 if ready {
                     egui::Sense::click()
                 } else {
@@ -231,7 +231,7 @@ impl Pane {
             );
             address.widget_info(|| {
                 egui::WidgetInfo::labeled(
-                    egui::WidgetType::Button,
+                    egui::Role::Button,
                     ready,
                     locale.text("sftp-edit-directory-path"),
                 )
@@ -396,7 +396,7 @@ fn icon_button(
     enabled: bool,
 ) -> egui::Response {
     let response = interact(ui, rect, label, egui::Sense::click(), enabled);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
     let visual = ui.style().interact(&response);
     if enabled
         && (response.hovered() || response.has_focus() || response.is_pointer_button_down_on())

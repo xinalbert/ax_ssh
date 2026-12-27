@@ -113,7 +113,7 @@ pub(super) fn show(
     let content = card.shrink(padding);
     let mut child = ui.new_child(
         egui::UiBuilder::new()
-            .id(ui.id().with(("connection-recovery", owner)))
+            .scope_id(ui.scope_id().with(("connection-recovery", owner)))
             .max_rect(content)
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
@@ -301,6 +301,7 @@ mod tests {
         frame(vec![
             egui::Event::PointerMoved(title.center()),
             egui::Event::MouseWheel {
+                source: egui::MouseWheelSource::Unknown,
                 unit: egui::MouseWheelUnit::Point,
                 delta: egui::vec2(0.0, -80.0),
                 modifiers: egui::Modifiers::NONE,

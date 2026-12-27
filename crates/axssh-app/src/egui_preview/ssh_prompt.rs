@@ -74,7 +74,7 @@ impl ConnectionPrompt {
             self.previous_id = Some(challenge.id);
         }
         let locale = Localizer::current(ctx);
-        let id = egui::Id::new(("ssh-connection", tab, challenge.id));
+        let id = egui::Id::unique(("ssh-connection", tab, challenge.id));
         let response = dialog(ctx, id, locale.text("ssh-connection"), backdrop, |ui| {
             ui.weak(&self.ui.endpoint);
             match &challenge.kind {

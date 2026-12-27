@@ -396,6 +396,7 @@ fn active_tab_is_revealed_on_selection_and_when_the_window_narrows() {
     assert_eq!(preview.bar.scroll.offset, 0.0);
 
     let wheel = |delta| Event::MouseWheel {
+        source: egui::MouseWheelSource::Unknown,
         unit: egui::MouseWheelUnit::Point,
         delta,
         phase: egui::TouchPhase::Move,

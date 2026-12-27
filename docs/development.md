@@ -6,6 +6,7 @@
 
 - Rust `1.95.0` or newer
 - Cargo
+- The optional `egui-preview` frontend uses eframe and egui `0.38.1`.
 - A desktop backend supported by Slint's winit backend
 - Target-platform serial drivers and device permissions for real Serial tests
 - Linux builds require ALSA development headers and pkg-config for CPAL

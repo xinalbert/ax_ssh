@@ -49,6 +49,8 @@ fn dialog_typing_does_not_submit_and_run_and_cancel_each_send_once() {
             data: None,
         })
     };
+    // The modal sizing pass has no accessible children.
+    frame(vec![]);
     let (_, disabled) = button(frame(vec![]), "Run");
     assert!(disabled);
     let (run, disabled) = button(

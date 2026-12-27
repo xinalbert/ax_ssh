@@ -1,7 +1,7 @@
 use crate::egui_preview::i18n::Localizer;
 use axssh_config::config::ThemePalette;
 use axssh_transport::sftp::SftpTransferAction;
-use eframe::egui::{self, Rect, pos2, vec2, widget_style::Classes};
+use eframe::egui::{self, Rect, pos2, vec2};
 
 use super::{
     color,
@@ -72,7 +72,7 @@ pub(super) fn show(
         );
         ui.interact(
             status,
-            ui.id().with("transfer-message"),
+            ui.scope_id().with("transfer-message"),
             egui::Sense::hover(),
         )
         .on_hover_text(message);
@@ -214,8 +214,8 @@ fn show_toolbar(
     let actions = ACTIONS.map(|(key, action)| (locale.text(key), action));
 
     let style = ui
-        .style()
-        .button_style(&Classes::default(), Default::default());
+        .widget_style::<egui::widget_style::ButtonStyle>(ui.next_auto_id(), &Default::default())
+        .atom_layout;
     let padding = if ui.visuals().button_frame {
         style.frame.total_margin().sum().x
     } else {

@@ -296,7 +296,7 @@ fn configured_binding_has_priority_over_a_fixed_workspace_shortcut() {
 #[test]
 fn menu_paste_cannot_follow_focus_to_another_widget() {
     let ctx = egui::Context::default();
-    let target = Id::new("term");
+    let target = Id::unique("term");
     shortcuts::request_paste(&ctx, target);
     let paste = egui::Event::Paste("text".into());
     let mut input = egui::RawInput {
@@ -308,7 +308,7 @@ fn menu_paste_cannot_follow_focus_to_another_widget() {
         editable: true,
         ..Default::default()
     };
-    viewport.update(Some(Id::new("other term")), availability);
+    viewport.update(Some(Id::unique("other term")), availability);
     viewport.restore(&ctx, &mut input, &ShortcutSettings::default());
     assert!(input.events.is_empty());
 
@@ -322,7 +322,7 @@ fn menu_paste_cannot_follow_focus_to_another_widget() {
 #[test]
 fn menu_paste_is_delivered_to_the_originating_viewport() {
     let ctx = egui::Context::default();
-    let target = Id::new("root terminal");
+    let target = Id::unique("root terminal");
     let child_id = egui::ViewportId::from_hash_of("detached terminal");
     let mut root = shortcuts::ViewportInput::default();
     root.update(
@@ -362,7 +362,7 @@ fn menu_paste_is_delivered_to_the_originating_viewport() {
 #[test]
 fn delayed_native_paste_does_not_also_trigger_a_clipboard_read() {
     let ctx = egui::Context::default();
-    let target = Id::new("terminal");
+    let target = Id::unique("terminal");
     let settings = ShortcutSettings::default();
     let mut viewport = shortcuts::ViewportInput::default();
     viewport.update(
@@ -396,7 +396,7 @@ fn clicking_the_edit_menu_keeps_its_original_text_target() {
     let settings = ShortcutSettings::default();
     let mut menu = Menu::default();
     let mut text = String::from("example");
-    let editor = Id::new("workspace-text");
+    let editor = Id::unique("workspace-text");
     let mut frame = |events| {
         let mut clicked = None;
         let mut output = context.run_ui(
@@ -533,7 +533,9 @@ fn file_menu_opens_a_recent_workspace_path_with_the_keyboard() {
     let tree = frame(vec![], false).1;
     let file = find(&tree, &locale.text("menu-file")).unwrap().0;
     frame(vec![focus(file)], false);
-    let tree = frame(enter(), false).1;
+    // New popups publish accessible children after their sizing pass.
+    frame(enter(), false);
+    let tree = frame(vec![], false).1;
     let header = locale.text(WorkspaceRecent.message());
     let clear = locale.text(WorkspaceClearRecent.message());
     assert!(find(&tree, &header).unwrap().1);
@@ -545,7 +547,8 @@ fn file_menu_opens_a_recent_workspace_path_with_the_keyboard() {
     let (open_recent, disabled) = find(&tree, &header).unwrap();
     assert!(!disabled);
     frame(vec![focus(open_recent)], true);
-    let tree = frame(enter(), true).1;
+    frame(enter(), true);
+    let tree = frame(vec![], true).1;
     let path = find(&tree, &recent[0]).unwrap().0;
     assert!(find(&tree, &clear).is_some());
     assert_eq!(tree.focus, path);

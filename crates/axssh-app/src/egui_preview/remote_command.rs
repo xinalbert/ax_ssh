@@ -82,7 +82,7 @@ impl Dialog {
         let locale = Localizer::current(ctx);
         let response = controls::dialog(
             ctx,
-            Id::new(("remote-command", pane)),
+            Id::unique(("remote-command", pane)),
             locale.text("remote-command"),
             backdrop,
             |ui| {
@@ -97,7 +97,7 @@ impl Dialog {
                 );
                 edit.widget_info(|| {
                     egui::WidgetInfo::labeled(
-                        egui::WidgetType::TextEdit,
+                        egui::Role::TextInput,
                         connected && self.running.is_none(),
                         label.as_ref(),
                     )

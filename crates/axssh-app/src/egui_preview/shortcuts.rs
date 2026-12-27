@@ -30,7 +30,7 @@ pub(super) fn matches(shortcut: KeyboardShortcut, key: Key, modifiers: Modifiers
 }
 
 fn pending_paste_id(viewport: egui::ViewportId) -> Id {
-    Id::new(("axssh-workspace-paste-target", viewport))
+    Id::unique(("axssh-workspace-paste-target", viewport))
 }
 
 pub(super) fn request_paste(ctx: &egui::Context, target: Id) {

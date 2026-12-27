@@ -277,7 +277,7 @@ impl Dialog {
         let can_close = !busy && starting.is_none();
         let modal = controls::dialog(
             ctx,
-            egui::Id::new(("port-forwarding", pane)),
+            egui::Id::unique(("port-forwarding", pane)),
             locale.text("forward-title"),
             color(&palette.overlay),
             |ui| {

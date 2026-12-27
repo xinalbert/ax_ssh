@@ -21,7 +21,7 @@ pub(super) fn show(
     let add = button(
         ui,
         rect,
-        ui.id().with("open_connection"),
+        ui.scope_id().with("open_connection"),
         &open_connection,
         can_open,
     );
@@ -112,14 +112,14 @@ pub(super) fn show(
                                     row.name,
                                     row.endpoint,
                                     row.icon,
-                                    ui.id().with(row.id),
+                                    ui.scope_id().with(row.id),
                                     Action::Connect(row.id),
                                 ),
                                 None => (
                                     local_title.as_ref(),
                                     local_detail.as_ref(),
                                     sidebar.tab_icon(None),
-                                    ui.id().with("local_shell"),
+                                    ui.scope_id().with("local_shell"),
                                     Action::LocalShell,
                                 ),
                             };
