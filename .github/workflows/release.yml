@@ -220,6 +220,7 @@ jobs:
           test "$(dpkg-deb --field "${stage}.deb" Package)" = axssh
           test "$(dpkg-deb --field "${stage}.deb" Version)" = "$RELEASE_DEBIAN_VERSION"
           test "$(dpkg-deb --field "${stage}.deb" Architecture)" = "$(dpkg --print-architecture)"
+          dpkg-deb --field "${stage}.deb" Depends | grep -F "libxkbcommon-x11-0"
 
           rpm_arch="${target%%-*}"
           rpm_topdir="$(mktemp -d "$RUNNER_TEMP/axssh-rpm.XXXXXX")"
@@ -235,6 +236,7 @@ jobs:
           rpm_path="$rpm_topdir/RPMS/$rpm_arch/axssh-$RELEASE_RPM_VERSION-$RELEASE_RPM_RELEASE.$rpm_arch.rpm"
           test "$(rpm -qp --queryformat '%{NAME} %{VERSION} %{RELEASE} %{ARCH}' "$rpm_path")" \
             = "axssh $RELEASE_RPM_VERSION $RELEASE_RPM_RELEASE $rpm_arch"
+          rpm -qpR "$rpm_path" | grep -Fx 'libxkbcommon-x11.so.0()(64bit)'
           cp "$rpm_path" "${stage}.rpm"
 
           {

@@ -4,6 +4,8 @@ Release:        %{axssh_release}
 Summary:        Terminal workspace for SSH, Telnet, and serial sessions
 License:        GPL-3.0-only
 Requires:       hicolor-icon-theme
+# winit loads this library dynamically; RPM cannot infer the dependency.
+Requires:       libxkbcommon-x11.so.0()(64bit)
 
 %description
 AxSSH is a desktop terminal workspace with SSH, SFTP, Telnet, serial,

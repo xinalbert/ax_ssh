@@ -5,7 +5,7 @@
 ## 环境要求
 
 使用 Rust 1.95.0 或更高版本。egui 和 eframe 锁定为 0.38.1。在 Ubuntu 上安装
-`build-essential cmake pkg-config libfontconfig1-dev libxkbcommon-dev libasound2-dev`；
+`build-essential cmake pkg-config libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-0 libasound2-dev`；
 macOS 使用 Xcode 命令行工具；Windows 使用相应架构的 MSVC 工具链。
 
 ## 运行桌面应用

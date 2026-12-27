@@ -35,6 +35,8 @@ name = "axssh"
 maintainer = "AxSSH contributors"
 section = "net"
 priority = "optional"
+# winit loads the X11 keyboard library at runtime.
+depends = "$auto, libxkbcommon-x11-0"
 assets = [
     ["target/release/ax_ssh", "usr/bin/ax_ssh", "755"],
     ["../../packaging/linux/axssh.desktop", "usr/share/applications/axssh.desktop", "644"],

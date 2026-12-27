@@ -5,7 +5,7 @@
 ## Requirements
 
 Use Rust 1.95.0 or newer. egui and eframe are pinned to 0.38.1. On Ubuntu
-install `build-essential cmake pkg-config libfontconfig1-dev libxkbcommon-dev libasound2-dev`.
+install `build-essential cmake pkg-config libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-0 libasound2-dev`.
 Use Xcode command line tools on macOS and the matching MSVC tools on Windows.
 
 ## Run the desktop application
