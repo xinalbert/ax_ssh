@@ -181,6 +181,15 @@ pub(super) struct Checkpoint {
 }
 
 impl Checkpoint {
+    fn next_sample_delay(&self, now: Instant) -> Duration {
+        let text_due = TEXT_INTERVAL.saturating_sub(now.duration_since(self.last_write));
+        if self.layout_pending.is_some() {
+            SAMPLE_INTERVAL.min(text_due)
+        } else {
+            text_due
+        }
+    }
+
     pub(super) fn new(
         runtime: &Handle,
         config: ConfigStore,
@@ -292,13 +301,14 @@ impl Workspace {
 
     pub(super) fn update_checkpoint(&mut self, ctx: &Context) {
         ctx.input(|input| observe_placement(&mut self.checkpoint.placement, input.viewport()));
-        ctx.request_repaint_after(SAMPLE_INTERVAL);
         let now = Instant::now();
         let compact = self.sidebar.is_compact();
         let sidebar_changed = self.checkpoint.previous_sidebar_compact != Some(compact);
         if (!sidebar_changed && now.duration_since(self.checkpoint.last_sample) < SAMPLE_INTERVAL)
             || self.workspace_files.replacing()
         {
+            // A change in this pass may not have been sampled yet.
+            ctx.request_repaint_after(SAMPLE_INTERVAL);
             return;
         }
         self.checkpoint.last_sample = now;
@@ -322,6 +332,8 @@ impl Workspace {
             checkpoint.layout_pending = None;
             checkpoint.last_write = now;
         }
+        // Once the layout settles, only the text checkpoint needs a timer.
+        ctx.request_repaint_after(checkpoint.next_sample_delay(now));
     }
 
     pub(super) fn save_final_checkpoint(&self) {

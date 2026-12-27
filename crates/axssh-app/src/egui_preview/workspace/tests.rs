@@ -108,3 +108,21 @@ async fn an_over_limit_layout_keeps_the_last_valid_checkpoint_and_saves_the_side
     assert_eq!(config.load_workspace().unwrap(), Some(saved));
     assert!(load_sidebar_compact(&config));
 }
+
+#[tokio::test]
+async fn idle_checkpoints_wait_for_text_but_pending_layouts_keep_sampling() {
+    let temp = tempfile::tempdir().unwrap();
+    let config = ConfigStore::new(temp.path().join("sessions.json"));
+    let (mut checkpoint, writer) = Checkpoint::new(&Handle::current(), config);
+    let start = checkpoint.last_write;
+    assert_eq!(checkpoint.next_sample_delay(start), TEXT_INTERVAL);
+    checkpoint.layout_pending = Some((start, start));
+    assert_eq!(checkpoint.next_sample_delay(start), SAMPLE_INTERVAL);
+    let remaining = Duration::from_millis(20);
+    assert_eq!(
+        checkpoint.next_sample_delay(start + TEXT_INTERVAL - remaining),
+        remaining
+    );
+    drop(checkpoint);
+    writer.await.unwrap().unwrap();
+}

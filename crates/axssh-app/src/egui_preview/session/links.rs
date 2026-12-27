@@ -50,12 +50,7 @@ impl Links {
             targets: Vec::new(),
         };
         let mut explicit = HashMap::new();
-        let mut may_have_text_links = false;
         for (row, line) in snapshot.lines.iter().enumerate() {
-            may_have_text_links |= line
-                .runs
-                .iter()
-                .any(|run| run.text.contains(':') || (peer.is_some() && run.text.contains('/')));
             if line.runs.iter().any(|run| run.hyperlink.is_some()) {
                 let mut column = 0;
                 while column < snapshot.max_columns {
@@ -93,53 +88,59 @@ impl Links {
                 }
             }
         }
-        if may_have_text_links {
-            let mut row = 0;
-            while row < snapshot.lines.len() {
-                let Some(context) = terminal.visible_logical_line_target_context_at_cell(row, 0)
-                else {
-                    row += 1;
-                    continue;
-                };
-                row = context.rows.last().map_or(row + 1, |last| last.row + 1);
-                let urls = terminal_urls(&context)
+        // Both browser URLs and remote paths contain '/'. Start at a
+        // candidate row: the model expands it in both wrap directions.
+        let mut row = 0;
+        while row < snapshot.lines.len() {
+            if !snapshot.lines[row]
+                .runs
+                .iter()
+                .any(|run| run.text.contains('/'))
+            {
+                row += 1;
+                continue;
+            }
+            let Some(context) = terminal.visible_logical_line_target_context_at_cell(row, 0) else {
+                row += 1;
+                continue;
+            };
+            row = context.rows.last().map_or(row + 1, |last| last.row + 1);
+            let urls = terminal_urls(&context)
+                .into_iter()
+                .map(|(url, segments)| (Action::Web(url), segments));
+            let paths = peer.into_iter().flat_map(|peer| {
+                terminal_paths(&context)
                     .into_iter()
-                    .map(|(url, segments)| (Action::Web(url), segments));
-                let paths = peer.into_iter().flat_map(|peer| {
-                    terminal_paths(&context)
-                        .into_iter()
-                        .filter_map(move |(path, segments)| {
-                            let action = printed_path(terminal, peer, path, &segments)?;
-                            Some((action, segments))
-                        })
-                });
-                for (action, segments) in urls.chain(paths) {
-                    let mut spans = Vec::new();
-                    for segment in segments {
-                        if let Some((start, end)) = terminal.visible_row_cell_span_for_characters(
-                            segment.row,
-                            segment.start,
-                            segment.end,
-                        ) {
-                            for span in visual_spans(&snapshot.lines[segment.row], start..end) {
-                                spans.push((segment.row, span));
-                            }
+                    .filter_map(move |(path, segments)| {
+                        let action = printed_path(terminal, peer, path, &segments)?;
+                        Some((action, segments))
+                    })
+            });
+            for (action, segments) in urls.chain(paths) {
+                let mut spans = Vec::new();
+                for segment in segments {
+                    if let Some((start, end)) = terminal.visible_row_cell_span_for_characters(
+                        segment.row,
+                        segment.start,
+                        segment.end,
+                    ) {
+                        for span in visual_spans(&snapshot.lines[segment.row], start..end) {
+                            spans.push((segment.row, span));
                         }
                     }
-                    if spans.is_empty()
-                        || spans.iter().any(|(row, span)| {
-                            map.rows[*row].iter().any(|existing| {
-                                existing.columns.start < span.end
-                                    && span.start < existing.columns.end
-                            })
+                }
+                if spans.is_empty()
+                    || spans.iter().any(|(row, span)| {
+                        map.rows[*row].iter().any(|existing| {
+                            existing.columns.start < span.end && span.start < existing.columns.end
                         })
-                    {
-                        continue;
-                    }
-                    let target = map.add_target(action, None);
-                    for (row, span) in spans {
-                        map.add_span(row, span, Some(target));
-                    }
+                    })
+                {
+                    continue;
+                }
+                let target = map.add_target(action, None);
+                for (row, span) in spans {
+                    map.add_span(row, span, Some(target));
                 }
             }
         }
@@ -257,6 +258,16 @@ mod tests {
         terminal.process(output.as_bytes());
         let snapshot = terminal.snapshot();
         Links::from_terminal(&terminal, &snapshot, peer)
+    }
+
+    #[test]
+    fn slash_on_a_continuation_row_recovers_the_whole_link_once() {
+        let map = links(12, "time: 10:20\r\nstart https://example.test/abc");
+        assert_eq!(map.targets.len(), 1);
+        let url = map.at((1, 6)).unwrap();
+        assert_eq!(url.action.destination(), "https://example.test/abc");
+        assert!(std::ptr::eq(map.at((2, 0)).unwrap(), url));
+        assert_eq!(url.spans.len(), 3);
     }
 
     #[test]

@@ -825,6 +825,7 @@ impl TerminalView {
                     }
                 }
             }
+            let row_painter = painter.with_clip_rect(grid.cell(row, 0, snapshot.max_columns));
             for run in &line.runs {
                 if run.hidden || run.text.trim().is_empty() || !blink_on(ctx, run.blink) {
                     continue;
@@ -841,7 +842,13 @@ impl TerminalView {
                 } else if run.bold {
                     font.family = FontFamily::Name(TERMINAL_BOLD_FONT.into());
                 }
-                paint_cell_text(painter, cell, &run.text, font, to_color(run.foreground));
+                paint_cell_text(
+                    &row_painter,
+                    cell,
+                    &run.text,
+                    font,
+                    to_color(run.foreground),
+                );
             }
             for run in &line.decorations {
                 if blink_on(ctx, run.blink) {
@@ -866,11 +873,20 @@ impl TerminalView {
 }
 
 fn paint_cell_text(painter: &egui::Painter, cell: Rect, text: &str, font: FontId, color: Color32) {
-    let painter = painter.with_clip_rect(cell);
     let galley = painter.layout_no_wrap(text.to_owned(), font, Color32::PLACEHOLDER);
     let origin = cell.left_center() - egui::vec2(0.0, galley.size().y * 0.5);
     let mut shape = egui::epaint::TextShape::new(origin, galley, color);
     let ink = shape.visual_bounding_rect();
+    // Equal clip rectangles let epaint batch adjacent text into one mesh.
+    // Leave room for rounding the text origin to the nearest device pixel.
+    if cell
+        .shrink(0.5 / shape.galley.pixels_per_point)
+        .contains_rect(ink)
+    {
+        painter.add(shape);
+        return;
+    }
+    let painter = painter.with_clip_rect(cell);
     if ink.is_positive() && !cell.contains_rect(ink) && !text.is_ascii() {
         // Fallback outlines may be wider or taller than the primary font's grid.
         // Fit their painted bounds without changing the snapshot's column positions.
@@ -1156,6 +1172,35 @@ mod tests {
             });
         });
         output.textures_delta.clear();
+    }
+
+    #[test]
+    fn adjacent_text_shares_row_clip_but_overflow_keeps_cell_clip() {
+        let ctx = egui::Context::default();
+        let row = Rect::from_min_size(Pos2::ZERO, egui::vec2(200.0, 40.0));
+        let narrow = Rect::from_min_size(egui::pos2(120.0, 0.0), egui::vec2(4.0, 40.0));
+        let mut output = ctx.run_ui(Default::default(), |ui| {
+            let painter = ui.painter().with_clip_rect(row);
+            for x in [0.0, 50.0] {
+                let cell = Rect::from_min_size(egui::pos2(x, 0.0), egui::vec2(50.0, 40.0));
+                paint_cell_text(&painter, cell, "i", FontId::monospace(14.0), Color32::WHITE);
+            }
+            paint_cell_text(
+                &painter,
+                narrow,
+                "overflow",
+                FontId::monospace(14.0),
+                Color32::WHITE,
+            );
+        });
+        output.textures_delta.clear();
+        let clips: Vec<_> = output
+            .shapes
+            .iter()
+            .filter(|s| matches!(s.shape, egui::Shape::Text(_)))
+            .map(|s| s.clip_rect)
+            .collect();
+        assert_eq!(clips, [row, row, narrow]);
     }
 
     #[test]
