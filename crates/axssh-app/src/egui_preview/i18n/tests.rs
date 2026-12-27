@@ -73,17 +73,14 @@ fn missing_or_unformattable_messages_use_the_english_value() {
 
 #[test]
 fn bundled_fonts_cover_catalogs_and_language_names() {
-    use eframe::egui::{Context, FontFamily, FontId};
+    use eframe::egui::Context;
 
     let ctx = Context::default();
     super::super::configure_fonts(&ctx);
     let mut output = ctx.run_ui(Default::default(), |_| {
         ctx.fonts_mut(|fonts| {
-            for family in [
-                FontFamily::Proportional,
-                FontFamily::Name("AxSSH bold".into()),
-            ] {
-                let font = FontId::new(14.0, family);
+            for emphasis in [false, true] {
+                let font = super::super::terminal_fonts::ui_font(14.0, emphasis);
                 for (locale, source) in CATALOGS.iter().copied().chain([("en", ENGLISH)]) {
                     let language = UiLanguage::from_setting(locale);
                     for ch in source.chars().chain(language.native_name().chars()) {

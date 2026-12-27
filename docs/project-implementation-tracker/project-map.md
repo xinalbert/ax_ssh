@@ -6,6 +6,7 @@
 - egui SFTP 地址栏和复制路径共用 sftp_paths.rs 的盘符格式转换。new_folder.rs 记录目标连接和目录版本，worker.rs 复核后提交有界写队列，按操作 ID 接收结果并在当前目录仍是目标时刷新。 worker 按目录合并下载完成后的刷新请求，等已有读取结束再应用。浏览器保留同目录地址草稿。本地和远端行菜单与工具栏共用选区传输请求。右击已选项采用当前选区，右击未选项采用该行。传输视图共享有界的待下载条目，使用稳定任务 ID，成功记录采用实际落盘路径。
 
 - `crates/axssh-app/src/egui_preview/menu.rs` 定义工作区菜单命令和启用条件。Mac 系统菜单由 `crates/axssh-app/src/egui_preview/menu/macos.rs` 接入，窗口内菜单共用命令。
+- `egui_preview/terminal_fonts.rs` 注册界面比例字体、语言回退与独立的终端字体链。窗口内菜单和标签使用比例字体；`sidebar/rows.rs` 按侧栏宽度排版本地 Shell 说明，`sidebar/icons.rs` 按当前 viewport 的物理像素对齐位图。
 - `crates/axssh-app/src/session_transfer.rs` 管理两个前端的服务器与分组剪贴板格式、导入校验、命名和脱敏。egui 主窗口拦截显式导入的粘贴事件，由 `egui_preview/saved_sessions.rs` 在后台写入会话配置。
 - `egui_preview/saved_sessions/profile_tab.rs` 管理服务器编辑标签及后台操作结果路由。`editor.rs` 提供 SSH 编辑草稿和 SFTP 默认项，`editor/direct.rs` 提供 Telnet、串口参数及设备选择，`editor/private_keys.rs` 在后台复用本机私钥发现并提供路径候选。保存复用凭据写入及回滚，主机指纹由编辑器独立保存。
 - `egui_preview/session/reconnect.rs` 管理重连退避、帧版本校验和磁盘配置复核，`session/backend.rs` 适配本地、SSH、Telnet 和串口 worker；不同连接尝试使用独立终端输入队列。`egui_preview/recovery_prompt.rs` 在所属终端窗格或 SFTP 标签内显示断线原因与重连操作。

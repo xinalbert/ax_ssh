@@ -1,8 +1,18 @@
 use std::sync::Arc;
 
-use eframe::egui::{self, FontData, FontFamily};
+use eframe::egui::{self, FontData, FontFamily, FontId, epaint::text::VariationCoords};
 
 use super::{TERMINAL_BOLD_FONT, TERMINAL_EMOJI_FONT, TERMINAL_FONT};
+
+const UI_EMPHASIS: &str = "AxSSH UI emphasis";
+
+pub(super) fn ui_font(size: f32, emphasis: bool) -> FontId {
+    if emphasis {
+        FontId::new(size, FontFamily::Name(UI_EMPHASIS.into()))
+    } else {
+        FontId::proportional(size)
+    }
+}
 
 pub(super) fn configure_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
@@ -84,26 +94,45 @@ pub(super) fn configure_fonts(ctx: &egui::Context) {
             .font_data
             .insert(name.into(), Arc::new(FontData::from_static(bytes)));
     }
-    for family in [
-        FontFamily::Proportional,
-        FontFamily::Monospace,
-        FontFamily::Name("AxSSH bold".into()),
+    let monospace = fonts.families.entry(FontFamily::Monospace).or_default();
+    monospace.splice(
+        ..0,
+        [
+            "AxSSH regular",
+            "AxSSH CJK",
+            "AxSSH Hangul fallback",
+            "AxSSH Nerd fallback",
+        ]
+        .map(str::to_owned),
+    );
+    let ui_defaults = fonts
+        .families
+        .get(&FontFamily::Proportional)
+        .cloned()
+        .unwrap_or_default();
+    let ui_face =
+        FontData::from_static(include_bytes!("../../../../assets/fonts/InterVariable.ttf"));
+    for (family, name, weight) in [
+        (FontFamily::Proportional, "AxSSH UI", 400.0),
+        (FontFamily::Name(UI_EMPHASIS.into()), UI_EMPHASIS, 600.0),
     ] {
-        let primary = if family == FontFamily::Name("AxSSH bold".into()) {
-            "AxSSH bold"
-        } else {
-            "AxSSH regular"
-        };
-        let stack = fonts.families.entry(family).or_default();
-        stack.splice(
-            ..0,
-            [
-                primary.into(),
-                "AxSSH CJK".into(),
-                "AxSSH Hangul fallback".into(),
-                "AxSSH Nerd fallback".into(),
-            ],
-        );
+        let face = ui_face.clone().tweak(egui::FontTweak {
+            coords: VariationCoords::new([(b"wght", weight)]),
+            ..Default::default()
+        });
+        fonts.font_data.insert(name.into(), Arc::new(face));
+        let mut stack = [
+            name,
+            "AxSSH CJK",
+            "AxSSH Hangul fallback",
+            "AxSSH Han fallback",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        stack.extend(fallback_faces.iter().map(|(name, _)| (*name).to_owned()));
+        stack.push("AxSSH Nerd fallback".into());
+        stack.extend(ui_defaults.iter().cloned());
+        fonts.families.insert(family, stack);
     }
     let emoji = FontData::from_static(include_bytes!(
         "../../../../assets/fonts/NotoEmoji-Variable.ttf"

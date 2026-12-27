@@ -26,7 +26,14 @@ font size; this does not guarantee their ink fits a narrower terminal cell.
 | Noto Emoji | Variable, monochrome egui terminal fallback | `LICENSE-NotoEmoji.txt` |
 | Noto Color Emoji | CBDT/CBLC bitmap font embedded in the egui executable | `LICENSE-NotoColorEmoji.txt` |
 | JetBrains Mono | Regular, Bold, Italic, Bold Italic | `LICENSE-JetBrainsMono.txt`, `AUTHORS-JetBrainsMono.txt` |
+| Inter | Variable, egui interface at weights 400 and 600 | `LICENSE-Inter.txt` |
 | Monaspace Neon Var | Variable | `LICENSE-Monaspace.txt` |
+
+The egui interface embeds the unmodified
+[InterVariable.ttf](https://rsms.me/inter/font-files/InterVariable.ttf), version
+`4.001` from [revision 9221beed3](https://github.com/rsms/inter/commit/9221beed3e5b521ce94050ca542f568755c17c22).
+Its SHA-256 is `4989b125924991b90d05b2d16e0e388c48f7d5bb8b30539bbf9c755278d0ccaf`.
+The interface also uses the bundled script fallbacks for localized labels.
 
 Release packages must retain `assets/fonts/` next to the executable, or under
 the platform resources path resolved by `src/app/font_bridge.rs`. Maple Mono NF

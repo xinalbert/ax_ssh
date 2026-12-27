@@ -6,6 +6,7 @@ use eframe::egui::{self, Align, Layout, Ui, vec2};
 use tokio::{runtime::Handle, sync::oneshot};
 
 use super::i18n::Localizer;
+use super::terminal_fonts::ui_font;
 use super::{Sidebar, TabView, Workspace, apply_theme, color, controls};
 use controls::DialogAction;
 
@@ -439,9 +440,7 @@ impl SettingsView {
 }
 
 fn bold(text: &str, size: f32) -> egui::RichText {
-    egui::RichText::new(text)
-        .family(egui::FontFamily::Name("AxSSH bold".into()))
-        .size(size)
+    egui::RichText::new(text).font(ui_font(size, true))
 }
 
 impl Workspace {

@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use axssh_config::config::ThemePalette;
 use eframe::egui::{
-    self, Align2, Color32, FontFamily, FontId, Key, Modifiers, Painter, PointerButton, Pos2, Rect,
-    Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
+    self, Align2, Color32, FontId, Key, Modifiers, Painter, PointerButton, Pos2, Rect, Response,
+    Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
 };
 use uuid::Uuid;
 
@@ -19,6 +19,7 @@ use super::{
     menu::Command,
     panes::Direction,
     sidebar::{CONNECTION_ICON_SIZE, Sidebar, State, SystemIcon, paint_default_connection_icon},
+    terminal_fonts::ui_font,
 };
 
 mod picker;
@@ -540,7 +541,7 @@ fn paint_detached_title(
         ui.painter(),
         bar.shrink2(vec2(inset, 0.0)),
         title,
-        font(13.0, true),
+        ui_font(13.0, true),
         colors.text,
         Align2::CENTER_CENTER,
     );
@@ -779,7 +780,7 @@ impl TabRect {
             pos2(order_x, icon.y),
             Align2::RIGHT_CENTER,
             index + 1,
-            font(11.0, true),
+            ui_font(11.0, true),
             colors.muted,
         );
         let connected = matches!(tab.state, Some(State::Connected));
@@ -792,7 +793,7 @@ impl TabRect {
             painter,
             title,
             tab.title(),
-            font(12.0, active),
+            ui_font(12.0, active),
             ink,
             Align2::LEFT_CENTER,
         );
@@ -870,14 +871,6 @@ pub(super) fn button(ui: &Ui, rect: Rect, id: egui::Id, label: &str, enabled: bo
         response.on_hover_cursor(egui::CursorIcon::PointingHand)
     } else {
         response
-    }
-}
-
-fn font(size: f32, bold: bool) -> FontId {
-    if bold {
-        FontId::new(size, FontFamily::Name("AxSSH bold".into()))
-    } else {
-        FontId::proportional(size)
     }
 }
 

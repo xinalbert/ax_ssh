@@ -1,4 +1,6 @@
-use eframe::egui::{self, Align2, Color32, FontFamily, FontId, Rect, Stroke, pos2, vec2};
+use eframe::egui::{self, Align2, Color32, Rect, Stroke, pos2, vec2};
+
+pub(super) use super::super::terminal_fonts::ui_font as font;
 
 pub(super) fn region(
     ui: &mut egui::Ui,
@@ -64,14 +66,6 @@ pub(super) fn cell(
         ink,
     );
     elided
-}
-
-pub(super) fn font(size: f32, bold: bool) -> FontId {
-    if bold {
-        FontId::new(size, FontFamily::Name("AxSSH bold".into()))
-    } else {
-        FontId::proportional(size)
-    }
 }
 
 pub(super) fn bottom_rule(ui: &egui::Ui, rect: Rect, color: Color32) {

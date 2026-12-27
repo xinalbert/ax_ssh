@@ -3,7 +3,7 @@ use eframe::egui::{
     self, Popup, PopupCloseBehavior, Rect, RectAlign, ScrollArea, Stroke, Ui, pos2, vec2,
 };
 
-use super::{Action, Colors, Sidebar, button, font, paint_text};
+use super::{Action, Colors, Sidebar, button, paint_text, ui_font};
 
 const WIDTH: f32 = 300.0;
 const ROW_HEIGHT: f32 = 38.0;
@@ -143,7 +143,7 @@ pub(super) fn show(
                                     pos2(rect.right() - 6.0, rect.center().y + 1.0),
                                 ),
                                 label,
-                                font(13.0, true),
+                                ui_font(13.0, true),
                                 colors.text,
                                 egui::Align2::LEFT_CENTER,
                             );
@@ -154,7 +154,7 @@ pub(super) fn show(
                                     rect.max - vec2(6.0, 3.0),
                                 ),
                                 detail,
-                                font(11.0, false),
+                                ui_font(12.0, false),
                                 colors.muted,
                                 egui::Align2::LEFT_CENTER,
                             );

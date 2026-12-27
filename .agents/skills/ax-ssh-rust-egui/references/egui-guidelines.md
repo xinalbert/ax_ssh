@@ -72,6 +72,11 @@ egui tree for duplicate font libraries before adapting Emoji shaping.
   available height and leave a short confirmation stretched. The controls
   regression verifies that the footer stays next to the body when the same
   modal ID previously held taller content.
+- Align system icon image rectangles in physical pixels using the painter's
+  current `pixels_per_point`. Fractional viewport scale can put a bitmap's
+  edges between pixels even when its rectangle uses whole logical points.
+  The sidebar icon regression checks the image mesh at 1×, 1.25×, 1.5×,
+  and 2× without capturing screenshots.
 
 ## Terminal diagnostics
 

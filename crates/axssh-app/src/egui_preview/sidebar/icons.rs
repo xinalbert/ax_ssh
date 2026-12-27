@@ -1,7 +1,9 @@
 use std::collections::{HashMap, HashSet};
 
-use eframe::egui;
+use eframe::egui::{self, emath::GuiRounding};
 use resvg::{tiny_skia, usvg};
+
+use super::super::terminal_fonts::ui_font;
 
 macro_rules! asset {
     ($path:literal) => {
@@ -39,7 +41,7 @@ impl SystemIcon {
     ) {
         painter.image(
             self.texture.id(),
-            slot,
+            slot.round_to_pixels(painter.pixels_per_point()),
             egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
             if self.tint {
                 color
@@ -123,7 +125,7 @@ impl Icons {
                 rect.center(),
                 egui::Align2::CENTER_CENTER,
                 ">_",
-                super::rows::font(10.0, true),
+                ui_font(10.0, true),
                 color,
             );
         } else {
@@ -202,6 +204,49 @@ fn decode(bytes: &[u8]) -> Option<egui::ColorImage> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn icon_quad_stays_on_physical_pixel_edges_when_scale_changes() {
+        use super::*;
+        let ctx = egui::Context::default();
+        let icon = SystemIcon {
+            texture: ctx.load_texture(
+                "test-icon",
+                egui::ColorImage::filled([2, 2], egui::Color32::WHITE),
+                egui::TextureOptions::LINEAR,
+            ),
+            tint: false,
+        };
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            let mut input = egui::RawInput::default();
+            input
+                .viewports
+                .get_mut(&input.viewport_id)
+                .unwrap()
+                .native_pixels_per_point = Some(scale);
+            let mut output = ctx.run_ui(input, |ui| {
+                let slot =
+                    egui::Rect::from_min_size(egui::pos2(10.3, 5.8), egui::Vec2::splat(16.0));
+                icon.paint(ui.painter(), slot, egui::Color32::WHITE);
+            });
+            output.textures_delta.clear();
+            let mesh = output
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Mesh(mesh) if mesh.texture_id == icon.texture.id() => Some(mesh),
+                    _ => None,
+                })
+                .unwrap();
+            for vertex in &mesh.vertices {
+                let pixel = vertex.pos.to_vec2() * scale;
+                assert!(
+                    (pixel - pixel.round()).length() < 0.001,
+                    "{pixel:?} at {scale}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn embedded_system_icons_decode_to_nonempty_images() {
         for &(id, bytes) in super::catalog::ICONS {

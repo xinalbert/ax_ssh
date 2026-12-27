@@ -1,7 +1,7 @@
-use crate::egui_preview::{controls, i18n::Localizer};
+use crate::egui_preview::{controls, i18n::Localizer, terminal_fonts::ui_font};
 use eframe::egui::{
-    self, Color32, FontFamily, FontId, Painter, Pos2, Rect, Response, Role, Stroke, StrokeKind, Ui,
-    WidgetInfo, pos2, vec2,
+    self, Color32, Painter, Pos2, Rect, Response, Role, Stroke, StrokeKind, Ui, WidgetInfo, pos2,
+    vec2,
 };
 
 use super::{
@@ -136,7 +136,29 @@ pub(super) fn local_shell(
     enabled: bool,
 ) -> bool {
     let locale = Localizer::current(ui.ctx());
-    let rect = row_rect(ui, if compact { 42.0 } else { 46.0 });
+    let description = locale.text("sidebar-local-description");
+    let left = CARD_PADDING + 2.0 * ICON_HALF + 8.0;
+    let text_width = (ui.available_width() - left - CARD_PADDING).max(1.0);
+    let labels = (!compact).then(|| {
+        let painter = ui.painter();
+        let title = painter.layout(
+            locale.text("sidebar-local-shell").into_owned(),
+            ui_font(BODY, true),
+            colors.text,
+            text_width,
+        );
+        let detail = painter.layout(
+            description.to_string(),
+            ui_font(12.0, false),
+            colors.muted,
+            text_width,
+        );
+        (title, detail)
+    });
+    let height = labels.as_ref().map_or(42.0, |(title, detail)| {
+        (title.size().y + detail.size().y + 14.0).max(46.0)
+    });
+    let rect = row_rect(ui, height);
     let card = if compact { rail_card(rect, 36.0) } else { rect };
     let response = hit(
         ui,
@@ -146,7 +168,7 @@ pub(super) fn local_shell(
         enabled,
         false,
     )
-    .on_hover_text(locale.text("sidebar-local-description"));
+    .on_hover_text(description);
     colors.row(ui, &response, card, false, compact);
     let ink = if response.hovered() {
         colors.accent
@@ -162,28 +184,13 @@ pub(super) fn local_shell(
         card.center().y,
     );
     icons.paint(ui.painter(), center, icon, true, ink);
-    if !compact {
-        let left = rect.left() + CARD_PADDING + 2.0 * ICON_HALF + 8.0;
-        let right = rect.right() - CARD_PADDING;
-        for (label, y, size, bold, ink) in [
-            (
-                locale.text("sidebar-local-shell"),
-                rect.center().y - 9.0,
-                BODY,
-                true,
-                colors.text,
-            ),
-            (
-                locale.text("sidebar-local-description"),
-                rect.center().y + 10.0,
-                CAPTION,
-                false,
-                colors.muted,
-            ),
-        ] {
-            let label_rect = Rect::from_x_y_ranges(left..=right, y - 9.0..=y + 9.0);
-            text(ui, label_rect, &label, size, bold, ink, egui::Align::LEFT);
-        }
+    if let Some((title, detail)) = labels {
+        let painter = ui.painter().with_clip_rect(card);
+        let top = rect.center().y - (title.size().y + detail.size().y + 2.0) * 0.5;
+        let title_pos = pos2(rect.left() + left, top);
+        let detail_pos = title_pos + vec2(0.0, title.size().y + 2.0);
+        painter.galley(title_pos, title, colors.text);
+        painter.galley(detail_pos, detail, colors.muted);
     } else {
         divider(ui, colors);
     }
@@ -218,11 +225,11 @@ pub(super) fn search(ui: &mut Ui, colors: &Colors, filter: &mut String) -> Respo
         input_rect,
         controls::text_input(filter)
             .id(id)
-            .font(font(BODY, false))
+            .font(ui_font(BODY, false))
             .text_color(colors.text)
             .hint_text(
                 egui::RichText::new(locale.text("sidebar-search"))
-                    .font(font(BODY, false))
+                    .font(ui_font(BODY, false))
                     .color(colors.muted),
             )
             .char_limit(128)
@@ -440,12 +447,12 @@ impl Tree<'_> {
             ui.set_max_width(320.0);
             ui.label(
                 egui::RichText::new(&profile.name)
-                    .font(font(BODY, true))
+                    .font(ui_font(BODY, true))
                     .color(self.colors.text),
             );
             ui.label(
                 egui::RichText::new(&row.server.details)
-                    .font(font(CAPTION, false))
+                    .font(ui_font(CAPTION, false))
                     .color(self.colors.muted),
             );
             if !self.can_connect {
@@ -649,17 +656,6 @@ fn rail_card(rect: Rect, size: f32) -> Rect {
     Rect::from_center_size(rect.center(), vec2(size.min(rect.width()), size))
 }
 
-pub(super) fn font(size: f32, bold: bool) -> FontId {
-    FontId::new(
-        size,
-        if bold {
-            FontFamily::Name("AxSSH bold".into())
-        } else {
-            FontFamily::Proportional
-        },
-    )
-}
-
 fn text(
     ui: &Ui,
     rect: Rect,
@@ -672,7 +668,8 @@ fn text(
     if rect.width() <= 0.0 {
         return;
     }
-    let mut job = egui::text::LayoutJob::simple_singleline(value.into(), font(size, bold), color);
+    let mut job =
+        egui::text::LayoutJob::simple_singleline(value.into(), ui_font(size, bold), color);
     job.wrap.max_width = rect.width();
     job.wrap.max_rows = 1;
     job.wrap.break_anywhere = true;

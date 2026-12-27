@@ -82,6 +82,8 @@ The egui sidebar uses the shared icon catalog and saved icon preferences. It sho
 
 The macOS system menu and the in-window menu share actions and shortcut bindings for sessions, editing, the sidebar, and tabs. Terminal copy and paste follow their own bindings, and text fields use platform editing shortcuts.
 
+The egui interface uses a bundled proportional font with localized fallbacks. The local shell card wraps its description. Icons align to physical pixel edges at the window's current display scale.
+
 - Finish migrating application shortcuts, About, and diagnostics. Use the 12 bundled Fluent catalogs for new controls and presentation notices as workflows are migrated. Menus, tabs, the sidebar, terminal context menus, and SFTP browser and transfer controls already use them. Complete system icons, connection latency, keyboard navigation, and accessible labels in the sidebar and tabs.
 - Migrate desktop notification effects, clipboard authorization and confirmation, and file receipt for existing OSC extensions. Complete clipboard image attachments and the SSH microphone bridge. Reuse platform permissions, rate limits, attachment size bounds, and resource cleanup.
 

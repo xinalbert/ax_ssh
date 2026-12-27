@@ -1,5 +1,53 @@
 use super::*;
 
+#[test]
+fn local_shell_card_wraps_the_full_description_in_a_narrow_sidebar() {
+    use super::super::{configure_style, i18n::Localizer};
+    use axssh_config::config::AppSettings;
+    use std::sync::Arc;
+
+    let ctx = egui::Context::default();
+    let settings = AppSettings::default();
+    configure_style(&ctx, &settings);
+    let locale = Arc::new(Localizer::new("de").unwrap());
+    Arc::clone(&locale).install(&ctx);
+    let colors = Colors::new(&settings.appearance.theme.light_palette());
+    let icons = Icons::new(false);
+    let description = locale.text("sidebar-local-description");
+    let mut input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(
+                f32::from(MIN_SIDEBAR_WIDTH) - 2.0 * f32::from(SIDE_PADDING),
+                180.0,
+            ),
+        )),
+        ..Default::default()
+    };
+    input
+        .viewports
+        .get_mut(&input.viewport_id)
+        .unwrap()
+        .native_pixels_per_point = Some(1.25);
+    let mut output = ctx.run_ui(input, |ui| {
+        rows::local_shell(ui, &colors, &icons, None, false, true);
+    });
+    output.textures_delta.clear();
+    let (text, clip) = output
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.text() == description => {
+                Some((text, shape.clip_rect))
+            }
+            _ => None,
+        })
+        .unwrap();
+    assert!(text.galley.rows.len() > 1);
+    assert!(!text.galley.elided);
+    assert!(clip.contains_rect(text.visual_bounding_rect()));
+}
+
 fn sidebar_with_profiles() -> (Sidebar, Uuid, Uuid) {
     let mut first = SessionProfile::new("Database", "192.168.1.202", "alice");
     first.group_name = "Production".into();
@@ -406,13 +454,17 @@ fn sidebar_tab_buttons_fit_and_route_actions_in_both_modes() {
             let group = bounds(&accessibility, "Collapse Ungrouped group");
             let shell = bounds(&accessibility, "Open local shell");
             assert_eq!(shell.y0, 41.0);
-            assert_eq!(shell.y1 - shell.y0, 46.0);
+            assert!(shell.y1 - shell.y0 > 46.0);
             assert_eq!(group.y0 - shell.y1, 33.0);
             assert_eq!(group.y1 - group.y0, 28.0);
             assert_eq!(connect.x0 - group.x0, 43.0);
             assert_eq!(connect.y0 - group.y1, 1.0);
             assert_eq!(connect.y1 - connect.y0, 26.0);
             assert_eq!(select.y1 - select.y0, 28.0);
+            assert!(matches!(
+                click(&mut frame, center(shell), primary).0,
+                Some(Action::LocalShell)
+            ));
         }
         assert!(matches!(
             click(&mut frame, center(connect), primary).0,

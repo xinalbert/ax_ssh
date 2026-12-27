@@ -300,6 +300,9 @@ the license and attribution for the font and the icon sets in the subset.
 AxSSH Hangul Fallback derives from Noto Sans KR under the SIL Open Font
 License 1.1. The notice is in `assets/fonts/LICENSE-NotoSansKR.txt`.
 
+The egui interface embeds Inter Variable under the SIL Open Font License 1.1.
+Copyright 2016 The Inter Project Authors. See `assets/fonts/LICENSE-Inter.txt`.
+
 The egui terminal also bundles the following fonts under the SIL Open Font
 License 1.1. The renamed subsets retain their upstream copyright records.
 
