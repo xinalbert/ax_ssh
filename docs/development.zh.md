@@ -52,8 +52,8 @@ Rust 最低版本为 1.95。CPAL 保持 0.17.3，以支持 macOS 11。
 ## 常用命令
 
 本地构建和性能测试使用[仓库约束](../AGENTS.md#local-temporary-files-and-build-outputs)指定的外接盘路径。
-如果 `/Volumes/albert_xin/dev-data/` 不存在，临时工作回退到仓库根目录下由 Git 忽略的
-`temp/`。外接盘未挂载时，暂停大型构建和依赖安装。
+如果 `/Volumes/albert_xin/dev-data/` 不存在，临时工作和大型构建均使用仓库根目录下由 Git 忽略的
+`temp/`。将 `TMPDIR` 和此工作副本专用的绝对 `CARGO_TARGET_DIR` 设在该目录下，并复用已有的依赖缓存。
 
 ```bash
 cargo run --locked

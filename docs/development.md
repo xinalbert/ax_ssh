@@ -61,9 +61,10 @@ clipboard behavior still require native platform verification.
 
 For local builds and performance runs, use the external storage paths in
 [the repository instructions](../AGENTS.md#local-temporary-files-and-build-outputs).
-If `/Volumes/albert_xin/dev-data/` is absent, temporary work falls back to the
-Git-ignored `temp/` directory at the repository root. If the volume is unmounted,
-pause large builds and dependency installation.
+If `/Volumes/albert_xin/dev-data/` is absent, use the Git-ignored `temp/`
+directory at the repository root, including for large builds. Set `TMPDIR` and
+an absolute, checkout-specific `CARGO_TARGET_DIR` under that directory and reuse
+the existing dependency cache.
 
 ```bash
 cargo run --locked

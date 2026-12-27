@@ -130,8 +130,9 @@ worker-owned Tokio receivers, locks, or unbounded terminal buffers to views.
   is on an external volume. For a checkout on the internal drive, set an
   absolute, checkout-specific `CARGO_TARGET_DIR` under the selected storage
   root.
-- If `/Volumes/albert_xin` is unmounted, pause large builds and dependency
-  installation. Use the repository's `temp/` for other temporary work.
+- If `/Volumes/albert_xin` is unmounted, use the repository's `temp/` for
+  temporary work, including large builds. Keep build outputs and installation
+  scratch files there, and reuse existing dependency caches.
 - When a temporary build finishes, clean up only the reproducible outputs
   created by that run. Keep pre-existing files and shared build caches.
 

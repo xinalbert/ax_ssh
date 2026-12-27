@@ -81,12 +81,10 @@ benches only when they are maintained as real Cargo targets.
   paths as well as success paths.
 - Use deterministic fixtures; do not weaken host-key checks or embed secrets.
 - Review Cargo metadata after target, feature, dependency, or workspace changes.
-- If the external build volume is unavailable, use bounded verification with
-  the existing artifacts and repository `temp/`, following `AGENTS.md`.
-  Check the toolchain and resolved dependency versions before reusing artifacts.
-  Production artifacts can lack Cargo's dev dependencies and test features,
-  such as Tokio's `test-util`. Record the actual targets, features, and tests
-  checked, and keep the full Cargo gates pending.
+- If the external build volume is unavailable, put `TMPDIR` and the absolute,
+  checkout-specific `CARGO_TARGET_DIR` under the repository's `temp/`, following
+  `AGENTS.md`. Run the same applicable build and verification gates. Check the
+  toolchain, resolved versions, and test features before reusing artifacts.
 
 ## Official Sources
 
