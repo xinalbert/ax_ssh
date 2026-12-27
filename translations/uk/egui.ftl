@@ -183,6 +183,10 @@ shortcut-sidebar-menu = Відкрити контекстне меню бічн�
 
 ## Workspace interface
 
+window-maximize = Розгорнути вікно
+window-restore = Відновити розмір вікна
+window-close = Закрити вікно
+
 menu-file = Файл
 menu-edit = Редагувати
 menu-view = Вигляд

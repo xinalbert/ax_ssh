@@ -183,6 +183,10 @@ shortcut-sidebar-menu = Open Sidebar Context Menu
 
 ## Workspace interface
 
+window-maximize = Maximize window
+window-restore = Restore window
+window-close = Close window
+
 menu-file = File
 menu-edit = Edit
 menu-view = View

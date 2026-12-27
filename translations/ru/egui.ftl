@@ -183,6 +183,10 @@ shortcut-sidebar-menu = Открыть контекстное меню боко�
 
 ## Workspace interface
 
+window-maximize = Развернуть окно
+window-restore = Восстановить размер окна
+window-close = Закрыть окно
+
 menu-file = Файл
 menu-edit = Изменить
 menu-view = Вид

@@ -183,6 +183,10 @@ shortcut-sidebar-menu = 사이드바 컨텍스트 메뉴 열기
 
 ## Workspace interface
 
+window-maximize = 창 최대화
+window-restore = 창 원래 크기로 복원
+window-close = 창 닫기
+
 menu-file = 파일
 menu-edit = 편집
 menu-view = 보기

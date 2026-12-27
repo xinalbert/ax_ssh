@@ -183,6 +183,10 @@ shortcut-sidebar-menu = Abrir o menu de contexto da barra lateral
 
 ## Workspace interface
 
+window-maximize = Maximizar janela
+window-restore = Restaurar janela
+window-close = Fechar janela
+
 menu-file = Arquivo
 menu-edit = Editar
 menu-view = Exibir

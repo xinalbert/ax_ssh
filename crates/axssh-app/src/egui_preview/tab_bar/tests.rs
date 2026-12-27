@@ -6,6 +6,76 @@ use super::*;
 const TAB_WIDTH: u16 = 172;
 
 #[test]
+fn typical_connected_title_fits_at_fractional_display_scales() {
+    let mut preview = Preview::new(&SessionStore::default());
+    let mut entries = tabs(2);
+    entries[0].title = "Build gateway".into();
+    entries[1].state = Some(State::Connecting);
+    for scale in [1.0, 1.25, 1.5, 2.0] {
+        let mut input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(520.0, 360.0))),
+            ..Default::default()
+        };
+        input
+            .viewports
+            .get_mut(&input.viewport_id)
+            .unwrap()
+            .native_pixels_per_point = Some(scale);
+        let mut output = preview.context.run_ui(input, |ui| {
+            preview.bar.show(
+                ui,
+                &entries,
+                &preview.sidebar,
+                Options {
+                    palette: &preview.palette,
+                    active: Some(1),
+                    width: TAB_WIDTH,
+                    reveal_active: true,
+                    can_open: true,
+                    can_detach: true,
+                    split: Some(true),
+                },
+            );
+        });
+        output.textures_delta.clear();
+        let status_dots: Vec<_> = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Circle(circle) if circle.radius == TAB_STATUS_RADIUS => Some(circle),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(status_dots.len(), 1);
+        for (entry, elided) in entries.iter().zip([false, true]) {
+            let (galley, clip) = output
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) if text.galley.text() == entry.title() => {
+                        Some((&text.galley, shape.clip_rect))
+                    }
+                    _ => None,
+                })
+                .unwrap();
+            assert_eq!(galley.pixels_per_point, scale);
+            assert_eq!(
+                galley.elided,
+                elided,
+                "{} at {scale}, available width {}",
+                entry.title(),
+                clip.width()
+            );
+            if matches!(entry.state, Some(State::Connected)) {
+                let dot = status_dots[0];
+                assert!(dot.center.x - dot.radius >= clip.right() + TAB_CONTENT_GAP);
+                assert_eq!(dot.center.y, clip.center().y);
+            }
+        }
+    }
+}
+
+#[test]
 fn rtt_status_uses_the_slint_bands_and_stale_text_replaces_the_reading() {
     let preview = Preview::new(&SessionStore::default());
     let colors = Colors::new(&preview.palette, egui::Theme::Dark);
@@ -154,40 +224,69 @@ fn detached_title_bar_keeps_controls_outside_the_window_drag_region() {
                 assert_eq!(ui.available_rect_before_wrap().top(), HEIGHT);
             },
         );
-        let drag = output.viewport_output[&egui::ViewportId::ROOT]
-            .commands
-            .contains(&egui::ViewportCommand::StartDrag);
         output.textures_delta.clear();
-        (action, drag)
+        let mut commands = output
+            .viewport_output
+            .remove(&egui::ViewportId::ROOT)
+            .unwrap()
+            .commands;
+        commands.retain(|command| !matches!(command, egui::ViewportCommand::SetTheme(_)));
+        (action, commands)
     };
-    let click = |split, point, action| {
-        assert_eq!(frame(split, vec![]), (None, false));
+    let click = |split, point, action, commands: Vec<egui::ViewportCommand>| {
+        assert_eq!(frame(split, vec![]), (None, vec![]));
         assert_eq!(
             frame(
                 split,
                 vec![Event::PointerMoved(point), primary(point, true)]
             ),
-            (None, false)
+            (None, vec![])
         );
-        assert_eq!(frame(split, vec![primary(point, false)]), (action, false));
+        assert_eq!(
+            frame(split, vec![primary(point, false)]),
+            (action, commands)
+        );
     };
     let y = HEIGHT * 0.5;
     let right = bounds.right();
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    let right = {
+        use super::super::desktop_titlebar::CONTROL_WIDTH;
+        for (index, cmd) in [
+            egui::ViewportCommand::Minimized(true),
+            egui::ViewportCommand::Maximized(true),
+            egui::ViewportCommand::Close,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            click(
+                Some(true),
+                pos2(right - CONTROL_WIDTH * (2.5 - index as f32), y),
+                None,
+                vec![cmd],
+            );
+        }
+        right - 3.0 * CONTROL_WIDTH
+    };
     click(
         Some(true),
         pos2(right - SPLIT_BUTTON_WIDTH * 2.5, y),
         Some(DetachedAction::Split(Direction::Right)),
+        vec![],
     );
     let previous_split = pos2(right - SPLIT_BUTTON_WIDTH * 1.5, y);
     click(
         Some(true),
         previous_split,
         Some(DetachedAction::Split(Direction::Down)),
+        vec![],
     );
     click(
         None,
         pos2(right - SPLIT_BUTTON_WIDTH * 0.5, y),
         Some(DetachedAction::Return),
+        vec![],
     );
     assert_eq!(
         frame(
@@ -197,7 +296,14 @@ fn detached_title_bar_keeps_controls_outside_the_window_drag_region() {
                 primary(previous_split, true)
             ]
         ),
-        (None, cfg!(target_os = "macos"))
+        (
+            None,
+            if cfg!(target_os = "macos") {
+                vec![egui::ViewportCommand::StartDrag]
+            } else {
+                vec![]
+            }
+        )
     );
 }
 
@@ -207,7 +313,7 @@ fn detach_button_clicks_without_reordering_or_moving_the_window() {
     let mut tabs = tabs(2);
     tabs[1].detachable = false;
     let first = pos2(
-        LEADING + f32::from(TAB_WIDTH) - 14.0 - WINDOW_BUTTON_OFFSET,
+        LEADING + f32::from(TAB_WIDTH) - CLOSE_WIDTH / 2.0 - WINDOW_BUTTON_OFFSET,
         15.0,
     );
     let second = first + vec2(f32::from(TAB_WIDTH), 0.0);

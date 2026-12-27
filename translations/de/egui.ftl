@@ -183,6 +183,10 @@ shortcut-sidebar-menu = Kontextmenü der Seitenleiste öffnen
 
 ## Workspace interface
 
+window-maximize = Fenster maximieren
+window-restore = Fenster wiederherstellen
+window-close = Fenster schließen
+
 menu-file = Datei
 menu-edit = Bearbeiten
 menu-view = Ansicht

@@ -183,6 +183,10 @@ shortcut-sidebar-menu = 打开侧栏右键菜单
 
 ## Workspace interface
 
+window-maximize = 最大化窗口
+window-restore = 还原窗口
+window-close = 关闭窗口
+
 menu-file = 文件
 menu-edit = 编辑
 menu-view = 视图

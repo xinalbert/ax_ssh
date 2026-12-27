@@ -183,6 +183,10 @@ shortcut-sidebar-menu = 開啟側欄快顯選單
 
 ## Workspace interface
 
+window-maximize = 最大化視窗
+window-restore = 還原視窗
+window-close = 關閉視窗
+
 menu-file = 檔案
 menu-edit = 編輯
 menu-view = 檢視

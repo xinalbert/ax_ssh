@@ -19,6 +19,7 @@
 ## 当前状态
 
 - `egui` 分支以当前 Slint 工作区为对照开展独立原型。第一阶段覆盖工作区布局和本地 PTY，使用现有颜色、终端模型和传输 worker。 [运行命令与范围](../development.zh.md#egui-工作区预览)
+- egui 已调整 Linux 与 Windows 共用的菜单、标签栏及侧栏字体和布局。跨 DPI 显示器切换和视觉效果待原生验收。 [实施记录](changes/2026/12.md#2026-12-27-egui-桌面字体缩放和导航布局)
 - egui 已接入本地与 SSH 窗格的剪贴板图片粘贴，原生窗口和真实 Codex 识别待验收。 [协议迁移计划](../egui-migration/terminal-protocols.zh.md)
 - 项目技能已更名为 `ax-ssh-rust-egui`，保留 Slint 发布兼容参考。 [技能更新](changes/2026/12.md#2026-12-27-项目技能更名)
 - egui 框线使用物理像素对齐，修复部分 ZWJ 序列推移后续列的问题。用户提供的新版截图中五组框线均已对齐。 [实施记录](changes/2026/12.md#2026-12-27-egui-框线与组合-emoji)

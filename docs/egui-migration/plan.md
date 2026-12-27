@@ -82,7 +82,9 @@ The egui sidebar uses the shared icon catalog and saved icon preferences. It sho
 
 The macOS system menu and the in-window menu share actions and shortcut bindings for sessions, editing, the sidebar, and tabs. Terminal copy and paste follow their own bindings, and text fields use platform editing shortcuts.
 
-The egui interface uses a bundled proportional font with localized fallbacks. The local shell card wraps its description. Icons align to physical pixel edges at the window's current display scale.
+The egui interface uses a bundled proportional font with localized fallbacks. Linux and Windows share the in-window menu and its control spacing. The tab bar fits more of each title within the configured width and shows long titles on hover. The local shell card wraps its description. Icons align to physical pixel edges at the window's current display scale.
+
+On Linux and Windows, the main window places the menu and window buttons in one title bar. Drag its empty space to move the window, double-click to maximize or restore, and drag the edges or corners to resize. Detached sessions put their title, split controls, return button, and window buttons in one row. Closing the detached window returns the live session to the main workspace. On every platform, the tab bar places the connection status dot after the title, with separate space for the icon and tab number.
 
 - Finish migrating application shortcuts, About, and diagnostics. Use the 12 bundled Fluent catalogs for new controls and presentation notices as workflows are migrated. Menus, tabs, the sidebar, terminal context menus, and SFTP browser and transfer controls already use them. Complete system icons, connection latency, keyboard navigation, and accessible labels in the sidebar and tabs.
 - Migrate desktop notification effects, clipboard authorization and confirmation, and file receipt for existing OSC extensions. Complete clipboard image attachments and the SSH microphone bridge. Reuse platform permissions, rate limits, attachment size bounds, and resource cleanup.

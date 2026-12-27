@@ -183,6 +183,10 @@ shortcut-sidebar-menu = サイドバーのコンテキストメニューを開�
 
 ## Workspace interface
 
+window-maximize = ウィンドウを最大化
+window-restore = ウィンドウのサイズを元に戻す
+window-close = ウィンドウを閉じる
+
 menu-file = ファイル
 menu-edit = 編集
 menu-view = 表示

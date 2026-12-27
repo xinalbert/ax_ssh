@@ -26,15 +26,17 @@ mod picker;
 #[cfg(test)]
 mod tests;
 
-const HEIGHT: f32 = 32.0;
-const CLOSE_WIDTH: f32 = 20.0;
-const WINDOW_BUTTON_OFFSET: f32 = 24.0;
+const HEIGHT: f32 = 34.0;
+const CLOSE_WIDTH: f32 = 18.0;
+const WINDOW_BUTTON_OFFSET: f32 = CLOSE_WIDTH;
 const TRAFFIC_LIGHTS: f32 = if cfg!(target_os = "macos") { 72.0 } else { 0.0 };
 const LEADING: f32 = if cfg!(target_os = "macos") { 80.0 } else { 0.0 };
 const TRAILING: f32 = 36.0;
 const SPLIT_BUTTON_WIDTH: f32 = 28.0;
 const SPLIT_CONTROLS_WIDTH: f32 = 2.0 * SPLIT_BUTTON_WIDTH;
 const DETACH_DISTANCE: f32 = 12.0;
+const TAB_STATUS_RADIUS: f32 = 3.5;
+const TAB_CONTENT_GAP: f32 = 4.0;
 
 pub(super) fn window_options() -> egui::ViewportBuilder {
     let viewport = egui::ViewportBuilder::default()
@@ -47,6 +49,8 @@ pub(super) fn window_options() -> egui::ViewportBuilder {
         .with_titlebar_shown(false)
         .with_title_shown(false)
         .with_movable_by_background(false);
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    let viewport = viewport.with_decorations(false);
     viewport
 }
 
@@ -419,12 +423,10 @@ pub(super) fn detached_title_bar(
     can_return: bool,
 ) -> Option<DetachedAction> {
     let colors = Colors::new(palette, ui.ctx().theme());
-    let background = if cfg!(target_os = "macos") {
-        if split.is_some() {
-            color(&palette.terminal_background)
-        } else {
-            colors.background
-        }
+    let background = if cfg!(target_os = "macos") && split.is_some() {
+        color(&palette.terminal_background)
+    } else if cfg!(target_os = "macos") {
+        colors.background
     } else {
         colors.panel
     };
@@ -432,34 +434,38 @@ pub(super) fn detached_title_bar(
         .exact_size(HEIGHT)
         .frame(egui::Frame::new().fill(background))
         .show(ui, |ui| {
-            let bar = ui.allocate_space(vec2(ui.available_width(), HEIGHT)).1;
+            let row = ui.allocate_space(vec2(ui.available_width(), HEIGHT)).1;
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            let chrome = super::desktop_titlebar::Chrome::new(ui, row);
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            let bar = chrome.content();
+            #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+            let bar = row;
             let controls_width = SPLIT_BUTTON_WIDTH
                 + if split.is_some() {
                     SPLIT_CONTROLS_WIDTH
                 } else {
                     0.0
                 };
-            if cfg!(target_os = "macos") {
+            let caption =
                 paint_detached_title(ui, bar, &colors, title, icon, latency, controls_width);
-            } else {
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            {
                 ui.painter()
-                    .hline(bar.x_range(), bar.bottom() - 0.5, colors.divider);
-                if let Some(latency) = latency {
-                    let slot = Rect::from_min_size(bar.min, vec2(24.0, HEIGHT));
-                    ui.painter().circle_filled(
-                        slot.center(),
-                        3.5,
-                        colors.status_dot(Some(latency)),
-                    );
-                    let locale = Localizer::current(ui.ctx());
-                    ui.interact(
-                        slot,
-                        ui.scope_id().with("connection_latency"),
-                        Sense::hover(),
-                    )
-                    .on_hover_text(latency_text(&locale, latency));
-                }
+                    .hline(row.x_range(), row.bottom() - 0.5, colors.divider);
+                chrome.show(ui, palette, caption);
             }
+            #[cfg(target_os = "macos")]
+            if !ui.input(|input| input.viewport().fullscreen.unwrap_or(false))
+                && caption.width() > 0.0
+                && ui
+                    .interact(caption, ui.scope_id().with("drag"), Sense::drag())
+                    .drag_started_by(PointerButton::Primary)
+            {
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+            }
+            #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
+            let _ = caption;
             let return_rect = Rect::from_center_size(
                 pos2(bar.right() - SPLIT_BUTTON_WIDTH / 2.0, bar.center().y),
                 vec2(26.0, 26.0),
@@ -499,9 +505,17 @@ fn paint_detached_title(
     icon: &DetachedIcon,
     latency: Option<&ConnectionLatencySnapshot>,
     controls_width: f32,
-) {
+) -> Rect {
     let icon_slot = Rect::from_center_size(
-        pos2(bar.left() + TRAFFIC_LIGHTS + 8.0, bar.center().y),
+        pos2(
+            bar.left()
+                + if cfg!(target_os = "macos") {
+                    TRAFFIC_LIGHTS + 8.0
+                } else {
+                    16.0
+                },
+            bar.center().y,
+        ),
         egui::Vec2::splat(CONNECTION_ICON_SIZE),
     );
     if let Some(image) = &icon.image {
@@ -536,23 +550,21 @@ fn paint_detached_title(
     let grip = bar
         .with_min_x(info_slot.right() + 8.0)
         .with_max_x(bar.right() - controls_width);
-    let inset = (grip.left() - bar.left()).max(controls_width) + 8.0;
+    let bounds = if cfg!(target_os = "macos") {
+        let inset = (grip.left() - bar.left()).max(controls_width) + 8.0;
+        bar.shrink2(vec2(inset, 0.0))
+    } else {
+        grip.shrink2(vec2(8.0, 0.0))
+    };
     paint_text(
         ui.painter(),
-        bar.shrink2(vec2(inset, 0.0)),
+        bounds,
         title,
         ui_font(13.0, true),
         colors.text,
         Align2::CENTER_CENTER,
     );
-    if !ui.input(|input| input.viewport().fullscreen.unwrap_or(false))
-        && grip.width() > 0.0
-        && ui
-            .interact(grip, ui.scope_id().with("drag"), Sense::drag())
-            .drag_started_by(PointerButton::Primary)
-    {
-        ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
-    }
+    grip
 }
 
 fn paint_window_button(
@@ -709,8 +721,8 @@ struct TabRect {
 impl TabRect {
     fn new(rect: Rect, has_window_button: bool) -> Self {
         let close = Rect::from_center_size(
-            pos2(rect.right() - 14.0, rect.center().y - 1.0),
-            vec2(CLOSE_WIDTH, CLOSE_WIDTH),
+            pos2(rect.right() - CLOSE_WIDTH / 2.0, rect.center().y),
+            vec2(CLOSE_WIDTH, 20.0),
         );
         let window = has_window_button.then(|| close.translate(vec2(-WINDOW_BUTTON_OFFSET, 0.0)));
         Self {
@@ -769,41 +781,43 @@ impl TabRect {
         active: bool,
     ) {
         let ink = if active { colors.text } else { colors.muted };
-        let icon = self.body.min + vec2(16.0, 16.0);
+        let icon = pos2(self.body.left() + 12.0, self.body.center().y);
         if tab.state.is_some() {
             sidebar.paint_connection_icon(painter, icon, tab.icon, ink);
         } else {
             super::settings::paint_gear(painter, icon, ink);
         }
-        let order_x = self.body.left() + 48.0;
-        painter.text(
-            pos2(order_x, icon.y),
-            Align2::RIGHT_CENTER,
+        let order = painter.text(
+            pos2(
+                icon.x + CONNECTION_ICON_SIZE / 2.0 + TAB_CONTENT_GAP,
+                icon.y,
+            ),
+            Align2::LEFT_CENTER,
             index + 1,
             ui_font(11.0, true),
             colors.muted,
         );
-        let connected = matches!(tab.state, Some(State::Connected));
-        let right = self.body.right() - if connected { 15.0 } else { 4.0 };
+        let mut title_right = self.body.right() - 1.0;
+        if matches!(tab.state, Some(State::Connected)) {
+            painter.circle_filled(
+                pos2(title_right - TAB_STATUS_RADIUS, icon.y),
+                TAB_STATUS_RADIUS,
+                colors.status_dot(tab.latency.as_ref()),
+            );
+            title_right -= 2.0 * TAB_STATUS_RADIUS + TAB_CONTENT_GAP;
+        }
         let title = Rect::from_min_max(
-            pos2(order_x + 4.0, self.body.top()),
-            pos2(right, self.body.bottom()),
+            pos2(order.right() + TAB_CONTENT_GAP, self.body.top()),
+            pos2(title_right, self.body.bottom()),
         );
         paint_text(
             painter,
             title,
             tab.title(),
-            ui_font(12.0, active),
+            ui_font(13.0, active),
             ink,
             Align2::LEFT_CENTER,
         );
-        if connected {
-            painter.circle_filled(
-                pos2(self.body.right() - 7.5, self.body.top() + 7.5),
-                3.5,
-                colors.status_dot(tab.latency.as_ref()),
-            );
-        }
     }
 
     fn paint_close(&self, painter: &Painter, colors: &Colors, close: Option<&Response>) {

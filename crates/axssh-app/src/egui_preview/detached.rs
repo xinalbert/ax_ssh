@@ -196,7 +196,16 @@ impl Window {
         let native_menu = workspace.menu.has_native_menu();
         ctx.show_viewport_deferred(self.id, builder, move |ui, _| {
             let mut state = state.lock().unwrap_or_else(|error| error.into_inner());
-            state.show(ui, &appearance, &shortcuts, native_menu, can_split, &icon);
+            let show = |ui: &mut Ui| {
+                state.show(ui, &appearance, &shortcuts, native_menu, can_split, &icon);
+            };
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            super::desktop_titlebar::with_resize_border(ui, show);
+            #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+            {
+                let mut show = show;
+                show(ui);
+            }
         });
         if focus_on_open {
             ctx.send_viewport_cmd_to(self.id, egui::ViewportCommand::Focus);

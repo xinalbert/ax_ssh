@@ -22,6 +22,8 @@ use terminal::{TerminalView, render_settings};
 use terminal_fonts::configure_fonts;
 
 mod controls;
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
+mod desktop_titlebar;
 mod detached;
 mod forwarding;
 mod i18n;
@@ -892,6 +894,15 @@ impl eframe::App for Workspace {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        desktop_titlebar::with_resize_border(ui, |ui| self.show_workspace(ui));
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        self.show_workspace(ui);
+    }
+}
+
+impl Workspace {
+    fn show_workspace(&mut self, ui: &mut egui::Ui) {
         self.poll_saved_sessions(ui.ctx());
         self.poll_settings(ui.ctx());
         if !self.saved_sessions.dialog_open()

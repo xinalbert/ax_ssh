@@ -77,6 +77,12 @@ egui tree for duplicate font libraries before adapting Emoji shaping.
   edges between pixels even when its rectangle uses whole logical points.
   The sidebar icon regression checks the image mesh at 1×, 1.25×, 1.5×,
   and 2× without capturing screenshots.
+- Reserve borderless window resize grips in the existing root layout. A new
+  scope around the workspace changes panel and input IDs, including when
+  toggling maximize if the scope is conditional. Keep resize grips out of the
+  maximized and fullscreen layouts. The desktop title bar regressions check
+  root widget identities and resize command routing. End the egui drag when
+  passing it to the window manager, which may consume the pointer release.
 
 ## Terminal diagnostics
 

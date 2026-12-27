@@ -95,6 +95,43 @@ const SECTIONS: &[(&str, &[Command])] = &[
     ("menu-help", &[Shortcuts, About]),
 ];
 
+pub(super) const MENU_HEIGHT: f32 = 34.0;
+
+fn menu_bar_style(style: &mut egui::Style) {
+    egui::containers::menu::menu_style(style);
+    style.spacing.button_padding = egui::vec2(8.0, 3.0);
+    style.spacing.item_spacing.x = 2.0;
+    style.spacing.interact_size.y = MENU_HEIGHT - 8.0;
+}
+
+fn menu_popup_style(style: &mut egui::Style) {
+    egui::containers::menu::menu_style(style);
+    style.spacing.button_padding = egui::vec2(6.0, 3.0);
+    style.spacing.interact_size.y = 24.0;
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn menu_width(ui: &egui::Ui) -> f32 {
+    let locale = Localizer::current(ui.ctx());
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let mut style = (**ui.style()).clone();
+    menu_bar_style(&mut style);
+    SECTIONS
+        .iter()
+        .map(|(section, _)| {
+            let label = ui.painter().layout_no_wrap(
+                locale.text(section).into_owned(),
+                font.clone(),
+                egui::Color32::WHITE,
+            );
+            (label.size().x + 2.0 * style.spacing.button_padding.x)
+                .max(style.spacing.interact_size.x)
+                .ceil()
+        })
+        .sum::<f32>()
+        + style.spacing.item_spacing.x * (SECTIONS.len() - 1) as f32
+}
+
 impl Command {
     pub(super) fn message(self) -> &'static str {
         match self {
@@ -505,40 +542,60 @@ impl Menu {
         let locale = Localizer::current(ui.ctx());
         let mut picked = None;
         self.open_popup = None;
-        let bar = egui::MenuBar::new().ui(ui, |ui| {
-            for (section, commands) in SECTIONS {
-                let (button, popup) = egui::containers::menu::MenuButton::new(locale.text(section))
+        let bar = egui::ScrollArea::horizontal()
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                egui::MenuBar::new()
+                    .style(menu_bar_style)
+                    .config(egui::containers::menu::MenuConfig::new().style(menu_popup_style))
                     .ui(ui, |ui| {
-                        for &command in *commands {
-                            if command == WorkspaceRecent {
-                                if let Some(action) =
-                                    show_recent_menu(ui, &locale, availability, recent)
-                                {
-                                    picked = Some(action);
-                                }
-                                continue;
-                            }
-                            let mut button = egui::Button::new(locale.text(command.message()));
-                            if let Some(shortcut) = availability.shortcut(command, settings) {
-                                button = button.shortcut_text(ui.ctx().format_shortcut(&shortcut));
-                            }
-                            if ui
-                                .add_enabled(availability.allows(command), button)
-                                .clicked()
-                            {
-                                picked = Some(MenuAction::Command(command));
-                                ui.close();
+                        for (section, commands) in SECTIONS {
+                            let (button, popup) = egui::containers::menu::MenuButton::new(
+                                locale.text(section),
+                            )
+                            .ui(ui, |ui| {
+                                show_section(ui, &locale, commands, settings, availability, recent)
+                            });
+                            if let Some(popup) = popup {
+                                self.open_popup = Some(egui::Popup::default_response_id(&button));
+                                picked = popup.inner.or(picked.take());
                             }
                         }
                     });
-                if popup.is_some() {
-                    self.open_popup = Some(egui::Popup::default_response_id(&button));
-                }
-            }
-        });
-        self.bar_rect = Some(bar.response.rect);
+            });
+        self.bar_rect = Some(bar.inner_rect);
         picked
     }
+}
+
+fn show_section(
+    ui: &mut egui::Ui,
+    locale: &Localizer,
+    commands: &[Command],
+    settings: &ShortcutSettings,
+    availability: Availability,
+    recent: &[String],
+) -> Option<MenuAction> {
+    for &command in commands {
+        if command == WorkspaceRecent {
+            if let Some(action) = show_recent_menu(ui, locale, availability, recent) {
+                return Some(action);
+            }
+            continue;
+        }
+        let mut button = egui::Button::new(locale.text(command.message()));
+        if let Some(shortcut) = availability.shortcut(command, settings) {
+            button = button.shortcut_text(ui.ctx().format_shortcut(&shortcut));
+        }
+        if ui
+            .add_enabled(availability.allows(command), button)
+            .clicked()
+        {
+            ui.close();
+            return Some(MenuAction::Command(command));
+        }
+    }
+    None
 }
 
 fn show_recent_menu(
@@ -652,21 +709,29 @@ impl super::Workspace {
         if !native {
             let focus = self.menu.focus(ui.ctx());
             let availability = self.menu_availability(ui.ctx(), focus);
-            let clicked = egui::Panel::top("workspace_menu")
-                .exact_size(28.0)
-                .frame(
-                    egui::Frame::new()
-                        .fill(super::color(&palette.panel))
-                        .inner_margin(egui::Margin::symmetric(8, 2)),
+            let menu = |ui: &mut egui::Ui| {
+                self.menu.show(
+                    ui,
+                    &self.settings.shortcuts,
+                    availability,
+                    self.workspace_files.recent_paths(),
                 )
+            };
+            let frame = egui::Frame::new().fill(super::color(&palette.panel));
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            let clicked = egui::Panel::top("workspace_menu")
+                .exact_size(MENU_HEIGHT)
+                .frame(frame)
                 .show(ui, |ui| {
-                    self.menu.show(
-                        ui,
-                        &self.settings.shortcuts,
-                        availability,
-                        self.workspace_files.recent_paths(),
-                    )
+                    let width = menu_width(ui);
+                    super::desktop_titlebar::show(ui, palette, width, menu)
                 })
+                .inner;
+            #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+            let clicked = egui::Panel::top("workspace_menu")
+                .exact_size(MENU_HEIGHT)
+                .frame(frame.inner_margin(egui::Margin::symmetric(8, 4)))
+                .show(ui, menu)
                 .inner;
             if let Some(action) = clicked {
                 self.activate_menu_action(ui.ctx(), focus, action);
