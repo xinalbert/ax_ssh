@@ -42,8 +42,13 @@ impl GlyphPaths {
             self.opacity = 1.0;
             return true;
         }
-        if let Some(edges) = double_box_edges(character) {
-            append_double_box(&mut self.light, x as i32, edges);
+        if double_box(character, |points| {
+            for (i, &(px, py)) in points.iter().enumerate() {
+                let command = if i == 0 { 'M' } else { 'L' };
+                let result = write!(self.light, "{command} {} {py} ", x as i32 + px);
+                debug_assert!(result.is_ok());
+            }
+        }) {
             self.opacity = 1.0;
             return true;
         }
@@ -85,37 +90,25 @@ impl GlyphPaths {
             self.opacity = 1.0;
             return true;
         }
-        let mut rect = |left: usize, top: usize, width: usize, height: usize| {
-            // Formatting into an owned String cannot fail.
-            self.fill.push_str(&format!(
-                "M {} {} h {} v {} h -{} Z ",
-                x + left,
-                top,
-                width,
-                height,
-                width
-            ));
-        };
+        if block_rects(
+            character,
+            |left: usize, top: usize, width: usize, height: usize| {
+                // Formatting into an owned String cannot fail.
+                self.fill.push_str(&format!(
+                    "M {} {} h {} v {} h -{} Z ",
+                    x + left,
+                    top,
+                    width,
+                    height,
+                    width
+                ));
+            },
+        ) {
+            self.opacity = block_opacity(character);
+            return true;
+        }
+
         match character as u32 {
-            0x2580 => rect(0, 0, 128, 64),
-            0x2581..=0x2588 => {
-                let height = (character as usize - 0x2580) * 128 / 8;
-                rect(0, 128 - height, 128, height);
-            }
-            0x2589..=0x258f => rect(0, 0, (0x2590 - character as usize) * 128 / 8, 128),
-            0x2590 => rect(64, 0, 64, 128),
-            0x2591..=0x2593 => rect(0, 0, 128, 128),
-            0x2594 => rect(0, 0, 128, 128 / 8),
-            0x2595 => rect(128 - 128 / 8, 0, 128 / 8, 128),
-            0x2596..=0x259f => {
-                let masks = [4_u8, 8, 1, 13, 9, 7, 11, 2, 6, 14];
-                let mask = masks[character as usize - 0x2596];
-                for bit in 0..4 {
-                    if mask & (1 << bit) != 0 {
-                        rect((bit % 2) * 64, (bit / 2) * 64, 64, 64);
-                    }
-                }
-            }
             0xe0b0 => self
                 .fill
                 .push_str(&format!("M {x} 0 l 128 64 l -128 64 Z ")),
@@ -150,12 +143,7 @@ impl GlyphPaths {
             )),
             _ => return false,
         }
-        self.opacity = match character {
-            '░' => 0.25,
-            '▒' => 0.5,
-            '▓' => 0.75,
-            _ => 1.0,
-        };
+        self.opacity = 1.0;
         true
     }
 
@@ -482,7 +470,48 @@ fn append_dashed_box(target: &mut String, x: i32, count: i32, vertical: bool, he
     }
 }
 
-fn append_double_box(target: &mut String, x: i32, edges: [u8; 4]) {
+pub(crate) fn block_opacity(character: char) -> f32 {
+    match character {
+        '░' => 0.25,
+        '▒' => 0.5,
+        '▓' => 0.75,
+        _ => 1.0,
+    }
+}
+
+pub(crate) fn block_rects(
+    character: char,
+    mut rect: impl FnMut(usize, usize, usize, usize),
+) -> bool {
+    match character as u32 {
+        0x2580 => rect(0, 0, 128, 64),
+        0x2581..=0x2588 => {
+            let height = (character as usize - 0x2580) * 128 / 8;
+            rect(0, 128 - height, 128, height);
+        }
+        0x2589..=0x258f => rect(0, 0, (0x2590 - character as usize) * 128 / 8, 128),
+        0x2590 => rect(64, 0, 64, 128),
+        0x2591..=0x2593 => rect(0, 0, 128, 128),
+        0x2594 => rect(0, 0, 128, 128 / 8),
+        0x2595 => rect(128 - 128 / 8, 0, 128 / 8, 128),
+        0x2596..=0x259f => {
+            let masks = [4_u8, 8, 1, 13, 9, 7, 11, 2, 6, 14];
+            let mask = masks[character as usize - 0x2596];
+            for bit in 0..4 {
+                if mask & (1 << bit) != 0 {
+                    rect((bit % 2) * 64, (bit / 2) * 64, 64, 64);
+                }
+            }
+        }
+        _ => return false,
+    }
+    true
+}
+
+pub(crate) fn double_box(character: char, mut path: impl FnMut(&[(i32, i32)])) -> bool {
+    let Some(edges) = double_box_edges(character) else {
+        return false;
+    };
     // Clockwise from up, with the counterclockwise rail first on each edge.
     // A terminal cell is taller than it is wide, so use a smaller Y offset.
     let rails = [
@@ -498,13 +527,13 @@ fn append_double_box(target: &mut String, x: i32, edges: [u8; 4]) {
         (0, 64, 48, 64),
     ];
     let Some(mut previous) = edges.iter().rposition(|&edge| edge == 2) else {
-        return;
+        return false;
     };
     for (side, edge) in edges.into_iter().enumerate() {
         if edge == 1 {
             // A single branch stops at the nearest rail.
             let (from_x, from_y, to_x, to_y) = single[side];
-            line(target, x + from_x, from_y, x + to_x, to_y);
+            path(&[(from_x, from_y), (to_x, to_y)]);
         } else if edge == 2 {
             let (from_x, from_y) = rails[previous][1];
             let (to_x, to_y) = rails[side][0];
@@ -520,35 +549,26 @@ fn append_double_box(target: &mut String, x: i32, edges: [u8; 4]) {
                 } else {
                     (64, to_y)
                 };
-                let result = write!(
-                    target,
-                    "M {} {from_y} L {} {join_y} L {} {exit_y} L {} {to_y} ",
-                    x + from_x,
-                    x + join_x,
-                    x + exit_x,
-                    x + to_x
-                );
-                debug_assert!(result.is_ok());
+                path(&[
+                    (from_x, from_y),
+                    (join_x, join_y),
+                    (exit_x, exit_y),
+                    (to_x, to_y),
+                ]);
             } else if from_x == to_x || from_y == to_y {
-                line(target, x + from_x, from_y, x + to_x, to_y);
+                path(&[(from_x, from_y), (to_x, to_y)]);
             } else {
                 let (bend_x, bend_y) = if previous % 2 == 0 {
                     (from_x, to_y)
                 } else {
                     (to_x, from_y)
                 };
-                let result = write!(
-                    target,
-                    "M {} {from_y} L {} {bend_y} L {} {to_y} ",
-                    x + from_x,
-                    x + bend_x,
-                    x + to_x
-                );
-                debug_assert!(result.is_ok());
+                path(&[(from_x, from_y), (bend_x, bend_y), (to_x, to_y)]);
             }
             previous = side;
         }
     }
+    true
 }
 
 fn double_box_edges(character: char) -> Option<[u8; 4]> {
@@ -587,7 +607,7 @@ fn double_box_edges(character: char) -> Option<[u8; 4]> {
     })
 }
 
-fn box_edges(character: char) -> Option<u8> {
+pub(crate) fn box_edges(character: char) -> Option<u8> {
     // Two bits per edge: left, right, up, down. 1=light, 2=heavy.
     let edges = match character {
         '─' => [1, 1, 0, 0],

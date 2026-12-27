@@ -255,6 +255,21 @@ fn hyperlink_hit_spans_use_ids_and_reject_oversized_uris() {
 }
 
 #[test]
+fn emoji_with_text_default_zwj_components_keep_the_tmux_border_column() {
+    let text = "👨‍💻 👩‍💻 🧑‍🚀 👨‍👩‍👧‍👦 🏳️‍🌈 🏳️‍⚧️ 🐦‍🔥 🙂‍↔️ 🙂‍↕️";
+    for split in 0..=text.len() {
+        let mut terminal = TerminalModel::new(80, 3, 10);
+        terminal.process(&text.as_bytes()[..split]);
+        terminal.snapshot();
+        terminal.process(&text.as_bytes()[split..]);
+        assert_eq!(terminal.snapshot().cursor_column, 26, "split {split}");
+        terminal.process("│".as_bytes());
+        assert_eq!(terminal.selection_text(0, 0, 0, 25), text);
+        assert_eq!(terminal.selection_text(0, 26, 0, 26), "│");
+    }
+}
+
+#[test]
 fn unicode_graphemes_share_grid_cells_across_every_byte_split() {
     let text = "A👩\u{200d}💻👋🏽🇨🇳🇺🇸1\u{fe0f}\u{20e3}♥\u{fe0f}♥\u{fe0e}Z";
     let expected = [

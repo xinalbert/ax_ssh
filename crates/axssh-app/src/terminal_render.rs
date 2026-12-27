@@ -10,7 +10,7 @@ use axssh_terminal::terminal::{
     TerminalStyledLine, TerminalStyledRun, TerminalUnderlineStyle,
 };
 
-mod geometry;
+pub(super) mod geometry;
 mod highlighting;
 mod typography;
 

@@ -21,6 +21,7 @@ use super::sidebar::State;
 use super::ssh_prompt::ConnectionPrompt;
 use super::{TERMINAL_BOLD_FONT, TERMINAL_EMOJI_FONT, TERMINAL_FONT, forwarding, remote_command};
 
+mod box_drawing;
 pub(super) mod emoji;
 mod mouse;
 
@@ -830,6 +831,9 @@ impl TerminalView {
                     continue;
                 }
                 let cell = grid.cell(row, run.column, run.cells);
+                if run.text_size == 0 && box_drawing::paint(painter, grid, row, run) {
+                    continue;
+                }
                 let mut font = font.clone();
                 if run.font_role == FontRole::Emoji {
                     if let Some(cache) = &emoji_cache

@@ -63,6 +63,8 @@ Hover over an SSH or SFTP tab or the status dot in a detached window to see the 
 
 In **Settings > Terminal > Refresh rate**, set the **Foreground refresh limit** and **Background refresh limit** for terminal output. Terminal output refreshes when it changes. During a continuous stream, AxSSH batches updates up to the active limit. The defaults are 60 FPS in the foreground and 4 FPS when you switch to another app. Switching tabs, panes, or AxSSH windows keeps the foreground rate. Hidden tabs coalesce their output without waking the window for text alone. Turn off **Limit background refresh** to use the foreground rate in both cases. Saving applies the changes to open terminals.
 
+The egui terminal aligns box borders and block elements to the cell grid. To check single, double, heavy and rounded borders alongside joined emoji, run `cat crates/axssh-app/src/egui_preview/terminal/box_samples.txt` from the repository root in a terminal at least 32 columns wide.
+
 In the foreground, AxSSH briefly groups redraw fragments to reduce jumps of the visible cursor. At 60 FPS, it waits for about 16.7 ms of quiet, with a cap of about 33.3 ms from the first fragment. Terminal programs that use synchronized output mark their own frame boundaries.
 
 In a running local or SSH terminal, scroll to browse history and drag with the left button to select characters. A single click focuses the pane and clears the selection. For a double-click or triple-click, keep the pointer in the same character cell of the same pane.

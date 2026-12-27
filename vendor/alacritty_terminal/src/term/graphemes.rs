@@ -57,9 +57,17 @@ impl<T: EventListener> Term<T> {
 
         let width = text.width();
         if width > 2 {
-            return false;
-        }
-        if width > occupied {
+            // A text-default pictograph after ZWJ can temporarily measure
+            // three columns until VS16 arrives, even in the next read.
+            // Probe that presentation without storing a synthetic selector.
+            if occupied != 2 || suffix.last() != Some(&'\u{200d}') || length + 3 > utf8.len() {
+                return false;
+            }
+            let selector = '\u{fe0f}'.encode_utf8(&mut utf8[length..]).len();
+            if !std::str::from_utf8(&utf8[..length + selector]).is_ok_and(|s| s.width() == 2) {
+                return false;
+            }
+        } else if width > occupied {
             if cursor.input_needs_wrap {
                 if let Some(destination) = self.wrap_printed_grapheme(lead) {
                     lead = destination;
