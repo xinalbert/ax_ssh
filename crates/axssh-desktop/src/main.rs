@@ -1,7 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() -> anyhow::Result<()> {
-    axssh_app::configure_window_lifecycle();
     let logging = ax_ssh::logging::LoggingGuard::init()?;
     tracing::info!(
         version = env!("CARGO_PKG_VERSION"),

@@ -43,10 +43,10 @@
 | --- | --- | --- |
 | E1 | [terminal.rs](../../../../crates/axssh-terminal/src/terminal.rs)、[model.rs](../../../../crates/axssh-terminal/src/terminal/model.rs)、[protocol.rs](../../../../crates/axssh-terminal/src/terminal/protocol.rs) | DTO、持续 parser、模式、队列、语义回调与即时查询状态；实施后不按已移除的旁路扫描器理解当前实现 |
 | E2 | [render.rs](../../../../crates/axssh-terminal/src/terminal/render.rs)、[selection.rs](../../../../crates/axssh-terminal/src/terminal/selection.rs) | 样式、颜色、宽/零宽字符、URI、格坐标、选区复制 |
-| E3 | [terminal/input.rs](../../../../crates/axssh-terminal/src/terminal/input.rs)、[app/input.rs](../../../../crates/axssh-app/src/app/input.rs) | 按键、SS3、粘贴、平台映射，不能由 parser 推断输入能力 |
-| E4 | [output.rs](../../../../crates/axssh-app/src/app/terminal_bridge/output.rs)、[clipboard.rs](../../../../crates/axssh-app/src/app/terminal_bridge/clipboard.rs)、[tabs/terminal.rs](../../../../crates/axssh-app/src/app/state/tabs/terminal.rs) | 同连接应答、Tab 标题、OSC 52 授权与撤销 |
-| E5 | [terminal_render.rs](../../../../crates/axssh-app/src/terminal_render.rs)、[typography.rs](../../../../crates/axssh-app/src/terminal_render/typography.rs)、[terminal-grid.slint](../../../../crates/axssh-app/ui/components/terminal-grid.slint) | 属性是否绘制、字体角色、Emoji 合并、格宽及 UI 文字布局 |
-| E6 | [模型测试](../../../../crates/axssh-terminal/src/terminal/tests.rs)、[输入测试](../../../../crates/axssh-terminal/src/terminal/input/tests.rs)、[渲染测试](../../../../crates/axssh-app/src/terminal_render/tests.rs)、[排字测试](../../../../crates/axssh-app/src/app/view/tests/terminal_typography.rs) | 已有确定性回归，本轮未重跑 |
+| E3 | [terminal/input.rs](../../../../crates/axssh-terminal/src/terminal/input.rs)、`app/input.rs` | 按键、SS3、粘贴、平台映射，不能由 parser 推断输入能力 |
+| E4 | `output.rs`、`clipboard.rs`、`tabs/terminal.rs` | 同连接应答、Tab 标题、OSC 52 授权与撤销 |
+| E5 | [terminal_render.rs](../../../../crates/axssh-app/src/terminal_render.rs)、[typography.rs](../../../../crates/axssh-app/src/terminal_render/typography.rs)、`terminal-grid.slint` | 属性是否绘制、字体角色、Emoji 合并、格宽及 UI 文字布局 |
+| E6 | [模型测试](../../../../crates/axssh-terminal/src/terminal/tests.rs)、[输入测试](../../../../crates/axssh-terminal/src/terminal/input/tests.rs)、`渲染测试`、`排字测试` | 已有确定性回归，本轮未重跑 |
 | E7 | [Terminal 设置](../../../../crates/axssh-config/src/config/settings/terminal.rs)、[架构](../../../architecture.md)、[中文架构](../../../architecture.zh.md)、[AGENTS.md](../../../../AGENTS.md) | 默认值、模型/应用/UI/worker 所有权、安全约束 |
 | E8 | [本地 VTE 分派](../../../../vendor/vte/src/ansi.rs)、[parser](../../../../vendor/vte/src/lib.rs)、[Alacritty Handler](../../../../vendor/alacritty_terminal/src/term.rs)、[resize](../../../../vendor/alacritty_terminal/src/grid/resize.rs) | 当前工作区的本地补丁；S2/S3 原包和旧矩阵不能覆盖这些差异，读取 Cargo patch 与实际文件后再判断 |
 

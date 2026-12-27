@@ -3,32 +3,12 @@ name = "ax_ssh"
 version = "2026.12.24"
 edition.workspace = true
 rust-version.workspace = true
-description = "A Slint desktop terminal workspace for SSH, Telnet, and serial sessions"
+description = "An egui desktop terminal workspace for SSH, Telnet, and serial sessions"
 license.workspace = true
 publish.workspace = true
 readme = "../../README.md"
 repository = "https://github.com/xinalbert/ax_ssh"
 default-run = "ax_ssh"
-
-[features]
-default = ["slint-ui"]
-slint-ui = ["axssh-app/slint-ui", "dep:slint"]
-egui-preview = ["axssh-app/egui-preview"]
-
-[[bin]]
-name = "ax_ssh"
-path = "src/main.rs"
-required-features = ["slint-ui"]
-
-[[bin]]
-name = "ax_ssh_egui"
-path = "src/egui_main.rs"
-required-features = ["egui-preview"]
-
-[[test]]
-name = "window_resize"
-path = "tests/window_resize.rs"
-required-features = ["slint-ui"]
 
 [dependencies]
 axssh-app.workspace = true
@@ -40,7 +20,6 @@ axssh-transport.workspace = true
 anyhow.workspace = true
 directories = { workspace = true }
 jiff.workspace = true
-slint = { workspace = true, optional = true }
 tracing-appender = "0.2"
 tracing-subscriber = { workspace = true }
 tracing = { workspace = true }
@@ -49,7 +28,6 @@ tracing = { workspace = true }
 embed-resource = "3.0.9"
 
 [dev-dependencies]
-tempfile = "=3.27.0"
 uuid.workspace = true
 
 [package.metadata.deb]

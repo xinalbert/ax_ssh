@@ -155,7 +155,6 @@ fn target_segments(
     )
 }
 
-#[cfg(feature = "egui-preview")]
 pub(super) fn terminal_urls(
     context: &TerminalTargetContext,
 ) -> Vec<(String, Vec<TerminalTargetSegment>)> {
@@ -172,7 +171,6 @@ pub(super) fn terminal_urls(
         .collect()
 }
 
-#[cfg(feature = "egui-preview")]
 pub(super) fn terminal_paths(
     context: &TerminalTargetContext,
 ) -> Vec<(String, Vec<TerminalTargetSegment>)> {
@@ -199,7 +197,6 @@ pub(super) fn terminal_paths(
         .collect()
 }
 
-#[cfg(feature = "egui-preview")]
 pub(super) fn browser_url(candidate: &str) -> Option<String> {
     let (scheme, authority) = candidate.split_once("://")?;
     if !(scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https"))
@@ -231,7 +228,6 @@ fn token_bounds(characters: &[char], column: usize) -> Option<(usize, usize)> {
     Some((start, end))
 }
 
-#[cfg(any(feature = "slint-ui", feature = "egui-preview", test))]
 fn is_token_boundary(character: char) -> bool {
     character.is_whitespace()
         || matches!(
@@ -289,7 +285,6 @@ fn trim_url_candidate(candidate: &str) -> &str {
     trim_terminal_punctuation(candidate)
 }
 
-#[cfg(any(feature = "slint-ui", feature = "egui-preview", test))]
 fn remote_path_candidate(token: &str) -> Option<&str> {
     let trimmed = trim_terminal_punctuation(token);
     let candidate = trim_location_suffix(trimmed);
@@ -316,13 +311,11 @@ fn remote_path_candidate(token: &str) -> Option<&str> {
     Some(candidate)
 }
 
-#[cfg(any(feature = "slint-ui", feature = "egui-preview", test))]
 fn matches_remote_path(candidate: &str) -> bool {
     (candidate.starts_with('/') || candidate.starts_with("./") || candidate.starts_with("../"))
         && !candidate.chars().any(char::is_control)
 }
 
-#[cfg(any(feature = "slint-ui", feature = "egui-preview", test))]
 fn trim_location_suffix(candidate: &str) -> &str {
     let Some((before_column, column)) = candidate.rsplit_once(':') else {
         return candidate;
@@ -336,7 +329,6 @@ fn trim_location_suffix(candidate: &str) -> &str {
     }
 }
 
-#[cfg(any(feature = "slint-ui", feature = "egui-preview", test))]
 fn is_decimal(value: &str) -> bool {
     !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit())
 }

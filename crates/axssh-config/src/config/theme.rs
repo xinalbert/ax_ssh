@@ -41,7 +41,7 @@ impl TerminalColorScheme {
 
 /// User-selectable application theme source.
 ///
-/// The UI resolves `System` from Slint's current system color scheme; this
+/// The UI resolves `System` from the current desktop color scheme; this
 /// domain value deliberately has no dependency on a windowing toolkit.
 #[derive(Clone, Copy, Debug, Default, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
@@ -133,7 +133,7 @@ impl<'de> Deserialize<'de> for ThemePaletteKind {
 /// Complete semantic color palette for a user-defined application theme.
 ///
 /// Values are canonical CSS-like hex strings so persistence remains independent
-/// from Slint's `Color` type. The overlay accepts alpha (`#RRGGBBAA`); all other
+/// from UI color types. The overlay accepts alpha (`#RRGGBBAA`); all other
 /// roles also accept it to keep a future visual token expansion compatible.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct ThemePalette {

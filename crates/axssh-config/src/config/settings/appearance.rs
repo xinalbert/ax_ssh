@@ -12,7 +12,7 @@ pub enum RendererPreference {
     Software,
 }
 
-/// Selects how the terminal grid is drawn inside the selected Slint backend.
+/// Legacy renderer preference retained for settings compatibility.
 ///
 /// `ItemTree` is the existing, fully supported renderer. `Canvas` reserves a
 /// stable configuration boundary for the future batched glyph renderer while
@@ -153,7 +153,7 @@ pub struct TerminalSemanticColorsInput<'a> {
 ///
 /// Empty values preserve the active terminal theme's ANSI-derived color. Any
 /// non-empty persisted value is canonical, opaque `#RRGGBB` text so this
-/// configuration boundary remains independent from Slint's `Color` type.
+/// configuration boundary remains independent from UI color types.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 pub struct TerminalSemanticColors {
     #[serde(default)]

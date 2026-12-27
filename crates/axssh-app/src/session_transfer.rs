@@ -101,10 +101,6 @@ pub(super) fn parse_session_transfer(text: &str) -> Result<SessionTransferEnvelo
 }
 
 pub(super) enum SessionImportMode {
-    #[cfg(feature = "slint-ui")]
-    SingleServer(String),
-    #[cfg(feature = "slint-ui")]
-    IntoGroup(String),
     Automatic,
 }
 
@@ -115,26 +111,6 @@ pub(super) fn import_session_transfer_into_store(
 ) -> Result<(usize, Option<String>)> {
     let envelope = parse_session_transfer(text)?;
     let imported_group = match mode {
-        #[cfg(feature = "slint-ui")]
-        SessionImportMode::SingleServer(target_group) => {
-            let target_group = normalize_group_name(&target_group);
-            if envelope.kind != SessionTransferKind::Server {
-                anyhow::bail!("Import Server requires a single-server export");
-            }
-            if !target_group.is_empty() {
-                ensure_session_group(sessions, &target_group)?;
-            }
-            Some(target_group)
-        }
-        #[cfg(feature = "slint-ui")]
-        SessionImportMode::IntoGroup(target_group) => {
-            let target_group = normalized_transfer_group_name(&target_group)?;
-            if envelope.profiles.is_empty() {
-                anyhow::bail!("clipboard export contains no servers");
-            }
-            ensure_session_group(sessions, &target_group)?;
-            Some(target_group)
-        }
         SessionImportMode::Automatic => match envelope.kind {
             SessionTransferKind::Group => {
                 let source_group = envelope

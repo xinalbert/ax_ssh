@@ -26,7 +26,7 @@
 在 **Settings > General > Language** 选择界面语言。
 支持的 locale 与维护方式见[翻译说明](translations/README.zh.md)。
 
-AxSSH 是一个由 Rust、Slint 和 Tokio 构建的跨平台桌面终端工作区，在同一个原生应用中
+AxSSH 是一个由 Rust、egui 和 Tokio 构建的跨平台桌面终端工作区，在同一个原生应用中
 集中管理已保存的 SSH、Telnet、Serial 和本地 shell 会话，以及彼此独立的 Terminal/SFTP Tab。
 
 ## 功能概览
@@ -41,7 +41,7 @@ AxSSH 是一个由 Rust、Slint 和 Tokio 构建的跨平台桌面终端工作�
 
 ## 快速开始
 
-安装 Rust `1.95.0` 或更高版本，并使用 Slint winit 后端支持的桌面环境，然后运行：
+安装 Rust `1.95.0` 或更高版本，并使用 eframe支持的桌面环境，然后运行：
 
 ```bash
 cargo run --locked
@@ -77,5 +77,3 @@ worker 状态。Telnet 不加密；未知或发生变化的 SSH 主机密钥在�
 AxSSH 原创软件和原创应用资源采用
 [GNU General Public License version 3 only](LICENSE)。仓库内的第三方源码和自带字体
 继续适用各自的许可证，详见[第三方声明](THIRD_PARTY_NOTICES.md)。
-
-应用 About 页面同时显示 AxSSH 的许可证标识和 Slint 标准署名组件。

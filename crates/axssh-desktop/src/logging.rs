@@ -167,10 +167,6 @@ fn format_crash_report(panic_info: &PanicHookInfo<'_>) -> String {
             )
         })
         .unwrap_or_else(|| "<unknown>".to_owned());
-    let renderer = std::env::var("SLINT_BACKEND")
-        .ok()
-        .filter(|value| matches!(value.as_str(), "winit-skia" | "winit-software"))
-        .unwrap_or_else(|| "automatic".to_owned());
     format!(
         "=== AxSSH crash report ===\n\
 timestamp_utc={:.3}\n\
@@ -180,7 +176,7 @@ os={}\n\
 arch={}\n\
 thread={}\n\
 thread_id={:?}\n\
-renderer={}\n\
+renderer=wgpu\n\
 panic_location={}\n\
 panic_message={}\n\
 backtrace:\n{}\
@@ -192,7 +188,6 @@ backtrace:\n{}\
         std::env::consts::ARCH,
         thread_name,
         thread.id(),
-        renderer,
         location,
         panic_payload(panic_info.payload()),
         std::backtrace::Backtrace::force_capture(),

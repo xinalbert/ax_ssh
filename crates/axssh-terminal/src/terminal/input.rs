@@ -1,4 +1,4 @@
-//! Terminal key encoding independent from the Slint input event types.
+//! Terminal key encoding independent from UI input event types.
 
 use axssh_core::terminal_input::TERMINAL_PASTE_MAX_BYTES;
 

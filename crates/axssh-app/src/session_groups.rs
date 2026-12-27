@@ -1,7 +1,5 @@
 //! UI-independent grouping and display of saved session profiles.
 
-#[cfg(feature = "slint-ui")]
-use std::collections::BTreeSet;
 use std::net::Ipv4Addr;
 
 use axssh_config::config::ConnectionProfile;
@@ -33,25 +31,6 @@ pub(super) fn session_groups(sessions: &SessionStore) -> Vec<SessionGroup<'_>> {
         }
     }
     groups
-}
-
-#[cfg(feature = "slint-ui")]
-pub(super) fn group_options(sessions: &SessionStore) -> Vec<String> {
-    let mut seen = BTreeSet::new();
-    let mut options = vec!["Ungrouped".to_owned()];
-    for group_name in &sessions.groups {
-        let group_name = normalize_group_name(group_name);
-        if !group_name.is_empty() && seen.insert(group_name.clone()) {
-            options.push(group_name);
-        }
-    }
-    for profile in &sessions.sessions {
-        let group_name = normalize_group_name(&profile.group_name);
-        if !group_name.is_empty() && seen.insert(group_name.clone()) {
-            options.push(group_name);
-        }
-    }
-    options
 }
 
 pub(super) fn profile_endpoint(profile: &SessionProfile) -> String {
@@ -133,27 +112,6 @@ fn mask_ipv4_host(host: &str, mask_character: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[cfg(feature = "slint-ui")]
-    #[test]
-    fn group_options_are_normalized_unique_and_keep_first_seen_order() {
-        let mut production = SessionProfile::new("prod", "prod.example", "alice");
-        production.group_name = " Production ".into();
-        let mut staging = SessionProfile::new("stage", "stage.example", "bob");
-        staging.group_name = "Staging".into();
-        let mut production_again = SessionProfile::new("prod-2", "prod-2.example", "carol");
-        production_again.group_name = "Production".into();
-        let sessions = SessionStore {
-            groups: vec!["Empty".into(), "Production".into()],
-            sessions: vec![production, staging, production_again],
-            ..SessionStore::default()
-        };
-
-        assert_eq!(
-            group_options(&sessions),
-            ["Ungrouped", "Empty", "Production", "Staging"]
-        );
-    }
 
     #[test]
     fn sidebar_endpoints_mask_username_and_ipv4_middle_octets() {

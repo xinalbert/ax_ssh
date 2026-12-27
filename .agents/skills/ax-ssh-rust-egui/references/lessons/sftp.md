@@ -7,7 +7,7 @@
   The tab can close while a blocking task prepares a private copy.
 - Action — match the operation ID and path, then recheck the tab lifetime
   before invoking the system opener. Discard stale results.
-- Verify — in [preview.rs](../../../../../crates/axssh-app/src/egui_preview/sftp/preview.rs),
+- Verify — in [preview.rs](../../../../../crates/axssh-app/src/app/sftp/preview.rs),
   run `stale_read_cannot_trigger_an_open` and
   `disconnected_tab_discards_completed_copy`. Neither may launch an application.
 

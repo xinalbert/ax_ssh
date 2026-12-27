@@ -2,7 +2,7 @@
 
 # egui Menu Parity Plan
 
-The 2026-12-23 comparison covered the Slint menu and current egui commands. egui already has clipboard import, workspace open and save, Settings, keyboard shortcuts, and About. Split panes, detached tabs, and returning a detached tab already have UI controls. Their existing actions can be used from the menu. [Slint menu](../../crates/axssh-app/ui/app.slint) · [egui menu](../../crates/axssh-app/src/egui_preview/menu.rs)
+The 2026-12-23 comparison covered the Slint menu and current egui commands. egui already has clipboard import, workspace open and save, Settings, keyboard shortcuts, and About. Split panes, detached tabs, and returning a detached tab already have UI controls. Their existing actions can be used from the menu. Legacy source at Git commit `a9a1d3e` · [egui menu](../../crates/axssh-app/src/app/menu.rs)
 
 ## Implementation Order
 
@@ -17,6 +17,6 @@ The 2026-12-23 comparison covered the Slint menu and current egui commands. egui
 
 ## Ownership and Verification
 
-- Keep menu definitions, rendering, focus, and frontend adapters in `crates/axssh-app/src/egui_preview/`. Share commands and availability checks across the macOS system menu and Windows/Linux in-window menus. Add new UI text to all 12 Fluent catalogs.
-- Configuration parsing and persistence belong to `axssh-config`. Existing application logic and transport workers own SSH execution and forwarding lifetimes. Menus submit user actions and receive results. File I/O, credential access, and SSH operations run in the background. The Slint cutover remains part of the E7 release decision. [Architecture](../architecture.md) · [Migration plan](plan.md)
-- Run focused regressions followed by the egui-only checks, strict Clippy, tests, and dependency tree verification for each step. Run the default workspace gates for shared changes. Record automated results, native menu and focus checks, and user visual acceptance separately. [Repository verification requirements](../../AGENTS.md#verification) · [Implementation tracker](../project-implementation-tracker/current.md)
+- Keep menu definitions, rendering, focus, and frontend adapters in `crates/axssh-app/src/app/`. Share commands and availability checks across the macOS system menu and Windows/Linux in-window menus. Add new UI text to all 12 Fluent catalogs.
+- Configuration parsing and persistence belong to `axssh-config`. Existing application logic and transport workers own SSH execution and forwarding lifetimes. Menus submit user actions and receive results. File I/O, credential access, and SSH operations run in the background. See E7 for the release validation gates. [Architecture](../architecture.md) · [Migration plan](plan.md)
+- Run focused regressions followed by the workspace checks, strict Clippy, tests, and dependency tree verification for each step. Record automated results, native menu and focus checks, and user visual acceptance separately. [Repository verification requirements](../../AGENTS.md#verification) · [Implementation tracker](../project-implementation-tracker/current.md)

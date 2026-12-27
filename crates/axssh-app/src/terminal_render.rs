@@ -3,8 +3,6 @@
 use std::ops::Range;
 
 use axssh_config::config::TerminalColorScheme;
-#[cfg(all(test, feature = "slint-ui"))]
-use axssh_terminal::terminal::TerminalSnapshot;
 use axssh_terminal::terminal::{
     TerminalBlink, TerminalColor, TerminalQueryColor, TerminalQueryPalette, TerminalStyle,
     TerminalStyledLine, TerminalStyledRun, TerminalUnderlineStyle,
@@ -15,18 +13,6 @@ mod highlighting;
 mod typography;
 
 pub(super) use typography::FontRole;
-#[cfg(feature = "slint-ui")]
-pub(super) use typography::nerd_icon_ink;
-
-#[cfg(feature = "slint-ui")]
-pub(super) fn text_font_role(text: &str) -> FontRole {
-    typography::font_role(text)
-}
-
-#[cfg(all(test, feature = "slint-ui"))]
-pub(super) fn batchable_symbol(character: char) -> bool {
-    typography::fixed_symbol(character)
-}
 
 use self::highlighting::HighlightSpan;
 
@@ -107,49 +93,11 @@ pub(super) struct TerminalRenderSettings {
     pub(super) semantic_colors: SemanticColorOverrides,
 }
 
-#[cfg(all(test, feature = "slint-ui"))]
-pub(super) struct RenderedTerminal {
-    pub(super) lines: Vec<RenderedTerminalLine>,
-    pub(super) foreground: RgbColor,
-    pub(super) background: RgbColor,
-    pub(super) selection_background: RgbColor,
-}
-
 pub(super) struct RenderedTerminalLine {
-    #[cfg(feature = "slint-ui")]
-    pub(super) images: Vec<axssh_terminal::terminal::TerminalImageSpan>,
-    #[cfg(feature = "slint-ui")]
-    pub(super) failed_prompt: bool,
-    #[cfg(feature = "slint-ui")]
-    pub(super) size: axssh_terminal::terminal::TerminalLineSize,
-    #[cfg(feature = "slint-ui")]
-    pub(super) source_revision: u64,
     pub(super) render_cache_key: u64,
-    #[cfg(feature = "slint-ui")]
-    pub(super) visual_to_logical: Vec<usize>,
-    #[cfg(feature = "slint-ui")]
-    pub(super) logical_to_visual: Vec<usize>,
-    #[cfg(feature = "slint-ui")]
-    pub(super) visual_rtl: Vec<bool>,
     pub(super) backgrounds: Vec<RenderedTerminalBackgroundRun>,
     pub(super) decorations: Vec<RenderedTerminalDecorationRun>,
     pub(super) runs: Vec<RenderedTerminalRun>,
-    #[cfg(feature = "slint-ui")]
-    pub(super) shaped_runs: Vec<RenderedTerminalShapedRun>,
-}
-
-#[derive(Clone)]
-#[cfg(feature = "slint-ui")]
-pub(super) struct RenderedTerminalShapedRun {
-    pub(super) text: String,
-    pub(super) markup: String,
-    pub(super) column: usize,
-    pub(super) cells: usize,
-    pub(super) foreground: RgbColor,
-    pub(super) bold: bool,
-    pub(super) italic: bool,
-    pub(super) blink: TerminalBlink,
-    pub(super) font_role: FontRole,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -181,9 +129,7 @@ pub(super) struct RenderedTerminalRun {
     pub(super) decoration_foreground: RgbColor,
     pub(super) bold: bool,
     pub(super) italic: bool,
-    #[cfg(feature = "egui-preview")]
     pub(super) dim: bool,
-    #[cfg(feature = "egui-preview")]
     pub(super) hidden: bool,
     pub(super) blink: TerminalBlink,
     pub(super) underline: bool,
@@ -274,29 +220,6 @@ impl TerminalRenderer {
     }
 }
 
-#[cfg(all(test, feature = "slint-ui"))]
-pub(super) fn render_terminal(
-    snapshot: TerminalSnapshot,
-    settings: TerminalRenderSettings,
-) -> RenderedTerminal {
-    let renderer = TerminalRenderer::with_terminal_defaults(
-        settings,
-        snapshot.foreground_color,
-        snapshot.background_color,
-    );
-    let lines = snapshot
-        .lines
-        .iter()
-        .map(|line| renderer.render_line(line))
-        .collect();
-    RenderedTerminal {
-        lines,
-        foreground: renderer.foreground(),
-        background: renderer.background(),
-        selection_background: renderer.selection_background(),
-    }
-}
-
 fn render_line(
     line: &TerminalStyledLine,
     palette: &TerminalPalette,
@@ -310,31 +233,13 @@ fn render_line(
         .flat_map(|run| render_run(run, palette, settings, semantic_palette))
         .collect::<Vec<_>>();
     let runs = typography::prepare(runs);
-    #[cfg(feature = "slint-ui")]
-    let shaped_runs = typography::shape_complex_text(&runs, line);
     let backgrounds = merged_background_runs(&runs, palette.background);
     let decorations = compact_decoration_runs(&runs);
     RenderedTerminalLine {
-        #[cfg(feature = "slint-ui")]
-        images: line.images.clone(),
-        #[cfg(feature = "slint-ui")]
-        failed_prompt: line.failed_prompt,
-        #[cfg(feature = "slint-ui")]
-        size: line.size,
-        #[cfg(feature = "slint-ui")]
-        source_revision: line.revision,
         render_cache_key,
-        #[cfg(feature = "slint-ui")]
-        visual_to_logical: line.visual_to_logical.clone(),
-        #[cfg(feature = "slint-ui")]
-        logical_to_visual: line.logical_to_visual.clone(),
-        #[cfg(feature = "slint-ui")]
-        visual_rtl: line.visual_rtl.clone(),
         backgrounds,
         decorations,
         runs,
-        #[cfg(feature = "slint-ui")]
-        shaped_runs,
     }
 }
 
@@ -435,9 +340,7 @@ fn render_run(
         decoration_foreground,
         bold: style.bold,
         italic: style.italic,
-        #[cfg(feature = "egui-preview")]
         dim: style.dim,
-        #[cfg(feature = "egui-preview")]
         hidden: style.hidden,
         blink: style.blink,
         underline: style.underline || hyperlink_underline,
@@ -571,9 +474,7 @@ fn split_semantic_run(
         decoration_foreground: run.decoration_foreground,
         bold: run.bold,
         italic: run.italic,
-        #[cfg(feature = "egui-preview")]
         dim: run.dim,
-        #[cfg(feature = "egui-preview")]
         hidden: run.hidden,
         blink: run.blink,
         underline: run.underline,
@@ -812,5 +713,5 @@ impl TerminalPalette {
     }
 }
 
-#[cfg(all(test, feature = "slint-ui"))]
+#[cfg(test)]
 mod tests;

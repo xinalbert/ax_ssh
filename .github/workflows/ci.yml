@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main, master]
+    branches: [main, master, egui]
   workflow_dispatch:
 
 jobs:
@@ -37,7 +37,7 @@ jobs:
           submodules: false
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt
+          components: rustfmt, clippy
           targets: ${{ matrix.target }}
       - name: Set up Linux build dependencies
         if: runner.os == 'Linux'
@@ -71,11 +71,6 @@ jobs:
           python scripts/check_repository.py
           python scripts/generate_system_icons.py --check
           python -m unittest scripts/test_repository.py -v
-      - name: Validate bundled translations
-        run: |
-          python scripts/check_translations.py
-          python scripts/build_translations.py --check
-          python -m unittest scripts/test_translations.py -v
       - name: Check
         run: cargo check --workspace --locked --target ${{ matrix.target }}
       - name: Clippy
@@ -85,24 +80,15 @@ jobs:
       - name: Test
         if: matrix.run_tests
         run: cargo test --workspace --locked --target ${{ matrix.target }}
-      - name: Check isolated egui frontend
-        run: cargo check -p ax_ssh --bin ax_ssh_egui --locked --target ${{ matrix.target }} --no-default-features --features egui-preview
-      - name: Lint isolated egui frontend
-        run: cargo clippy -p ax_ssh -p axssh-app --all-targets --locked --target ${{ matrix.target }} --no-default-features --features egui-preview -- -D warnings
-      - name: Build isolated egui frontend
-        run: cargo build -p ax_ssh --bin ax_ssh_egui --locked --target ${{ matrix.target }} --no-default-features --features egui-preview
-      - name: Test isolated egui frontend
-        if: matrix.run_tests
-        run: cargo test -p axssh-app --lib --locked --target ${{ matrix.target }} --no-default-features --features egui-preview
-      - name: Check egui dependency isolation
+      - name: Check desktop dependencies
         shell: bash
         run: |
           set -euo pipefail
-          tree="$(cargo tree -p ax_ssh --locked --target ${{ matrix.target }} --no-default-features --features egui-preview -e normal,build,dev --prefix none)"
+          tree="$(cargo tree -p ax_ssh --locked --target ${{ matrix.target }} -e normal,build,dev --prefix none)"
           if grep -E '^(slint|i-slint-)' <<< "$tree"; then
             exit 1
           fi
-          features="$(cargo tree -p ax_ssh --locked --target ${{ matrix.target }} --no-default-features --features egui-preview -e features,no-dev -i egui-winit)"
+          features="$(cargo tree -p ax_ssh --locked --target ${{ matrix.target }} -e features,no-dev -i egui-winit)"
           grep -F 'egui-winit feature "clipboard"' <<< "$features" || {
             echo "egui needs the native clipboard backend for CopyText"
             exit 1

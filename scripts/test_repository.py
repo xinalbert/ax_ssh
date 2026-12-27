@@ -76,70 +76,31 @@ class RepositoryTests(unittest.TestCase):
             self.assertEqual(len(errors), 1)
             self.assertIn("reference checkout cannot be a link target", errors[0])
 
-    def test_layout_rejects_duplicate_entries_old_modules_and_extra_ui_entries(self) -> None:
+    def test_layout_enforces_egui_ownership_and_rejects_legacy_ui(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            app = root / "crates/axssh-app/src/app.rs"
-            app.parent.mkdir(parents=True)
-            app.write_text("slint::include_modules!();\n", encoding="utf-8")
-            desktop_build = root / "crates/axssh-desktop/build.rs"
-            desktop_build.parent.mkdir(parents=True)
-            desktop_build.write_text("fn main() {}\n", encoding="utf-8")
-            build = root / "crates/axssh-app/build.rs"
-            build.write_text(
-                'const UI_ENTRY: &str = "ui/app.slint";\n'
-                "slint_build::compile_with_config(UI_ENTRY, config);\n",
-                encoding="utf-8",
-            )
-            self.assertEqual(repository.validate_source_layout(root), [])
-            crates = root / "crates/axssh-core/src"
-            crates.mkdir(parents=True)
-            (crates / "lib.rs").write_text("pub fn core_api() {}\n", encoding="utf-8")
+            app = root / "crates/axssh-app/src/app"
+            app.mkdir(parents=True)
+            controls = app / "controls.rs"
+            controls.write_text("use eframe::egui;\n// slint::Example was retired.\n", encoding="utf-8")
+            startup = root / "crates/axssh-desktop/src/main.rs"
+            startup.parent.mkdir(parents=True)
+            startup.write_text("fn main() {}\n", encoding="utf-8")
             self.assertEqual(repository.validate_source_layout(root), [])
 
-            egui = root / "crates/axssh-app/src/egui_preview/controls.rs"
-            egui.parent.mkdir()
-            egui.write_text(
-                "use eframe::egui;\n// Slint used slint::ComponentHandle.\n",
-                encoding="utf-8",
-            )
-            startup = root / "crates/axssh-desktop/src/egui_main.rs"
-            startup.parent.mkdir()
-            startup.write_text("use eframe::egui;\n", encoding="utf-8")
-            self.assertEqual(repository.validate_source_layout(root), [])
-
-            shared = root / "crates/axssh-app/src/shared.rs"
+            shared = app.parent / "shared.rs"
             shared.write_text("use eframe::egui::Color32;\n", encoding="utf-8")
-            egui.write_text("use crate::app::AppWindow;\n", encoding="utf-8")
-            startup.write_text("use slint::ComponentHandle;\n", encoding="utf-8")
+            (app / "mod.rs").write_text("slint::include_modules!();\n", encoding="utf-8")
+            (app / "legacy.slint").write_text("", encoding="utf-8")
             self.assertCountEqual(
                 repository.validate_source_layout(root),
                 [
-                    "crates/axssh-app/src/egui_preview/controls.rs: "
-                    "egui must not reference Slint or its app bridge",
-                    "crates/axssh-app/src/shared.rs: egui code belongs in "
-                    "crates/axssh-app/src/egui_preview",
-                    "crates/axssh-desktop/src/egui_main.rs: "
-                    "egui must not reference Slint or its app bridge",
+                    "crates/axssh-app/src/app/mod.rs: use foo.rs and foo/ child modules",
+                    "crates/axssh-app/src/app/mod.rs: Slint UI is retired",
+                    "crates/axssh-app/src/app/legacy.slint: Slint UI is retired",
+                    "crates/axssh-app/src/shared.rs: egui code belongs in crates/axssh-app/src/app",
                 ],
             )
-            shared.unlink()
-            egui.unlink()
-            startup.unlink()
-
-            (crates / "mod.rs").write_text(
-                "slint::include_modules!();\n", encoding="utf-8"
-            )
-            build.write_text(
-                'const UI_ENTRY: &str = "ui/other.slint";\n'
-                "slint_build::compile(ui_entry);\n"
-                "slint_build::compile(extra_entry);\n",
-                encoding="utf-8",
-            )
-            desktop_build.write_text(
-                'slint_build::compile("ui/other.slint");\n', encoding="utf-8"
-            )
-            self.assertEqual(len(repository.validate_source_layout(root)), 4)
             (root / "src").mkdir()
             self.assertIn(
                 "desktop sources and build script belong in crates/axssh-desktop",

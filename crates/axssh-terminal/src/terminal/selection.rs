@@ -150,7 +150,7 @@ impl TerminalModel {
     /// Returns the visible cell range for a semantic selection.
     ///
     /// The temporary alacritty selection is used only for its boundary
-    /// semantics. It is never stored in the terminal model, so local Slint
+    /// semantics. It is never stored in the terminal model, so frontend
     /// selection state remains the sole owner of highlighting and copying.
     pub fn semantic_selection_range(
         &self,

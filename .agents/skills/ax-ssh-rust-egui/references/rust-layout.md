@@ -16,16 +16,11 @@
 Cargo.toml                       workspace, profiles, MSRV
 crates/axssh-desktop/Cargo.toml  default package ax_ssh, release and Debian metadata
 crates/axssh-desktop/build.rs    executable resources and revision metadata
-crates/axssh-desktop/src/main.rs existing release process and logging setup
-crates/axssh-desktop/src/egui_main.rs egui process and logging setup
+crates/axssh-desktop/src/main.rs egui process and logging setup
 crates/axssh-desktop/src/lib.rs  library re-exports and logging module
-crates/axssh-app/build.rs        Slint-only compilation and bundled translations
 crates/axssh-app/src/lib.rs      application startup API
-crates/axssh-app/src/egui_preview.rs    egui workspace and frontend startup
-crates/axssh-app/src/egui_preview/      egui UI, input and worker adapters
-crates/axssh-app/src/app.rs      private Slint compatibility bridge
-crates/axssh-app/src/app/        existing Slint application state and feature wiring
-crates/axssh-app/ui/             Slint sources and component icons, with app.slint as the build entry
+crates/axssh-app/src/app.rs    egui workspace and frontend startup
+crates/axssh-app/src/app/      egui UI, input and worker adapters
 crates/axssh-core/               shared bounded values and limits
 crates/axssh-config/             session domain, persistence, credentials
 crates/axssh-media/              audio and media preparation

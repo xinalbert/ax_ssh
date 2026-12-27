@@ -1,6 +1,6 @@
 //! Persistent session profiles.
 //!
-//! The config layer is deliberately independent from Slint and russh. It owns
+//! The config layer is deliberately independent from the UI toolkit and russh. It owns
 //! the on-disk schema and can therefore be tested without creating a window or
 //! opening a network connection.
 

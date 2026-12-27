@@ -1,6 +1,36 @@
+use axssh_terminal::terminal::TerminalSnapshot;
 use std::sync::Arc;
 
 use super::*;
+
+struct RenderedTerminal {
+    lines: Vec<RenderedTerminalLine>,
+    foreground: RgbColor,
+    background: RgbColor,
+    selection_background: RgbColor,
+}
+
+fn render_terminal(
+    snapshot: TerminalSnapshot,
+    settings: TerminalRenderSettings,
+) -> RenderedTerminal {
+    let renderer = TerminalRenderer::with_terminal_defaults(
+        settings,
+        snapshot.foreground_color,
+        snapshot.background_color,
+    );
+    let lines = snapshot
+        .lines
+        .iter()
+        .map(|line| renderer.render_line(line))
+        .collect();
+    RenderedTerminal {
+        lines,
+        foreground: renderer.foreground(),
+        background: renderer.background(),
+        selection_background: renderer.selection_background(),
+    }
+}
 
 #[test]
 fn terminal_symbols_choose_text_fonts_but_explicit_emoji_keeps_its_presentation() {
@@ -39,7 +69,7 @@ fn terminal_symbols_choose_text_fonts_but_explicit_emoji_keeps_its_presentation(
         ("e\u{301}", FontRole::Primary),
         ("中\u{301}", FontRole::Primary),
     ] {
-        let mut terminal = ax_ssh::terminal::TerminalModel::new(80, 3, 10);
+        let mut terminal = axssh_terminal::terminal::TerminalModel::new(80, 3, 10);
         terminal.process(text.as_bytes());
         let source = terminal.snapshot();
         let column = source.cursor_column;
@@ -62,106 +92,9 @@ fn terminal_symbols_choose_text_fonts_but_explicit_emoji_keeps_its_presentation(
 }
 
 #[test]
-fn geometric_circles_keep_their_fill_and_direction_in_the_terminal_grid() {
-    use i_slint_core::graphics::PathData;
-
-    // Probe inside each quadrant clockwise from upper left, then test the
-    // center, the gap around the bullseye, and the upper ring.
-    let symbols = [
-        ('●', "#######"),
-        ('○', "......#"),
-        ('◉', "#####.#"),
-        ('◎', "####..#"),
-        ('◌', "......#"),
-        ('◍', "....#.#"),
-        ('◯', "......."),
-        ('◐', "#..#..#"),
-        ('◑', ".##.###"),
-        ('◒', "..#####"),
-        ('◓', "##....#"),
-        ('◔', ".#....#"),
-        ('◕', ".######"),
-    ];
-    let text = symbols
-        .iter()
-        .map(|(symbol, _)| symbol.to_string())
-        .collect::<Vec<_>>()
-        .join(" ")
-        + " ◴ ◵ ◶ ◷";
-    let mut terminal = ax_ssh::terminal::TerminalModel::new(80, 3, 10);
-    terminal.process(format!("\x1b[38;2;30;210;80m{text}").as_bytes());
-    let column = terminal.snapshot().cursor_column;
-    assert_eq!(column, text.chars().count());
-    assert_eq!(terminal.selection_text(0, 0, 0, column - 1), text);
-
-    let rendered = render_terminal(terminal.snapshot(), settings());
-    let runs = &rendered.lines[0].runs;
-    for (index, run) in runs.iter().enumerate() {
-        assert_eq!((run.column, run.cells), (2 * index, 1));
-        assert_eq!(run.foreground, RgbColor::new(30, 210, 80));
-        let events = PathData::Commands(run.geometry.symbol.as_str().into())
-            .iter()
-            .unwrap();
-        if let Some(&(symbol, expected)) = symbols.get(index) {
-            assert_eq!(run.text, symbol.to_string());
-            assert!(!run.geometry.symbol_stroke);
-            let filled = |x, y| {
-                let mut winding = 0;
-                for edge in events.iter().filter(|event| event.is_edge()) {
-                    let (from, to) = (edge.from(), edge.to());
-                    if (from.y > y) != (to.y > y)
-                        && from.x + (to.x - from.x) * (y - from.y) / (to.y - from.y) > x
-                    {
-                        winding += if to.y > from.y { 1 } else { -1 };
-                    }
-                }
-                winding != 0
-            };
-            let actual: String = [
-                (54.0, 50.0),
-                (74.0, 50.0),
-                (74.0, 78.0),
-                (54.0, 78.0),
-                (65.0, 65.0),
-                (96.0, 65.0),
-                (64.0, 18.0),
-            ]
-            .into_iter()
-            .map(|(x, y)| if filled(x, y) { '#' } else { '.' })
-            .collect();
-            assert_eq!(actual, expected, "{symbol}");
-        } else {
-            let (symbol, x, y) = [
-                ('◴', 8.0, 8.0),
-                ('◵', 8.0, 120.0),
-                ('◶', 120.0, 120.0),
-                ('◷', 120.0, 8.0),
-            ][index - symbols.len()];
-            assert_eq!(run.text, symbol.to_string());
-            assert!(run.geometry.symbol_stroke, "{symbol}");
-            let spokes = events
-                .iter()
-                .filter(|event| event.is_edge())
-                .map(|event| (event.from(), event.to()))
-                .filter(|(from, to)| {
-                    (from.x, from.y) == (64.0, 64.0) || (to.x, to.y) == (64.0, 64.0)
-                })
-                .map(|(from, to)| ((from.x, from.y), (to.x, to.y)))
-                .collect::<Vec<_>>();
-            assert_eq!(
-                spokes,
-                [((x, 64.0), (64.0, 64.0)), ((64.0, 64.0), (64.0, y))],
-                "{symbol}"
-            );
-        }
-    }
-    assert_eq!(runs.len(), symbols.len() + 4);
-}
-
-#[test]
 fn braille_patterns_keep_their_source_cells_and_colors_as_cell_geometry() {
     let text = ('\u{2800}'..='\u{28ff}').collect::<String>();
-    let mut terminal = ax_ssh::terminal::TerminalModel::new(260, 3, 10);
+    let mut terminal = axssh_terminal::terminal::TerminalModel::new(260, 3, 10);
     terminal.process(format!("\x1b[38;2;30;210;80m{text}\x1b[0mA").as_bytes());
     let source = terminal.snapshot();
     let cursor = source.cursor_column;
@@ -206,7 +139,7 @@ fn braille_patterns_keep_their_source_cells_and_colors_as_cell_geometry() {
 
 #[test]
 fn terminal_arrows_use_cell_geometry_without_crossing_style_or_combining_boundaries() {
-    let mut terminal = ax_ssh::terminal::TerminalModel::new(80, 3, 10);
+    let mut terminal = axssh_terminal::terminal::TerminalModel::new(80, 3, 10);
     terminal.process("←↑→\x1b[31m↓\x1b[0me\u{301}中↔\u{fe0f}⤴\u{fe0e}".as_bytes());
     let before = terminal.snapshot();
     let expected_column = before.cursor_column;
@@ -239,7 +172,7 @@ fn terminal_arrows_use_cell_geometry_without_crossing_style_or_combining_boundar
 #[test]
 fn bent_arrows_and_key_modifiers_keep_their_ansi_cells_as_stroked_geometry() {
     let symbols = "⌘⌃←↑→↓↰↱↲↳↴↵⎿";
-    let mut terminal = ax_ssh::terminal::TerminalModel::new(80, 3, 10);
+    let mut terminal = axssh_terminal::terminal::TerminalModel::new(80, 3, 10);
     terminal.process(format!("\x1b[38;2;30;210;80m{symbols}\x1b[0m\x1b[1;1H").as_bytes());
     let selected = terminal.selection_text(0, 0, 0, symbols.chars().count() - 1);
     let rendered = render_terminal(terminal.snapshot(), settings());
@@ -261,7 +194,7 @@ fn bent_arrows_and_key_modifiers_keep_their_ansi_cells_as_stroked_geometry() {
 fn keyboard_symbols_keep_cells_colors_and_explicit_presentation() {
     let symbols = "⌘⌃⌥⇧⇪↵⏎⌤↩⇥⇤↹⎋⌫⌦␣⎵↖↘⇞⇟⏏⏻⏼⏽⌨";
     let cells = symbols.chars().count();
-    let mut terminal = ax_ssh::terminal::TerminalModel::new(80, 3, 10);
+    let mut terminal = axssh_terminal::terminal::TerminalModel::new(80, 3, 10);
     terminal
         .process(format!("\x1b[38;2;30;210;80m{symbols}\r\n⌨\u{fe0e}\x1b[0m⌨\u{fe0f}A").as_bytes());
     let rendered = render_terminal(terminal.snapshot(), settings());
@@ -300,227 +233,9 @@ fn keyboard_symbols_keep_cells_colors_and_explicit_presentation() {
 }
 
 #[test]
-fn arabic_shaping_keeps_joining_across_foreground_color_spans() {
-    let mut terminal = ax_ssh::terminal::TerminalModel::new(20, 3, 10);
-    let source_text = "سلام";
-    terminal.process("\x1b[1;31mس\x1b[1;32mلا\x1b[1;34mم".as_bytes());
-    let source = terminal.snapshot();
-    assert_eq!(source.lines[0].visual_to_logical, [3, 2, 1, 0]);
-    assert_eq!(source.cursor_column, 4);
-    assert_eq!(terminal.selection_text(0, 0, 0, 3), source_text);
-    assert_eq!(terminal.contents(), source_text);
-
-    let rendered = render_terminal(source, settings());
-    let line = &rendered.lines[0];
-    assert_eq!(line.shaped_runs.len(), 1);
-    let shaped = &line.shaped_runs[0];
-    assert_eq!(shaped.text, source_text);
-    assert_eq!((shaped.column, shaped.cells), (0, 4));
-    assert!(shaped.bold);
-    assert!(shaped.markup.starts_with("**<font color=\"#"));
-    assert!(shaped.markup.ends_with("</font>**"));
-    assert_eq!(shaped.markup.matches("<font color=").count(), 3);
-    assert!(slint::StyledText::from_markdown(&shaped.markup).is_ok());
-
-    assert_eq!(line.runs.len(), 3);
-    assert_ne!(line.runs[0].foreground, line.runs[1].foreground);
-    assert_ne!(line.runs[1].foreground, line.runs[2].foreground);
-    assert_ne!(line.runs[0].foreground, line.runs[2].foreground);
-
-    for (style, marker) in [("3;", "*"), ("1;3;", "***")] {
-        let mut terminal = ax_ssh::terminal::TerminalModel::new(20, 3, 10);
-        let input = format!("\x1b[{style}31mس\x1b[{style}32mلا\x1b[{style}34mم");
-        terminal.process(input.as_bytes());
-        let rendered = render_terminal(terminal.snapshot(), settings());
-        let shaped = &rendered.lines[0].shaped_runs[0];
-        assert!(
-            shaped
-                .markup
-                .starts_with(&format!("{marker}<font color=\"#"))
-        );
-        assert!(shaped.markup.ends_with(&format!("</font>{marker}")));
-        assert!(slint::StyledText::from_markdown(&shaped.markup).is_ok());
-    }
-}
-
-#[test]
-fn complex_script_shaping_does_not_cross_font_style_boundaries() {
-    let mut terminal = ax_ssh::terminal::TerminalModel::new(20, 3, 10);
-    terminal.process("\x1b[31mس\x1b[3;32mلا\x1b[23;31mم".as_bytes());
-    let source = terminal.snapshot();
-    let rendered = render_terminal(source, settings());
-
-    assert!(rendered.lines[0].shaped_runs.is_empty());
-
-    let mut terminal = ax_ssh::terminal::TerminalModel::new(20, 3, 10);
-    terminal.process("\x1b[31mक\x1b[3;32mर्\x1b[23;31mम".as_bytes());
-    let source = terminal.snapshot();
-    let rendered = render_terminal(source, settings());
-
-    assert!(rendered.lines[0].shaped_runs.is_empty());
-}
-
-#[test]
-fn devanagari_shaping_keeps_logical_order_across_color_runs() {
-    let text = "कर्म";
-    for (prefix, logical_start) in [("", 0), ("א ", 2)] {
-        let mut terminal = ax_ssh::terminal::TerminalModel::new(20, 3, 10);
-        terminal.process(format!("{prefix}\x1b[31mक\x1b[32mर्\x1b[34mम").as_bytes());
-        let snapshot = terminal.snapshot();
-        let line = &snapshot.lines[0];
-        assert_eq!(snapshot.cursor_column, logical_start + 3);
-        if prefix.is_empty() {
-            assert!(line.visual_to_logical.is_empty());
-        } else {
-            assert_eq!(line.visual_to_logical, [2, 3, 4, 1, 0]);
-        }
-        assert_eq!(
-            terminal.selection_text(0, logical_start, 0, logical_start + 2),
-            text
-        );
-
-        let rendered = render_terminal(snapshot, settings());
-        let shaped = &rendered.lines[0].shaped_runs;
-        assert_eq!(shaped.len(), 1);
-        assert_eq!(shaped[0].text, text);
-        assert_eq!((shaped[0].column, shaped[0].cells), (0, 3));
-        assert_eq!(shaped[0].markup.matches("<font color=").count(), 3);
-        assert!(slint::StyledText::from_markdown(&shaped[0].markup).is_ok());
-    }
-}
-
-#[test]
-fn bengali_shaping_keeps_logical_order_across_color_runs() {
-    let text = "কর্ম";
-    let mut terminal = ax_ssh::terminal::TerminalModel::new(20, 3, 10);
-    terminal.process("\x1b[31mক\x1b[32mর্\x1b[34mম".as_bytes());
-    let snapshot = terminal.snapshot();
-    let source_runs = &snapshot.lines[0].runs;
-    assert_eq!(source_runs.len(), 3);
-    assert_eq!(
-        source_runs
-            .iter()
-            .map(|run| run.text.as_str())
-            .collect::<String>(),
-        text
-    );
-    assert_eq!(terminal.contents(), text);
-    assert_eq!(terminal.selection_text(0, 0, 0, 2), text);
-
-    let rendered = render_terminal(snapshot, settings());
-    let shaped = &rendered.lines[0].shaped_runs;
-    assert_eq!(shaped.len(), 1);
-    assert_eq!(shaped[0].text, text);
-    assert_eq!((shaped[0].column, shaped[0].cells), (0, 3));
-    assert_eq!(shaped[0].markup.matches("<font color=").count(), 3);
-    assert!(slint::StyledText::from_markdown(&shaped[0].markup).is_ok());
-}
-
-#[test]
-fn gurmukhi_shaping_keeps_logical_order_across_color_runs() {
-    let text = "ਕ੍ਰਮ";
-    let mut terminal = ax_ssh::terminal::TerminalModel::new(20, 3, 10);
-    terminal.process("\x1b[31mਕ੍\x1b[32mਰ\x1b[34mਮ".as_bytes());
-    let snapshot = terminal.snapshot();
-    assert_eq!(terminal.contents(), text);
-    assert_eq!(terminal.selection_text(0, 0, 0, 2), text);
-    assert_eq!(snapshot.lines[0].runs.len(), 3);
-
-    let rendered = render_terminal(snapshot, settings());
-    let shaped = &rendered.lines[0].shaped_runs;
-    assert_eq!(shaped.len(), 1);
-    assert_eq!(shaped[0].text, text);
-    assert_eq!((shaped[0].column, shaped[0].cells), (0, 3));
-}
-
-#[test]
-fn gujarati_shaping_keeps_logical_order_across_color_runs() {
-    let text = "કર્મ";
-    let mut terminal = ax_ssh::terminal::TerminalModel::new(20, 3, 10);
-    terminal.process("\x1b[31mક\x1b[32mર્\x1b[34mમ".as_bytes());
-    let snapshot = terminal.snapshot();
-    assert_eq!(snapshot.cursor_column, 3);
-    assert_eq!(snapshot.lines[0].runs.len(), 3);
-    assert_eq!(terminal.contents(), text);
-    assert_eq!(terminal.selection_text(0, 0, 0, 2), text);
-
-    let rendered = render_terminal(snapshot, settings());
-    let shaped = &rendered.lines[0].shaped_runs;
-    assert_eq!(shaped.len(), 1);
-    assert_eq!(shaped[0].text, text);
-    assert_eq!((shaped[0].column, shaped[0].cells), (0, 3));
-}
-
-#[test]
-fn indic_conjuncts_keep_grid_cells_and_shaping_context_across_color_runs() {
-    for (conjunct, consonant, virama) in [("क्क", "क", "्"), ("ক্ক", "ক", "্"), ("ક્ક", "ક", "્")]
-    {
-        for split in 0..=conjunct.len() {
-            let mut terminal = ax_ssh::terminal::TerminalModel::new(20, 3, 10);
-            terminal.process(&conjunct.as_bytes()[..split]);
-            terminal.snapshot();
-            terminal.process(&conjunct.as_bytes()[split..]);
-
-            let snapshot = terminal.snapshot();
-            assert_eq!(terminal.contents(), conjunct, "{conjunct:?} split {split}");
-            assert_eq!(snapshot.cursor_column, 2, "{conjunct:?} split {split}");
-            assert_eq!(
-                terminal.selection_text(0, 0, 0, 0),
-                conjunct,
-                "{conjunct:?} split {split}"
-            );
-            assert_eq!(
-                terminal.selection_text(0, 1, 0, 1),
-                conjunct,
-                "{conjunct:?} split {split}"
-            );
-
-            let mut terminal = ax_ssh::terminal::TerminalModel::new(20, 3, 10);
-            terminal.process(
-                format!("\x1b[31m{consonant}\x1b[32m{virama}\x1b[34m{consonant}").as_bytes(),
-            );
-            assert_eq!(terminal.contents(), conjunct);
-            assert_eq!(terminal.snapshot().cursor_column, 2);
-            assert_eq!(terminal.selection_text(0, 0, 0, 1), conjunct);
-
-            let rendered = render_terminal(terminal.snapshot(), settings());
-            let shaped = &rendered.lines[0].shaped_runs;
-            assert_eq!(shaped.len(), 1, "{conjunct:?}");
-            assert_eq!(shaped[0].text, conjunct);
-            assert_eq!((shaped[0].column, shaped[0].cells), (0, 2));
-            assert!(slint::StyledText::from_markdown(&shaped[0].markup).is_ok());
-        }
-    }
-}
-
-#[test]
-fn shaping_groups_respect_the_resolved_terminal_direction() {
-    let mut terminal = ax_ssh::terminal::TerminalModel::new(10, 70, 10);
-    terminal.process("س\x1b[31mل\x1b[32mا".as_bytes());
-    terminal.process("x".repeat(640).as_bytes());
-    let snapshot = terminal.snapshot();
-    assert!(snapshot.lines[0].visual_to_logical.is_empty());
-    assert!(
-        render_terminal(snapshot, settings()).lines[0]
-            .shaped_runs
-            .is_empty()
-    );
-
-    let mut terminal = ax_ssh::terminal::TerminalModel::new(20, 3, 10);
-    terminal.process("\u{202e}क\x1b[31mर्\x1b[32mम\u{202c}".as_bytes());
-    let snapshot = terminal.snapshot();
-    assert_eq!(snapshot.lines[0].visual_to_logical, [2, 1, 0]);
-    assert!(
-        render_terminal(snapshot, settings()).lines[0]
-            .shaped_runs
-            .is_empty()
-    );
-}
-
-#[test]
 fn shortcut_modifiers_use_the_shortcut_font_without_moving_or_rewriting_the_letter() {
     for (modifier, letter) in [("⌘", "S"), ("⌃", "g"), ("⌃", "t")] {
-        let mut terminal = ax_ssh::terminal::TerminalModel::new(80, 3, 10);
+        let mut terminal = axssh_terminal::terminal::TerminalModel::new(80, 3, 10);
         let text = format!("按 \x1b[35;1m{modifier}{letter}\x1b[0m 保存后");
         terminal.process(text.as_bytes());
         let snapshot = terminal.snapshot();
@@ -546,7 +261,7 @@ fn shortcut_modifiers_use_the_shortcut_font_without_moving_or_rewriting_the_lett
 
 #[test]
 fn mixed_latin_han_and_zwj_emoji_keep_cell_positions_through_reflow() {
-    let mut terminal = ax_ssh::terminal::TerminalModel::new(20, 3, 10);
+    let mut terminal = axssh_terminal::terminal::TerminalModel::new(20, 3, 10);
     let text = "AAA中\u{301}👩\u{200d}💻B文C";
     terminal.process(format!("\x1b[3;1H{text}").as_bytes());
     terminal.resize(10, 3);
@@ -581,7 +296,7 @@ fn mixed_latin_han_and_zwj_emoji_keep_cell_positions_through_reflow() {
 
 #[test]
 fn emoji_rendering_preserves_grid_boundaries_across_same_style_controls() {
-    let mut terminal = ax_ssh::terminal::TerminalModel::new(20, 3, 10);
+    let mut terminal = axssh_terminal::terminal::TerminalModel::new(20, 3, 10);
     terminal.process("👩\u{200d}\x1b[0m💻\x07🇨\x07🇳".as_bytes());
     let rendered = render_terminal(terminal.snapshot(), settings());
     let emoji: Vec<_> = rendered.lines[0]
@@ -605,7 +320,7 @@ fn legacy_computing_symbols_keep_single_cells_and_original_text() {
         ("其他图形", "🮀 🮁 🮂 🮃 🮄 🮅 🮆 🮇"),
         ("七段数字", "🯰 🯱 🯲 🯳 🯴 🯵 🯶 🯷 🯸 🯹"),
     ];
-    let mut terminal = ax_ssh::terminal::TerminalModel::new(40, 8, 10);
+    let mut terminal = axssh_terminal::terminal::TerminalModel::new(40, 8, 10);
     for (label, symbols) in rows {
         terminal.process(format!("{label}  \x1b[38;2;30;210;80m{symbols}\x1b[0m\r\n").as_bytes());
     }
@@ -646,7 +361,7 @@ fn legacy_computing_symbols_keep_single_cells_and_original_text() {
 
 #[test]
 fn text_symbol_fallback_keeps_program_colors_and_original_characters() {
-    let mut terminal = ax_ssh::terminal::TerminalModel::new(80, 3, 10);
+    let mut terminal = axssh_terminal::terminal::TerminalModel::new(80, 3, 10);
     let text = "↳⎿↳✳✻·✻✽✻✶·";
     terminal.process(format!("{text}\x1b[38;2;225;40;60m⏺\x1b[38;2;30;210;80m⏺\x1b[0m").as_bytes());
     let before = terminal.snapshot();
@@ -687,7 +402,7 @@ fn hermes_mirror_output_survives_wrapping_and_arbitrary_input_chunks() {
                 P- npmmirror binaries: no.\r\n\
                 \x1b[?2026h\x1b[20;1H\x1b[2KTry a batch of candidates against STIX-LICENSE.txt\x1b[?2026l";
     for columns in [40, 80, 120] {
-        let mut whole = ax_ssh::terminal::TerminalModel::new(columns, 24, 10);
+        let mut whole = axssh_terminal::terminal::TerminalModel::new(columns, 24, 10);
         whole.process(text.as_bytes());
         let expected = whole.snapshot();
         let expected_cursor = (expected.cursor_row, expected.cursor_column);
@@ -697,7 +412,7 @@ fn hermes_mirror_output_survives_wrapping_and_arbitrary_input_chunks() {
         assert!(expected_copy.contains("P- npmmirror"));
         assert!(expected_copy.contains("中文 Thought for 4s"));
         for chunk_size in [1, 2, 3, 7, 31] {
-            let mut chunked = ax_ssh::terminal::TerminalModel::new(columns, 24, 10);
+            let mut chunked = axssh_terminal::terminal::TerminalModel::new(columns, 24, 10);
             for chunk in text.as_bytes().chunks(chunk_size) {
                 chunked.process(chunk);
             }
@@ -735,7 +450,7 @@ fn hermes_mirror_output_survives_wrapping_and_arbitrary_input_chunks() {
 
 #[test]
 fn terminal_geometry_preserves_text_colors_and_protocol_cell_positions() {
-    let mut terminal = ax_ssh::terminal::TerminalModel::new(80, 3, 10);
+    let mut terminal = axssh_terminal::terminal::TerminalModel::new(80, 3, 10);
     let text = "┌─┬┐\r\n│▁█▉░▒▓▖\u{e0b0}\u{e0b1}中";
     terminal.process(text.as_bytes());
     let copy = terminal.selection_text(0, 0, 1, 12);
@@ -772,7 +487,7 @@ fn terminal_geometry_preserves_text_colors_and_protocol_cell_positions() {
 #[test]
 fn solid_box_junctions_keep_each_edge_weight_in_ansi_runs() {
     let junctions: String = ('┌'..='╋').collect();
-    let mut terminal = ax_ssh::terminal::TerminalModel::new(80, 3, 10);
+    let mut terminal = axssh_terminal::terminal::TerminalModel::new(80, 3, 10);
     terminal.process(format!("{junctions}\r\n\x1b[31m┝\x1b[32m┿\x1b[0m").as_bytes());
     let rendered = render_terminal(terminal.snapshot(), settings());
     let runs = &rendered.lines[0].runs;
@@ -818,7 +533,7 @@ fn box_samples_use_grid_paths_and_keep_their_source_columns() {
         ],
     ];
     for rows in panels {
-        let mut terminal = ax_ssh::terminal::TerminalModel::new(48, 5, 10);
+        let mut terminal = axssh_terminal::terminal::TerminalModel::new(48, 5, 10);
         let source = rows.join("\r\n");
         terminal.process(format!("\x1b[38;2;30;210;80m{source}").as_bytes());
         let rendered = render_terminal(terminal.snapshot(), settings());
@@ -925,15 +640,15 @@ fn snapshot(style: TerminalStyle) -> TerminalSnapshot {
         cursor_column: 1,
         cursor_cells: 1,
         cursor_visible: true,
-        cursor_shape: ax_ssh::terminal::TerminalCursorShape::Block,
+        cursor_shape: axssh_terminal::terminal::TerminalCursorShape::Block,
         cursor_blinking: false,
         foreground_color: TerminalColor::Default,
         background_color: TerminalColor::Default,
         cursor_color: TerminalColor::Default,
         cursor_text: " ".into(),
         display_offset: 0,
-        viewport_mode: ax_ssh::terminal::TerminalViewportMode::Follow,
-        pointer_shape: ax_ssh::terminal::TerminalPointerShape::Text,
+        viewport_mode: axssh_terminal::terminal::TerminalViewportMode::Follow,
+        pointer_shape: axssh_terminal::terminal::TerminalPointerShape::Text,
         mouse_reporting: Default::default(),
         mouse_button_reporting_active: false,
         mouse_wheel_reporting_active: false,
@@ -964,7 +679,7 @@ fn semantic_settings() -> TerminalRenderSettings {
 #[test]
 fn inverse_space_cursors_survive_parsing_and_rendering_with_the_native_cursor_hidden() {
     for (prefix, column) in [("", 0), ("dfa1", 4), ("中文", 4)] {
-        let mut terminal = ax_ssh::terminal::TerminalModel::new(20, 3, 10);
+        let mut terminal = axssh_terminal::terminal::TerminalModel::new(20, 3, 10);
         terminal.process(format!("\x1b[?25l{prefix}\x1b[7m \x1b[27m").as_bytes());
         let source = terminal.snapshot();
         assert!(!source.cursor_visible);
@@ -1052,15 +767,15 @@ fn snapshot_line(runs: Vec<TerminalStyledRun>) -> TerminalSnapshot {
         cursor_column: 0,
         cursor_cells: 1,
         cursor_visible: false,
-        cursor_shape: ax_ssh::terminal::TerminalCursorShape::Block,
+        cursor_shape: axssh_terminal::terminal::TerminalCursorShape::Block,
         cursor_blinking: false,
         foreground_color: TerminalColor::Default,
         background_color: TerminalColor::Default,
         cursor_color: TerminalColor::Default,
         cursor_text: String::new(),
         display_offset: 0,
-        viewport_mode: ax_ssh::terminal::TerminalViewportMode::Follow,
-        pointer_shape: ax_ssh::terminal::TerminalPointerShape::Text,
+        viewport_mode: axssh_terminal::terminal::TerminalViewportMode::Follow,
+        pointer_shape: axssh_terminal::terminal::TerminalPointerShape::Text,
         mouse_reporting: Default::default(),
         mouse_button_reporting_active: false,
         mouse_wheel_reporting_active: false,
@@ -1116,9 +831,7 @@ fn compact_spans_omit_default_backgrounds_and_merge_adjacent_decorations() {
         decoration_foreground: foreground,
         bold: false,
         italic: false,
-        #[cfg(feature = "egui-preview")]
         dim: false,
-        #[cfg(feature = "egui-preview")]
         hidden: false,
         blink: TerminalBlink::None,
         underline,
@@ -1179,7 +892,7 @@ fn compact_spans_omit_default_backgrounds_and_merge_adjacent_decorations() {
 
 #[test]
 fn blinking_spans_keep_separate_glyphs_and_decorations_but_merge_backgrounds() {
-    let mut terminal = ax_ssh::terminal::TerminalModel::new(20, 3, 10);
+    let mut terminal = axssh_terminal::terminal::TerminalModel::new(20, 3, 10);
     terminal.process("\x1b[41;4;5m┌\x1b[6m─\x1b[25m┐".as_bytes());
     let rendered = render_terminal(terminal.snapshot(), settings());
     let line = &rendered.lines[0];
@@ -1211,7 +924,7 @@ fn sixteen_color_pairs_resolve_to_the_declared_palette_after_attribute_resets() 
     let palette = TerminalPalette::for_scheme(settings().color_scheme);
     for foreground in 0..16_usize {
         for background in 0..16_usize {
-            let mut terminal = ax_ssh::terminal::TerminalModel::new(10, 3, 10);
+            let mut terminal = axssh_terminal::terminal::TerminalModel::new(10, 3, 10);
             let fg = if foreground < 8 {
                 30 + foreground
             } else {
@@ -1244,7 +957,7 @@ fn sixteen_color_pairs_resolve_to_the_declared_palette_after_attribute_resets() 
 
 #[test]
 fn screen_reverse_colors_preserve_explicit_rgb_and_sgr_inverse() {
-    let mut terminal = ax_ssh::terminal::TerminalModel::new(20, 4, 10);
+    let mut terminal = axssh_terminal::terminal::TerminalModel::new(20, 4, 10);
     terminal.set_query_palette(TerminalRenderer::new(settings()).query_palette());
     terminal.process(
         b"A\x1b[7mB\x1b[27;30;47mC\x1b[90;107mD\x1b[31;44mE\x1b[38;2;1;2;3;48;2;4;5;6mF\x1b[0m",
@@ -1296,17 +1009,17 @@ fn screen_reverse_colors_preserve_explicit_rgb_and_sgr_inverse() {
 
 #[test]
 fn reversed_screen_refreshes_existing_rows_after_theme_and_osc_changes() {
-    let mut terminal = ax_ssh::terminal::TerminalModel::new(20, 4, 10);
+    let mut terminal = axssh_terminal::terminal::TerminalModel::new(20, 4, 10);
     let mut palette = TerminalRenderer::new(settings()).query_palette();
     terminal.set_query_palette(palette);
     terminal.process(b"plain\x1b[?5h");
     let before = terminal.snapshot();
-    palette.foreground = ax_ssh::terminal::TerminalQueryColor {
+    palette.foreground = axssh_terminal::terminal::TerminalQueryColor {
         red: 180,
         green: 160,
         blue: 140,
     };
-    palette.background = ax_ssh::terminal::TerminalQueryColor {
+    palette.background = axssh_terminal::terminal::TerminalQueryColor {
         red: 20,
         green: 30,
         blue: 40,
@@ -1397,7 +1110,7 @@ fn semantic_highlights_cover_standard_severities_and_contextual_http() {
 
 #[test]
 fn semantic_highlights_apply_to_real_default_terminal_cells() {
-    let mut terminal = ax_ssh::terminal::TerminalModel::new(128, 3, 10);
+    let mut terminal = axssh_terminal::terminal::TerminalModel::new(128, 3, 10);
     terminal.process(b"INFO HTTP/1.1 200 OK ERROR https://example.test /srv/log");
     let snapshot = terminal.snapshot();
     let source_runs = &snapshot.lines[0].runs;

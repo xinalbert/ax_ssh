@@ -6,27 +6,9 @@ the GNU General Public License version 3 only. See `LICENSE`.
 The following components and assets remain under their own licenses. Their
 license terms are not replaced by the AxSSH license.
 
-## Slint
-
-AxSSH uses Slint 1.19.1 for its user interface. Slint is offered under
-`GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR
-LicenseRef-Slint-Software-3.0`; AxSSH selects the `GPL-3.0-only` option.
-
-Copyright SixtyFPS GmbH and the Slint contributors.
-
-The AxSSH About page also displays Slint's standard `AboutSlint` attribution
-component.
-
-AxSSH maintains local patches to the Slint winit backend and `softbuffer`
-0.4.8 in `vendor/i-slint-backend-winit/` and `vendor/softbuffer/`. They cover
-native window input, software surface invalidation and presentation, and
-persistent CoreGraphics framebuffers on macOS. The vendored crates retain
-their upstream licenses. The Skia renderer comes from crates.io and includes
-upstream per-component layer cache cleanup.
-
 ## egui and eframe
 
-The optional `egui-preview` feature uses egui and eframe 0.38.1 under the
+AxSSH uses egui and eframe 0.38.1 under the
 `MIT OR Apache-2.0` license choice. See the [upstream license files](https://github.com/emilk/egui/tree/0.38.1).
 
 ## Alacritty terminal core

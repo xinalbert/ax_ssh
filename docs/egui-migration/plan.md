@@ -2,7 +2,7 @@
 
 # egui Migration Plan
 
-As of 2026-12-21, egui supports local PTYs, saved SSH sessions, and independent SFTP tabs. The sidebar can find, switch to, and close connections. The terminal has basic selection, text copy and paste, and IME input. SFTP supports two-pane navigation, remote pagination, bidirectional batches, name-conflict decisions, batch pause and resume, drag-and-drop between panes, and uploads from the system file manager. The tracker records an egui-only build and 37 passing application tests on macOS ARM64. Native window and real-server acceptance is pending. [Preview usage](../usage.md#connect-from-the-egui-preview) · [Implementation record](../project-implementation-tracker/changes/2026/12.md#2026-12-20-egui-侧栏连接导航)
+As of 2026-12-21, egui supports local PTYs, saved SSH sessions, and independent SFTP tabs. The sidebar can find, switch to, and close connections. The terminal has basic selection, text copy and paste, and IME input. SFTP supports two-pane navigation, remote pagination, bidirectional batches, name-conflict decisions, batch pause and resume, drag-and-drop between panes, and uploads from the system file manager. The tracker records an egui-only build and 37 passing application tests on macOS ARM64. Native window and real-server acceptance is pending. [Preview usage](../usage.md#connect-from-the-workspace) · [Implementation record](../project-implementation-tracker/changes/2026/12.md#2026-12-20-egui-侧栏连接导航)
 
 ## Implementation Order
 
@@ -15,9 +15,9 @@ Start with E0 and E1 so that the preview reports accurate terminal capabilities 
 ### E0 Preview Regression Checks and Capability Reporting
 
 - Establish a regression baseline for local PTYs, SSH authentication and disconnect, SFTP panes and drag-and-drop, and sidebar navigation. Complete native window acceptance for those workflows.
-- egui uses `TERM_PROGRAM=AxSSH` for local PTYs and SSH and ignores direct and tmux-wrapped Kitty Graphics. Slint retains its original identity. Both SFTP panes now use the system default application, with temporary copies for remote files.
+- egui uses `TERM_PROGRAM=AxSSH` for local PTYs and SSH and ignores direct and tmux-wrapped Kitty Graphics. Both SFTP panes now use the system default application, with temporary copies for remote files.
 
-**Acceptance** covers capability reporting and queries through a local PTY and loopback SSH, plus a regression check of Slint graphics. Check tab focus, IME, basic transfers, and file manager drops in a native window.
+**Acceptance** covers capability reporting and queries through a local PTY and loopback SSH. Check tab focus, IME, basic transfers, and file manager drops in a native window.
 
 ### E1 Sessions, Trust, and Settings
 
@@ -70,7 +70,7 @@ The preview uses the existing workspace format for autosave, file open, Save As,
 
 ### E5 SSH Tools
 
-The egui remote command panel runs a confirmed command on a separate channel of the connected SSH pane. It shows stdout, stderr, and exit status, and allows cancellation. [Preview usage](../usage.md#connect-from-the-egui-preview)
+The egui remote command panel runs a confirmed command on a separate channel of the connected SSH pane. It shows stdout, stderr, and exit status, and allows cancellation. [Preview usage](../usage.md#connect-from-the-workspace)
 
 - Port Forwarding and Forwarding Manager are wired into egui. Enabled rules start when a new terminal connects, including workspace restoration. Native acceptance is tracked in the [menu parity plan](menu-parity.md).
 - The server editor saves SSH Agent and X11 forwarding choices. Settings → X11 configures the local X server. A loopback server verifies that denied forwarding is reported and the shell stays interactive. Verify successful Agent relay and X11 application display with native systems.
@@ -94,14 +94,11 @@ On Linux and Windows, the main window places the menu and window buttons in one 
 
 ### E7 Platform Acceptance and Release Evaluation
 
-- The existing CI target matrix runs egui-only builds, checks, strict Clippy, dependency inspection and applicable native tests. Record the matrix results before release. Continue checking shared changes and Slint compatibility in the default workspace.
-- Use the actual release paths to verify platform packages, configuration and workspace compatibility, startup and shutdown, real SSH/SFTP, and migrated everyday workflows. Record remaining differences and the release decisions.
-- Once the release workflows and targets pass acceptance and the architecture and release decision is recorded, switch `ax_ssh` from `slint-ui` to egui. Keep the executable name and update CI and packaging together. [Branch and release rules](../../AGENTS.md#frontend-development-on-the-egui-branch)
-- After verifying the packaged egui entry, remove `slint-ui`, the legacy `src/app.rs` and `src/app/` bridge, `.slint` files, Slint code generation, and Slint-only rendering code, dependencies, and patches. Preserve shared settings, translations, and assets used by egui. Verify that the normal, build, and dev dependency graphs exclude `slint`, `slint-build`, and `i-slint-*`.
-
-**Acceptance** requires build and package verification for supported release targets. Record native interactions individually and obtain user confirmation for GUI visuals.
+- This branch uses egui for its only desktop executable, `ax_ssh`. It removes the Slint code, build entry and dependencies while keeping the installed executable name on Linux, Windows and macOS.
+- Existing settings, credentials, workspace files and egui checkpoints remain valid. A first launch without an egui checkpoint still reads the legacy workspace as a fallback.
+- Before a public release, verify native CI targets, packages, configuration restore and real SSH/SFTP, and obtain user visual acceptance. Kitty Graphics, native drag-out, terminal voice capture and desktop OSC effects that have not been wired remain tracked work.
 
 ## Shared Boundaries and Verification
 
-- The egui workspace owns layout, input, focus, and frontend task adapters. Reusable flows expose frontend-independent commands and owned snapshots from the application layer. Configuration, terminal emulation, media, and transport remain in their owning crates. The UI thread handles presentation and explicit actions. Background tasks own I/O, credential access, terminal parsing, and cancellable worker lifetimes. [Architecture](../architecture.md#experimental-egui-workspace)
-- Run focused regressions and the applicable [repository gates](../../AGENTS.md#verification) for each batch. Enable only `egui-preview` when checking that runtime, build, and test dependencies exclude Slint. Verify the default workspace for shared changes. Record automation, native platform acceptance, and user visual acceptance independently.
+- The egui workspace owns layout, input, focus, and frontend task adapters. Reusable flows expose frontend-independent commands and owned snapshots from the application layer. Configuration, terminal emulation, media, and transport remain in their owning crates. The UI thread handles presentation and explicit actions. Background tasks own I/O, credential access, terminal parsing, and cancellable worker lifetimes. [Architecture](../architecture.md#egui-workspace)
+- Run focused regressions and the applicable [repository gates](../../AGENTS.md#verification) for each batch. Verify the default workspace and check runtime, build, and test dependencies for Slint. Record automation, native platform acceptance, and user visual acceptance independently.

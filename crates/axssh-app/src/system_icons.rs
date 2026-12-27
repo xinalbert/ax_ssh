@@ -425,41 +425,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "slint-ui")]
-    #[test]
-    fn classic_windows_flag_decodes_without_fonts_or_a_native_window() {
-        let path = std::path::Path::new(env!("AXSSH_REPO_ROOT"))
-            .join("assets/os-icons/windows/classic/simple-icons-windowsxp.svg");
-        let image = slint::Image::load_from_path(&path).expect("bundled classic flag SVG");
-        let pixels = image.to_rgba8().expect("classic flag raster");
-        assert_eq!((pixels.width(), pixels.height()), (24, 24));
-        assert!(pixels.as_slice().iter().any(|pixel| pixel.a > 0));
-        assert!(pixels.as_slice().iter().any(|pixel| pixel.a == 0));
-    }
-
-    #[cfg(feature = "slint-ui")]
-    #[test]
-    fn macos_release_icons_decode_with_color_and_transparency() {
-        let root =
-            std::path::Path::new(env!("AXSSH_REPO_ROOT")).join("assets/os-icons/macos/releases");
-        for icon in axssh_config::config::system_icon_choices()
-            .iter()
-            .filter(|icon| icon.id.starts_with("macos-"))
-        {
-            let path = root.join(format!("{}.svg", icon.id));
-            let image = slint::Image::load_from_path(&path).expect("bundled macOS release SVG");
-            let pixels = image.to_rgba8().expect("macOS release icon raster");
-            assert_eq!((pixels.width(), pixels.height()), (32, 32));
-            assert!(pixels.as_slice().iter().any(|pixel| pixel.a == 0));
-            assert!(
-                pixels
-                    .as_slice()
-                    .iter()
-                    .any(|pixel| { pixel.a == 255 && (pixel.r != pixel.g || pixel.g != pixel.b) })
-            );
-        }
-    }
-
     #[cfg(target_os = "macos")]
     #[test]
     fn local_macos_icon_matches_the_product_version() {

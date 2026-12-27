@@ -3,12 +3,12 @@
 ## Scope And Sources Of Truth
 
 - These instructions apply to the entire repository.
-- For Rust, egui, Slint compatibility, application-boundary, or SSH changes, load
+- For Rust, egui, application-boundary, or SSH changes, load
   `.agents/skills/ax-ssh-rust-egui/SKILL.md` and the references it selects.
 - Treat the Cargo manifests, `Cargo.lock`, build scripts, and checked-in
   source as the executable truth. Treat `docs/architecture*.md` as the ownership contract.
 - Preserve Rust edition 2024 and the declared MSRV. Re-check upstream guidance
-  when changing the Rust toolchain or the eframe, egui, winit, Slint, Tokio, or
+  when changing the Rust toolchain or the eframe, egui, winit, Tokio, or
   russh versions.
 
 ## Project Boundary
@@ -22,29 +22,18 @@
 - Do not introduce another UI or SSH framework without an explicit architecture
   decision and matching documentation update.
 
-## Frontend Development On The egui Branch
+## Desktop Frontend
 
-- Implement new UI features and migrated workflows in egui. Use the current
-  AxSSH Slint frontend as a reference for user-visible behavior, settings,
-  accessibility, and platform conventions. Maintain Slint for existing releases,
-  compatibility regressions, and shared changes during the transition.
-- Keep egui layout, widgets, input, and frontend adapters in
-  `crates/axssh-app/src/egui_preview.rs` and its `egui_preview/` child modules.
-  Keep `crates/axssh-desktop/src/egui_main.rs` limited to startup and logging.
-- Run `ax_ssh_egui` with `--no-default-features --features egui-preview` for
-  frontend development and acceptance. Its dependency graph must exclude the
-  Slint runtime, generated Slint types, and Slint build dependencies. Keep any
-  Slint backend adapters, UI compilation, and assets behind `slint-ui`.
-- Share configuration, credentials, terminal models, transport, and
-  frontend-independent application behavior. Move reusable behavior out of the
-  Slint bridge when the egui path needs it. Keep shared modules free of both UI
-  frameworks and preserve existing settings and workspace compatibility.
-- The default and release executable remains `ax_ssh` with `slint-ui` until an
-  explicit cutover. Changing the default, packaging, or removing the Slint
-  frontend requires a matching architecture and release decision. Validate the
-  supported targets and migrated workflows used by the release before switching.
-  Follow the [egui migration plan](docs/egui-migration/plan.md#e7-platform-acceptance-and-release-evaluation)
-  to move `ax_ssh` to egui and retire Slint after verifying the packaged egui entry.
+- egui is the desktop frontend. Build and run `ax_ssh` with the default Cargo
+  configuration. Do not reintroduce a second UI toolkit or a preview executable.
+- Keep egui layout, widgets, input, and task adapters in
+  `crates/axssh-app/src/app.rs` and its `app/` children. Keep
+  `crates/axssh-desktop/src/main.rs` limited to startup and logging.
+- Keep configuration, credentials, terminal models and transport in their
+  owner crates. Preserve stored settings, profiles, workspace formats, and the
+  read-only fallback to workspaces created by the previous frontend.
+- The public release still requires the supported platform and packaging
+  checks in the [migration record](docs/egui-migration/plan.md#e7-platform-acceptance-and-release-evaluation).
 
 ## Ownership
 
@@ -52,14 +41,12 @@
 | --- | --- | --- |
 | `crates/axssh-desktop/` | executable package `ax_ssh`, process startup, logging, release metadata and library re-exports | feature logic |
 | `crates/axssh-app/` | application state, frontend feature wiring, shared presentation logic, and platform UI integration | russh protocol implementation or persistence schema |
-| `crates/axssh-app/src/egui_preview.rs` and `crates/axssh-app/src/egui_preview/` | egui workspace, rendering, input, and application task adapters | Slint types, russh protocol details, persistence schema |
-| `crates/axssh-app/src/app.rs` | generated Slint types, UI mapping, callbacks, UI dispatch | russh protocol details or persistence schema |
+| `crates/axssh-app/src/app.rs` and `crates/axssh-app/src/app/` | egui workspace, rendering, input, and application task adapters | russh protocol details, persistence schema |
 | `crates/axssh-core/` | shared terminal size, I/O values and limits, audio format | UI types, runtime tasks, transport handles |
 | `crates/axssh-config/` | session domain types, validation, private persistence, credential stores | UI types, network handles, plaintext credentials |
 | `crates/axssh-media/` | audio capture and conversion, media encoding and clipboard payloads | UI state, transport handles |
 | `crates/axssh-terminal/` | terminal emulation, input encoding, viewport and snapshots | UI types, live connections, credentials |
 | `crates/axssh-transport/` | SSH trust, authentication, SSH/SFTP channels, Telnet, Serial, local PTY, X11 | UI state, visual formatting, persistent profile mutation |
-| `crates/axssh-app/ui/` | layout, visual state, gestures, UI contracts | filesystem, Tokio, russh, blocking work |
 
 Keep domain and transport code usable without constructing a UI component.
 Pass small, owned domain values across boundaries; never expose russh handles,
@@ -67,8 +54,7 @@ worker-owned Tokio receivers, locks, or unbounded terminal buffers to views.
 
 ## Rust Layout And Code
 
-- Keep process startup thin in `crates/axssh-desktop/src/egui_main.rs` and
-  `crates/axssh-desktop/src/main.rs`, application integration in `axssh-app`,
+- Keep process startup thin in `crates/axssh-desktop/src/main.rs`, application integration in `axssh-app`,
   and domain behavior in the owning workspace crate.
   Retain existing library module paths through explicit re-exports in
   `crates/axssh-desktop/src/lib.rs`.
@@ -152,28 +138,6 @@ worker-owned Tokio receivers, locks, or unbounded terminal buffers to views.
   the affected native target. Follow the project skill's egui reference for
   adapter and verification details.
 
-## Slint Compatibility Rules
-
-- Compile the single UI entry `crates/axssh-app/ui/app.slint` from
-  `crates/axssh-app/build.rs` only with `slint-ui`.
-  Compose additional `.slint` files through explicit relative imports and
-  intentional exports.
-- Keep `slint::include_modules!()` and all generated component types in
-  `crates/axssh-app/src/app.rs`. Do not leak generated types into config or
-  SSH modules.
-- Use properties for declarative data/state and callbacks for user intent.
-  Choose the narrowest property direction; do not use globals as general
-  mutable application state.
-- Create components and run the event loop on the UI thread. Never block that
-  thread with network, filesystem, terminal parsing, sleeps, or Tokio waits.
-- Capture `Weak<Component>` in callbacks and background work. Return owned,
-  `Send + 'static` results with `slint::invoke_from_event_loop`; use
-  `slint::spawn_local` only for UI-thread-local futures.
-- Use Slint models for repeated data. Keep lists bounded or virtualized, give
-  repeated rows stable dimensions, and batch high-frequency worker updates.
-- Prefer standard widgets for controls. Preserve keyboard focus, accessible
-  names/roles for custom controls, readable text, and responsive min/max sizes.
-
 ## SSH Security
 
 - Keep `russh::client::Handler::check_server_key` as a deny-by-default trust
@@ -239,29 +203,16 @@ worker-owned Tokio receivers, locks, or unbounded terminal buffers to views.
 For Rust or frontend changes, run `cargo fmt --all -- --check` and
 `git diff --check`. Run focused tests first when available.
 
-For egui-only changes, check, lint, and test with only `egui-preview` enabled.
-Inspect the normal, build, and dev dependency tree for `slint`, `slint-build`,
-and `i-slint-*` packages. A workspace build with default features does not
-verify this boundary.
-
-```bash
-cargo check -p ax_ssh --bin ax_ssh_egui --locked --offline --no-default-features --features egui-preview
-cargo clippy -p ax_ssh -p axssh-app --locked --offline --all-targets --no-default-features --features egui-preview -- -D warnings
-cargo test -p axssh-app --lib --locked --offline --no-default-features --features egui-preview
-cargo tree -p ax_ssh --locked --offline --no-default-features --features egui-preview -e normal,build,dev --prefix none
-```
-
-For shared Rust, release, or Slint compatibility changes, run the default
-workspace gates. Run the egui-only gates as well when shared changes affect the
-egui build or behavior.
+Run the workspace gates and inspect the normal, build and dev dependency graph.
+The desktop build must exclude Slint runtime and build dependencies.
 
 ```bash
 cargo check --workspace --locked --offline
 cargo clippy --workspace --all-targets --locked --offline -- -D warnings
 cargo test --workspace --locked --offline
+cargo tree --workspace --locked --offline -e normal,build,dev --prefix none
 ```
 
-- A `.slint` change is not validated until Cargo recompiles `crates/axssh-app/ui/app.slint` with `slint-ui`.
 - Documentation/agent-only changes require Markdown relative-link checks,
   `git diff --check`, the relevant skill validator, and the implementation
   tracker validator. Run `cargo check --workspace --locked --offline` when instructions,

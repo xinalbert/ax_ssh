@@ -1,4 +1,4 @@
-//! Static language policies and locale resolution, independent of Slint.
+//! Static language policies and locale resolution, independent of the UI toolkit.
 
 use serde::{Deserialize, Serialize};
 

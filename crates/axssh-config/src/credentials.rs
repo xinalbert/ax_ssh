@@ -5,7 +5,7 @@
 //! App-generated vault unlock keys are held by the platform keyring. Legacy
 //! plaintext unlock files are read only for migration and removed only after
 //! their key has been saved successfully. Callers must execute these synchronous
-//! operations away from the Slint UI thread and keep key material short-lived.
+//! operations away from the UI thread and keep key material short-lived.
 
 use std::fs;
 use std::io::Read;

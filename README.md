@@ -26,7 +26,7 @@
 Choose the interface language in **Settings > General > Language**.
 See the [translation workflow](translations/README.md) for supported locales and maintenance.
 
-AxSSH is a cross-platform desktop terminal workspace built with Rust, Slint,
+AxSSH is a cross-platform desktop terminal workspace built with Rust, egui,
 and Tokio. It brings saved SSH, Telnet, Serial, and local-shell sessions
 together with independent Terminal and SFTP Tabs in one native application.
 
@@ -48,7 +48,7 @@ together with independent Terminal and SFTP Tabs in one native application.
 ## Quick Start
 
 Install Rust `1.95.0` or newer and use a desktop environment supported by
-Slint's winit backend, then run:
+eframe, then run:
 
 ```bash
 cargo run --locked
@@ -92,6 +92,3 @@ AxSSH's original software and original application assets are licensed under
 the [GNU General Public License version 3 only](LICENSE). Checked-in third-party
 source and bundled fonts retain their own licenses; see
 [Third-Party Notices](THIRD_PARTY_NOTICES.md).
-
-The application's About page displays the standard Slint attribution component
-alongside the AxSSH license identifier.

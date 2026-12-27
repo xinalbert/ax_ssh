@@ -9,7 +9,7 @@ members = [
     "crates/axssh-desktop",
 ]
 default-members = ["crates/axssh-desktop"]
-exclude = ["third_package/axshell", "vendor/softbuffer"]
+exclude = ["third_package/axshell"]
 resolver = "3"
 
 [workspace.package]
@@ -24,7 +24,7 @@ axssh-config = { path = "crates/axssh-config" }
 axssh-media = { path = "crates/axssh-media" }
 axssh-terminal = { path = "crates/axssh-terminal" }
 axssh-transport = { path = "crates/axssh-transport" }
-axssh-app = { path = "crates/axssh-app", default-features = false }
+axssh-app = { path = "crates/axssh-app" }
 alacritty_terminal = "=0.26.1-dev"
 anyhow = "1"
 base64 = "0.23.1"
@@ -52,7 +52,6 @@ russh = { version = "0.66.2", default-features = false, features = [
 serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.157"
 sha1 = "0.11.0"
-slint = { version = "=1.19.1", default-features = false, features = ["backend-winit", "compat-1-2", "raw-window-handle-06", "renderer-skia", "renderer-software", "std", "unstable-fontique-012", "unstable-winit-030"] }
 tokio = { version = "1.53.3", features = ["io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
@@ -61,11 +60,6 @@ uuid = { version = "1.29.3", features = ["serde", "v4"] }
 zeroize = "1.9.2"
 
 [patch.crates-io]
-# Slint 1.19.1 already releases the Skia layer cache on component destruction.
-# Keep the local winit fixes for native window input and the patched software
-# surface. The upstream backend still handles multiple damage rectangles.
-i-slint-backend-winit = { path = "vendor/i-slint-backend-winit" }
-softbuffer = { path = "vendor/softbuffer" }
 # Use the checked-in terminal grid and parser with AxSSH protocol extensions.
 alacritty_terminal = { path = "vendor/alacritty_terminal" }
 vte = { path = "vendor/vte" }

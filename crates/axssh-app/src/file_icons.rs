@@ -3,7 +3,6 @@
 mod platform;
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use tokio::runtime::Handle;
 
@@ -110,7 +109,6 @@ pub(super) struct FileIconProvider {
     fallbacks: FallbackIcons,
     cache: Mutex<IconCache>,
     prewarm_gate: Mutex<()>,
-    revision: AtomicU64,
 }
 
 static GLOBAL_FILE_ICON_PROVIDER: OnceLock<Arc<FileIconProvider>> = OnceLock::new();
@@ -119,13 +117,6 @@ pub(super) fn global_provider() -> Arc<FileIconProvider> {
     GLOBAL_FILE_ICON_PROVIDER
         .get_or_init(|| Arc::new(FileIconProvider::new()))
         .clone()
-}
-
-#[cfg(feature = "slint-ui")]
-pub(super) fn clear_global_cache() -> usize {
-    GLOBAL_FILE_ICON_PROVIDER
-        .get()
-        .map_or(0, |provider| provider.clear_cache())
 }
 
 pub(super) fn prewarm_async(
@@ -137,10 +128,6 @@ pub(super) fn prewarm_async(
 }
 
 impl FileIconProvider {
-    #[cfg(feature = "slint-ui")]
-    pub(super) fn revision(&self) -> u64 {
-        self.revision.load(Ordering::Acquire)
-    }
     pub(super) fn new() -> Self {
         Self::with_boxed_resolver(Arc::new(platform::Resolver::default()))
     }
@@ -180,7 +167,6 @@ impl FileIconProvider {
             };
             if cache.identity != identity {
                 *cache = IconCache::new(identity.clone(), &self.fallbacks);
-                self.revision.fetch_add(1, Ordering::Release);
                 report.identity_changed = true;
             }
         }
@@ -203,7 +189,6 @@ impl FileIconProvider {
             match self.cache.lock() {
                 Ok(mut cache) if cache.identity == identity => {
                     cache.store(key, resolved, &self.fallbacks);
-                    self.revision.fetch_add(1, Ordering::Release);
                     if system_resolved {
                         report.system_resolved += 1;
                     } else {
@@ -225,12 +210,11 @@ impl FileIconProvider {
         report
     }
 
-    #[cfg(any(feature = "slint-ui", test))]
+    #[cfg(test)]
     fn clear_cache(&self) -> usize {
         if let Ok(mut cache) = self.cache.lock() {
             let released = cache.extension_lru.len();
             *cache = IconCache::new(CacheIdentity::new("uninitialized"), &self.fallbacks);
-            self.revision.fetch_add(1, Ordering::Release);
             released
         } else {
             0
@@ -247,7 +231,6 @@ impl FileIconProvider {
             )),
             fallbacks,
             prewarm_gate: Mutex::new(()),
-            revision: AtomicU64::new(0),
         }
     }
 

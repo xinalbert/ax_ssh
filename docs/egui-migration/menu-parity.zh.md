@@ -2,7 +2,7 @@
 
 # egui 菜单对齐计划
 
-2026-12-23 对照 Slint 菜单和当前 egui 命令。egui 已接入剪贴板导入、工作区打开和保存、设置、快捷键和关于。分屏、标签独立窗口及返回主窗口已有界面入口，可先接入现有菜单命令分发。对应实现见 [Slint 菜单](../../crates/axssh-app/ui/app.slint) 和 [egui 菜单](../../crates/axssh-app/src/egui_preview/menu.rs)。
+2026-12-23 对照 Slint 菜单和当前 egui 命令。egui 已接入剪贴板导入、工作区打开和保存、设置、快捷键和关于。分屏、标签独立窗口及返回主窗口已有界面入口，可先接入现有菜单命令分发。对应实现见 Git 提交 `a9a1d3e` 中的旧版菜单及 [egui 菜单](../../crates/axssh-app/src/app/menu.rs)。
 
 ## 实施顺序
 
@@ -17,6 +17,6 @@
 
 ## 代码归属与验证
 
-- 菜单定义、界面、焦点和前端适配留在 `crates/axssh-app/src/egui_preview/`。macOS 系统菜单和 Windows/Linux 窗口菜单共用命令和可用性检查。新增界面文本进全部 12 份 Fluent 目录。
-- 配置解析与存储在 `axssh-config`，SSH 执行与转发生命周期由现有应用层和 transport worker 管理。菜单只提交用户操作并接收结果，文件 I/O、凭据和 SSH 操作在后台。Slint 退出按总计划 E7 的发布决策推进。 [架构说明](../architecture.zh.md) · [迁移总计划](plan.zh.md)
-- 每步先跑定向回归，再按仓库要求跑 egui 独立检查、严格 Clippy、测试和依赖树核对。涉及共享模块时加跑默认工作区。分别记录自动化、原生菜单与焦点操作、用户视觉验收的状态。 [仓库验证要求](../../AGENTS.md#verification) · [实施跟踪](../project-implementation-tracker/current.md)
+- 菜单定义、界面、焦点和前端适配留在 `crates/axssh-app/src/app/`。macOS 系统菜单和 Windows/Linux 窗口菜单共用命令和可用性检查。新增界面文本进全部 12 份 Fluent 目录。
+- 配置解析与存储在 `axssh-config`，SSH 执行与转发生命周期由现有应用层和 transport worker 管理。菜单只提交用户操作并接收结果，文件 I/O、凭据和 SSH 操作在后台。公开发布的验证条件见总计划 E7。 [架构说明](../architecture.zh.md) · [迁移总计划](plan.zh.md)
+- 每步先跑定向回归，再按仓库要求跑 默认工作区检查、严格 Clippy、测试和依赖树核对。分别记录自动化、原生菜单与焦点操作、用户视觉验收的状态。 [仓库验证要求](../../AGENTS.md#verification) · [实施跟踪](../project-implementation-tracker/current.md)

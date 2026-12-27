@@ -2,24 +2,12 @@
 
 use anyhow::{Context, Result};
 use base64::{Engine as _, engine::general_purpose::STANDARD_NO_PAD};
-#[cfg(feature = "slint-ui")]
-use tokio::time::Duration;
 
-#[cfg(feature = "slint-ui")]
-use crate::credential_reads::{OPERATION_TIMEOUT, run_with_deadline};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use axssh_config::config::CredentialStorage;
 use axssh_config::credentials::{CredentialBackup, CredentialStore};
-
-#[cfg(feature = "slint-ui")]
-pub(crate) fn credential_storage_for_save(
-    requested: CredentialStorage,
-    _vault_password_supplied: bool,
-) -> CredentialStorage {
-    requested
-}
 
 pub(crate) fn vault_password_for_save(
     storage: CredentialStorage,
@@ -30,33 +18,6 @@ pub(crate) fn vault_password_for_save(
         return (Zeroizing::new(STANDARD_NO_PAD.encode(random)), true);
     }
     (Zeroizing::new(vault_password.to_owned()), false)
-}
-
-#[cfg(feature = "slint-ui")]
-pub(super) async fn save_password(
-    storage: CredentialStorage,
-    session_id: Uuid,
-    password: Zeroizing<String>,
-    vault_password: Option<Zeroizing<String>>,
-    vault_password_generated: bool,
-    previous_vault_password_generated: bool,
-    previous_storage: Option<CredentialStorage>,
-) -> Result<CredentialRollback> {
-    run_mutation(move || {
-        write_password(
-            CredentialStore::platform()?,
-            session_id,
-            PasswordChange {
-                storage,
-                password: password.as_str(),
-                vault_password: vault_password.as_deref().map(String::as_str),
-                vault_password_generated,
-                previous_vault_password_generated,
-                previous_storage,
-            },
-        )
-    })
-    .await
 }
 
 pub(super) struct PasswordChange<'a> {
@@ -158,11 +119,6 @@ pub(super) struct CredentialRollback {
 }
 
 impl CredentialRollback {
-    #[cfg(feature = "slint-ui")]
-    pub(super) async fn restore(self) -> Result<()> {
-        run_mutation(move || self.restore_blocking()).await
-    }
-
     pub(super) fn restore_blocking(self) -> Result<()> {
         restore_backups(&self.store, self.session_id, self.backups)?;
         if let Some(backup) = self.vault_unlock_backup {
@@ -171,39 +127,6 @@ impl CredentialRollback {
         }
         Ok(())
     }
-}
-
-#[cfg(feature = "slint-ui")]
-pub(super) async fn delete_password(
-    session_id: Uuid,
-    previous_storage: CredentialStorage,
-    vault_password_generated: bool,
-) -> Result<CredentialRollback> {
-    delete_password_in_store(
-        CredentialStore::platform()?,
-        session_id,
-        previous_storage,
-        vault_password_generated,
-    )
-    .await
-}
-
-#[cfg(feature = "slint-ui")]
-pub(super) async fn delete_password_in_store(
-    store: CredentialStore,
-    session_id: Uuid,
-    previous_storage: CredentialStorage,
-    vault_password_generated: bool,
-) -> Result<CredentialRollback> {
-    run_mutation(move || {
-        remove_password(
-            store,
-            session_id,
-            previous_storage,
-            vault_password_generated,
-        )
-    })
-    .await
 }
 
 pub(super) fn remove_password(
@@ -245,39 +168,9 @@ fn restore_backups(
     Ok(())
 }
 
-/// Run a credential mutation to completion before returning.
-///
-/// `spawn_blocking` cannot cancel a closure that is already running. A timeout
-/// around a mutation would therefore release the caller's persistence gate
-/// while the platform keyring/vault operation could still modify storage. The
-/// mutation callers hold that gate until this future completes, so waiting for
-/// the join handle is required to preserve write ordering.
-#[cfg(feature = "slint-ui")]
-async fn run_mutation<T>(operation: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T>
-where
-    T: Send + 'static,
-{
-    run_mutation_with_deadline(OPERATION_TIMEOUT, operation).await
-}
-
-#[cfg(feature = "slint-ui")]
-async fn run_mutation_with_deadline<T>(
-    deadline: Duration,
-    operation: impl FnOnce() -> Result<T> + Send + 'static,
-) -> Result<T>
-where
-    T: Send + 'static,
-{
-    run_with_deadline(deadline, "mutation", operation).await
-}
-
-#[cfg(all(test, feature = "slint-ui"))]
+#[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    };
 
     #[test]
     fn blank_encrypted_vault_password_generates_a_hidden_key() {
@@ -296,30 +189,5 @@ mod tests {
             vault_password_for_save(CredentialStorage::EncryptedVault, "vault-password");
         assert!(!was_generated);
         assert_eq!(provided.as_str(), "vault-password");
-    }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn mutation_soft_deadline_waits_for_blocking_completion() {
-        let completed = Arc::new(AtomicBool::new(false));
-        let completed_in_task = Arc::clone(&completed);
-        let result = run_mutation_with_deadline(Duration::from_millis(1), move || {
-            std::thread::sleep(std::time::Duration::from_millis(20));
-            completed_in_task.store(true, Ordering::Release);
-            Ok(7)
-        })
-        .await
-        .expect("blocking mutation should complete");
-
-        assert_eq!(result, 7);
-        assert!(completed.load(Ordering::Acquire));
-    }
-
-    #[tokio::test]
-    async fn mutation_completion_before_deadline_returns_its_result() {
-        let result = run_mutation_with_deadline(Duration::from_secs(1), || Ok(7))
-            .await
-            .expect("blocking mutation should complete");
-
-        assert_eq!(result, 7);
     }
 }

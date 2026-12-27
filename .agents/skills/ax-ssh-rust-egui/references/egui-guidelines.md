@@ -2,22 +2,11 @@
 
 ## Build And Ownership
 
-- Use the eframe and egui APIs resolved by `Cargo.lock`. Develop and exercise
-  the `ax_ssh_egui` executable with only `egui-preview` enabled.
-
-  ```bash
-  cargo run --locked --no-default-features --features egui-preview --bin ax_ssh_egui
-  ```
-
-- `crates/axssh-app/src/egui_preview.rs` composes the workspace. Keep views,
-  gestures, and egui-specific adapters in its child modules. Keep persistent
-  profiles, the terminal model, and the transport worker in their current
-  owner crates. Reuse existing profile, terminal, and credential contracts
-  when migrating a workflow.
-- Keep Slint generated components, models, and build inputs confined to
-  `slint-ui`. Translate any legacy UI event at the adapter boundary before
-  passing it to shared application code. Keep Cargo feature and dependency
-  validation separate from the default release target.
+- Use the eframe and egui APIs resolved by `Cargo.lock`. Run the desktop with
+  `cargo run --locked`.
+- `crates/axssh-app/src/app.rs` composes the workspace. Keep views, gestures
+  and egui adapters in its child modules. Persistent profiles, the terminal
+  model, and transport workers stay in their owner crates.
 
 For upgrades, check the resolved eframe, egui and epaint versions together.
 Keep the workspace MSRV separate from the local stable compiler. Inspect the
@@ -87,9 +76,9 @@ egui tree for duplicate font libraries before adapting Emoji shaping.
 ## Terminal diagnostics
 
 - For broken borders, check the source columns in the snapshot and the
-  pixel edges in `egui_preview/terminal/box_drawing.rs`. Reuse the shared
+  pixel edges in `app/terminal/box_drawing.rs`. Reuse the shared
   `terminal_render/geometry.rs` definitions. Test fractional scales and mixed
-  junctions with the [32-column fixture](../../../../crates/axssh-app/src/egui_preview/terminal/box_samples.txt).
+  junctions with the [32-column fixture](../../../../crates/axssh-app/src/app/terminal/box_samples.txt).
 - For an offset after Emoji, compare the terminal cursor column with the
   producer's width before changing painting. Exercise ZWJ and VS16 across
   byte splits in `axssh-terminal`. Keep the original selected text intact.
@@ -99,11 +88,7 @@ egui tree for duplicate font libraries before adapting Emoji shaping.
   memory. Confirm the running executable path before attributing a sample to
   an installed build. Leave visual acceptance to the user.
 
-## Migration Checks
+## Verification
 
-- Compare behavior, settings defaults, and rendering with the existing AxSSH
-  workflow when migrating it. Record which interactions passed on a native
-  target and which still need user acceptance in the implementation tracker.
-- Run the egui-only dependency tree and lint commands in `AGENTS.md`. Check
-  both frontends when changing shared behavior. Use equivalent release and
-  feature configurations when comparing package sizes or performance.
+- Record native interactions separately from user visual acceptance.
+- Run the workspace checks and dependency inspection in `AGENTS.md`.

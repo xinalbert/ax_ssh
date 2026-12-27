@@ -4,16 +4,15 @@
 
 ## Start the application
 
-AxSSH requires Rust `1.92.0` or newer and a desktop environment supported by
-Slint's winit backend. From the repository root, run:
+AxSSH requires Rust `1.95.0` or newer and a desktop environment supported by eframe. From the repository root, run:
 
 ```bash
 cargo run --locked
 ```
 
-### Connect from the egui preview
+### Connect from the workspace
 
-Start the [egui preview](development.md#egui-workspace-preview) and choose a saved connection in the sidebar. SSH supports passwords, private keys and SSH agents. In **Edit Server**, enter a new password to save it in the configured credential store. To pin a host, expand **SSH options** and enter the SHA256 fingerprint you verified with the server administrator. **Trust once and connect** in the connection prompt applies to that connection. Changed or revoked system host keys still block the connection.
+Start the [workspace](development.md#run-the-desktop-application) and choose a saved connection in the sidebar. SSH supports passwords, private keys and SSH agents. In **Edit Server**, enter a new password to save it in the configured credential store. To pin a host, expand **SSH options** and enter the SHA256 fingerprint you verified with the server administrator. **Trust once and connect** in the connection prompt applies to that connection. Changed or revoked system host keys still block the connection.
 
 **New Server** and **Edit Server** open workspace tabs. Switching tabs keeps the draft. **Save** follows the form, updates the sidebar and closes that editor. **Cancel** discards its draft. Select **Private key** under **Authentication**, then use **Choose a key** to fill the path from keys detected in `~/.ssh`. You can also enter a path manually. Expand **SFTP** to edit default directories and per-server transfer limits.
 
@@ -45,11 +44,11 @@ Right-click a server in the sidebar and choose **Edit** to set **Forward SSH age
 
 Select a server or named group in the sidebar and choose **File > Export Selected to Clipboard**. The default shortcut is `Cmd+Shift+E` on macOS and `Ctrl+Shift+E` on Windows and Linux. The menu item requires an exportable selection. **Copy Server** and **Copy Group** in the sidebar produce the same format.
 
-Choose **File > Import from Clipboard** in the main window to add a copied server or group. The default shortcut is `Cmd+Shift+I` on macOS and `Ctrl+Shift+I` on Windows and Linux. The preview accepts AxSSH exports from either frontend, adds new saved entries, and renames conflicts with **Copy**. Saved passwords and trusted host fingerprints stay with the source installation. Open an imported server from the sidebar when you are ready to connect.
+Choose **File > Import from Clipboard** in the main window to add a copied server or group. The default shortcut is `Cmd+Shift+I` on macOS and `Ctrl+Shift+I` on Windows and Linux. AxSSH accepts exports from both current and previous releases, adds new saved entries, and renames conflicts with **Copy**. Saved passwords and trusted host fingerprints stay with the source installation. Open an imported server from the sidebar when you are ready to connect.
 
-In the main window, choose **File > Open Workspace** to enter a path, or select a saved path under **File > Open Recent Workspace**. Confirm the switch to replace the current tabs and windows once the file passes validation. If a recent file fails to load, AxSSH shows the error, removes its history entry, and leaves the current workspace open. **Clear Recent Workspaces** in the submenu clears the history. **Save Workspace** updates the current file and asks for a path on the first save. **Save Workspace As** writes the layout to a chosen JSON file. The preview can read workspace files from the Slint release.
+In the main window, choose **File > Open Workspace** to enter a path, or select a saved path under **File > Open Recent Workspace**. Confirm the switch to replace the current tabs and windows once the file passes validation. If a recent file fails to load, AxSSH shows the error, removes its history entry, and leaves the current workspace open. **Clear Recent Workspaces** in the submenu clears the history. **Save Workspace** updates the current file and asks for a path on the first save. **Save Workspace As** writes the layout to a chosen JSON file. AxSSH can read workspace files from the Slint release.
 
-The preview checkpoints layout changes and saves again on quit in its private `egui/workspace.json`. On restart it restores tab order, active tabs, split layout and focus, separate windows with their saved sizes, and SFTP directories. Local shells start fresh with the saved visible terminal text. SSH and SFTP reconnect through normal host-key verification and authentication. Running shell processes, SFTP transfer queues, and exact window positions are outside the preview's snapshot. AxSSH egui has no fixed limit on open sessions, including multiple connections to one server. Workspace files still limit the layouts they can store. If a layout exceeds those limits, automatic checkpoints keep the last successfully saved layout. **Settings > Workspace** controls sidebar width, tab width, and the mask character used in sidebar addresses. AxSSH saves the sidebar mode when you expand or collapse it and restores it at startup. It starts expanded on first launch. Opening a saved workspace keeps the current sidebar mode.
+AxSSH checkpoints layout changes and saves again on quit in its private `egui/workspace.json`. On restart it restores tab order, active tabs, split layout and focus, separate windows with their saved sizes, and SFTP directories. Local shells start fresh with the saved visible terminal text. SSH and SFTP reconnect through normal host-key verification and authentication. Running shell processes, SFTP transfer queues, and exact window positions are outside the workspace snapshot. AxSSH egui has no fixed limit on open sessions, including multiple connections to one server. Workspace files still limit the layouts they can store. If a layout exceeds those limits, automatic checkpoints keep the last successfully saved layout. **Settings > Workspace** controls sidebar width, tab width, and the mask character used in sidebar addresses. AxSSH saves the sidebar mode when you expand or collapse it and restores it at startup. It starts expanded on first launch. Opening a saved workspace keeps the current sidebar mode.
 
 To open the Settings tab on macOS, choose **Settings** in the application menu at the top left, just below **About**, or press `Cmd+,`. On Windows and Linux, use **Edit > Settings** or `Ctrl+,`. Invoking Settings from a separate session window brings the main window forward. Search across categories in the active language or in English. Select **Save** to write edits to the shared configuration or **Revert** to discard them. General offers all 12 bundled languages and **Follow system**. Saving applies the language to Settings, menus, tabs, the sidebar, session forms, SSH prompts, terminal context menus, and SFTP controls. Theme, icons, and widths also update after saving. Newly opened terminal and SFTP tabs use saved defaults. The release frontend uses the remembered password storage preference.
 
@@ -63,7 +62,7 @@ Hover over an SSH or SFTP tab or the status dot in a detached window to see the 
 
 In **Settings > Terminal > Refresh rate**, set the **Foreground refresh limit** and **Background refresh limit** for terminal output. Terminal output refreshes when it changes. During a continuous stream, AxSSH batches updates up to the active limit. The defaults are 60 FPS in the foreground and 4 FPS when you switch to another app. Switching tabs, panes, or AxSSH windows keeps the foreground rate. Hidden tabs coalesce their output without waking the window for text alone. Turn off **Limit background refresh** to use the foreground rate in both cases. Saving applies the changes to open terminals.
 
-The egui terminal aligns box borders and block elements to the cell grid. To check single, double, heavy and rounded borders alongside joined emoji, run `cat crates/axssh-app/src/egui_preview/terminal/box_samples.txt` from the repository root in a terminal at least 32 columns wide.
+The egui terminal aligns box borders and block elements to the cell grid. To check single, double, heavy and rounded borders alongside joined emoji, run `cat crates/axssh-app/src/app/terminal/box_samples.txt` from the repository root in a terminal at least 32 columns wide.
 
 In the foreground, AxSSH briefly groups redraw fragments to reduce jumps of the visible cursor. At 60 FPS, it waits for about 16.7 ms of quiet, with a cap of about 33.3 ms from the first fragment. Terminal programs that use synchronized output mark their own frame boundaries.
 
@@ -83,7 +82,7 @@ When a program such as tmux or Vim enables mouse reporting, it receives mouse cl
 
 Hold **Cmd** on macOS or **Ctrl** on Windows/Linux and hover over a terminal link to underline it and see its destination. Click with the key held to open an HTTP(S) link in the default browser, or to locate a remote path in the SSH session's SFTP browser. A directory opens directly. A file is selected in its parent directory and can be opened with a double-click.
 
-In an SSH terminal, the preview recognizes printed Unix absolute paths such as `/var/log`, OSC 8 `file://` links, and relative paths such as `./error.log` when the shell reported a working directory for that output through OSC 7 and the reported host matches the connection.
+In an SSH terminal, AxSSH recognizes printed Unix absolute paths such as `/var/log`, OSC 8 `file://` links, and relative paths such as `./error.log` when the shell reported a working directory for that output through OSC 7 and the reported host matches the connection.
 
 The system input method places its candidate window near the cursor in the focused terminal pane. Composition appears inline, and the session receives the text once you confirm it.
 
@@ -105,7 +104,7 @@ When creating a new SSH server, select **Save & connect** to open a terminal aft
 
 If AxSSH cannot remove a saved password, the **Delete Server** dialog stays open. Restore access to the credential store and click **Delete** again, or choose **Delete server profile only**. The second option removes the sidebar entry and may leave the saved credential on this device.
 
-The egui preview picks server icons automatically after a successful SSH or SFTP connection. For example, macOS 14, 15, and 26 use the Sonoma, Sequoia, and Tahoe icons. A Darwin kernel version alone uses the generic macOS icon. Windows 10 and 11 use separate icons when the product name is available. Windows Server 2003, 2008, and 2008 R2 have dedicated icons and other Windows Server versions share an icon. Recognized Linux distributions use their own artwork, including when the remote system only provides the distribution name. Saved detections are reused, and a manually assigned icon takes priority.
+AxSSH picks server icons automatically after a successful SSH or SFTP connection. For example, macOS 14, 15, and 26 use the Sonoma, Sequoia, and Tahoe icons. A Darwin kernel version alone uses the generic macOS icon. Windows 10 and 11 use separate icons when the product name is available. Windows Server 2003, 2008, and 2008 R2 have dedicated icons and other Windows Server versions share an icon. Recognized Linux distributions use their own artwork, including when the remote system only provides the distribution name. Saved detections are reused, and a manually assigned icon takes priority.
 
 In **Edit Server**, use **SFTP directories** to choose where new SFTP tabs open on the remote and local sides. Leave either field blank to use that side's home directory. Enter a full path for a different local directory. **SFTP transfer limits** can override the global bandwidth and per-tab concurrency settings for this server. A bandwidth limit of zero is unlimited.
 
@@ -128,6 +127,8 @@ When an upload or download finds an existing destination file, the SFTP tab open
 Drag a file, folder, or selection onto the opposite file list to start a batch. To upload items from Finder or another system file manager, open the destination directory in the SFTP tab, drop the items into the window, and confirm the server and directory with **Upload**.
 
 In **Settings > SFTP**, use **Transfer Filters** to turn filtering on or off, include platform defaults, and enter custom filename patterns. Enter one pattern per line, such as `*.tmp`. AxSSH skips matching files and directories during uploads and downloads, including within selected folders. Save the settings to apply them to the next batch in any open SFTP tab. The file lists continue to use each pane’s **Hidden** toggle.
+
+> This branch uses egui. Kitty Graphics, some desktop OSC effects, voice attachments, and drag-out to the OS file manager have not been migrated. The detailed notes below also describe the previous release; use the workspace instructions above for the current branch.
 
 ## Create and connect to a session
 
@@ -1019,7 +1020,7 @@ In the Slint release, a local double-click selects a word, a separator such as
 a comma, or the full range enclosed by matching brackets. A third left click
 in the same sequence selects the logical line, including soft wraps. Hold
 Shift to select locally when a remote program has enabled mouse reporting.
-Copy-on-select applies to both gestures. The [egui preview](#connect-from-the-egui-preview)
+Copy-on-select applies to both gestures. The [workspace](#connect-from-the-workspace)
 also recognizes printed paths and URLs when double-clicking.
 Alternate scroll is enabled by the terminal's default mode; DEC mode 1007 can
 explicitly toggle it, and it never takes ownership of button gestures. Moving

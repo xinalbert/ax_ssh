@@ -1,4 +1,4 @@
-//! Discover and validate Slint catalog metadata before generating static data.
+//! Discover and validate Fluent catalog metadata before generating static data.
 
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -62,7 +62,7 @@ fn discover(root: &Path) -> io::Result<Vec<(String, Metadata)>> {
     let mut defaults = BTreeSet::new();
     let mut hints = BTreeMap::new();
     for path in paths {
-        let catalog = path.join("LC_MESSAGES/ax_ssh.po");
+        let catalog = path.join("egui.ftl");
         let metadata_path = path.join("language.json");
         if !catalog.is_file() && !metadata_path.is_file() {
             continue;
@@ -75,11 +75,8 @@ fn discover(root: &Path) -> io::Result<Vec<(String, Metadata)>> {
         if !valid_locale(&locale) {
             return Err(invalid(format!("noncanonical locale directory {locale}")));
         }
-        if locale != "en" && !catalog.is_file() {
-            return Err(invalid(format!("{locale}: missing LC_MESSAGES/ax_ssh.po")));
-        }
-        if locale == "en" && catalog.is_file() {
-            return Err(invalid("en uses English source text, not a PO catalog"));
+        if !catalog.is_file() {
+            return Err(invalid(format!("{locale}: missing egui.ftl")));
         }
         let bytes = fs::read(&metadata_path).map_err(|error| {
             invalid(format!(
@@ -204,6 +201,7 @@ mod tests {
     fn fixture() -> std::path::PathBuf {
         let path = std::env::temp_dir().join(format!("axssh-languages-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(path.join("en")).expect("fixture directory");
+        fs::write(path.join("en/egui.ftl"), "").expect("English catalog");
         fs::write(
             path.join("en/language.json"),
             r#"{"native_name":"English","setting_aliases":["english"],"language_default":true}"#,
@@ -215,8 +213,8 @@ mod tests {
     #[test]
     fn new_catalog_is_discovered_without_source_changes() {
         let root = fixture();
-        fs::create_dir_all(root.join("fr/LC_MESSAGES")).expect("French directory");
-        fs::write(root.join("fr/LC_MESSAGES/ax_ssh.po"), "").expect("French catalog");
+        fs::create_dir_all(root.join("fr")).expect("French directory");
+        fs::write(root.join("fr/egui.ftl"), "").expect("French catalog");
         fs::write(
             root.join("fr/language.json"),
             r#"{"native_name":"Français"}"#,
@@ -231,8 +229,8 @@ mod tests {
     #[test]
     fn missing_catalog_metadata_and_colliding_aliases_are_rejected() {
         let root = fixture();
-        fs::create_dir_all(root.join("fr/LC_MESSAGES")).expect("French directory");
-        fs::write(root.join("fr/LC_MESSAGES/ax_ssh.po"), "").expect("French catalog");
+        fs::create_dir_all(root.join("fr")).expect("French directory");
+        fs::write(root.join("fr/egui.ftl"), "").expect("French catalog");
         assert!(
             discover(&root)
                 .unwrap_err()
@@ -250,12 +248,12 @@ mod tests {
                 .to_string()
                 .contains("duplicate locale alias")
         );
-        fs::remove_file(root.join("fr/LC_MESSAGES/ax_ssh.po")).expect("remove catalog");
+        fs::remove_file(root.join("fr/egui.ftl")).expect("remove catalog");
         assert!(
             discover(&root)
                 .unwrap_err()
                 .to_string()
-                .contains("missing LC_MESSAGES")
+                .contains("missing egui.ftl")
         );
         fs::remove_dir_all(root).expect("remove fixture");
     }
@@ -291,8 +289,8 @@ mod tests {
             ),
         ] {
             let root = fixture();
-            fs::create_dir_all(root.join("fr/LC_MESSAGES")).expect("French directory");
-            fs::write(root.join("fr/LC_MESSAGES/ax_ssh.po"), "").expect("French catalog");
+            fs::create_dir_all(root.join("fr")).expect("French directory");
+            fs::write(root.join("fr/egui.ftl"), "").expect("French catalog");
             fs::write(root.join("fr/language.json"), metadata).expect("invalid metadata");
             let error = discover(&root).unwrap_err().to_string();
             assert!(error.contains(expected), "{metadata}: {error}");
@@ -304,8 +302,8 @@ mod tests {
     fn regional_script_is_inferred_and_conflicting_defaults_are_rejected() {
         let root = fixture();
         for locale in ["fr", "fr-CA"] {
-            fs::create_dir_all(root.join(locale).join("LC_MESSAGES")).expect("catalog directory");
-            fs::write(root.join(locale).join("LC_MESSAGES/ax_ssh.po"), "").expect("catalog");
+            fs::create_dir_all(root.join(locale)).expect("catalog directory");
+            fs::write(root.join(locale).join("egui.ftl"), "").expect("catalog");
             fs::write(
                 root.join(locale).join("language.json"),
                 r#"{"native_name":"Français","language_default":true}"#,

@@ -22,7 +22,7 @@ INLINE_LINK = re.compile(
 REFERENCE_LINK = re.compile(r"^ {0,3}\[[^\]\n]+\]:\s*(<[^>\n]+>|\S+)", re.M)
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 EGUI_PATH = re.compile(r"\b(?:eframe|egui)::")
-SLINT_PATH = re.compile(r"\b(?:slint|i_slint_core|slint_build)::|\b(?:crate|super)::app\b")
+SLINT_PATH = re.compile(r"\b(?:slint|i_slint_core|slint_build)::")
 
 
 def markdown_targets(source: str) -> list[str]:
@@ -87,49 +87,31 @@ def validate_markdown(root: Path, paths: list[Path]) -> list[str]:
 
 
 def validate_source_layout(root: Path) -> list[str]:
-    """Check module layout, egui source ownership, and the Slint build/type entry."""
+    """Keep egui in the app and prevent the retired toolkit from returning."""
     errors: list[str] = []
-    include_sites: list[str] = []
-    egui_module = "crates/axssh-app/src/egui_preview"
-    egui_entry = "crates/axssh-desktop/src/egui_main.rs"
+    app_module = "crates/axssh-app/src/app"
+    desktop_entry = "crates/axssh-desktop/src/main.rs"
     if (root / "src").exists() or (root / "build.rs").exists():
         errors.append("desktop sources and build script belong in crates/axssh-desktop")
-    for path in sorted((root / "crates").rglob("*.rs")):
+    for path in sorted((root / "crates").rglob("*")):
+        if path.suffix not in {".rs", ".slint"}:
+            continue
         label = path.relative_to(root).as_posix()
+        if path.suffix == ".slint":
+            errors.append(f"{label}: Slint UI is retired")
+            continue
         if path.name == "mod.rs":
             errors.append(f"{label}: use foo.rs and foo/ child modules")
         source = path.read_text(encoding="utf-8")
-        is_egui_source = label in {f"{egui_module}.rs", egui_entry} or label.startswith(
-            f"{egui_module}/"
-        )
         code = "\n".join(line for line in source.splitlines() if not line.lstrip().startswith("//"))
-        if not is_egui_source and EGUI_PATH.search(code):
-            errors.append(f"{label}: egui code belongs in {egui_module}")
-        if is_egui_source and SLINT_PATH.search(code):
-            errors.append(f"{label}: egui must not reference Slint or its app bridge")
-        include_sites.extend(
-            label
-            for _ in re.finditer(r"(?m)^\s*slint::include_modules!\s*\(", source)
+        belongs_to_app = label in {f"{app_module}.rs", desktop_entry} or label.startswith(
+            f"{app_module}/"
         )
-    app_source = "crates/axssh-app/src/app.rs"
-    if include_sites != [app_source]:
-        errors.append(
-            "generated Slint types must be included once in "
-            "crates/axssh-app/src/app.rs"
-        )
-    desktop_build = (root / "crates/axssh-desktop/build.rs").read_text(encoding="utf-8")
-    if re.search(r"slint_build::compile(?:_with_config)?\s*\(", desktop_build):
-        errors.append("crates/axssh-desktop/build.rs must not compile the Slint UI")
-    build = (root / "crates/axssh-app/build.rs").read_text(encoding="utf-8")
-    entries = re.findall(r'const UI_ENTRY: &str = "([^"\n]+)";', build)
-    compile_calls = re.findall(
-        r"slint_build::compile(?:_with_config)?\s*\(\s*([^,\n)]+)", build
-    )
-    compile_arguments = [argument.strip() for argument in compile_calls]
-    if entries != ["ui/app.slint"] or compile_arguments != ["UI_ENTRY"]:
-        errors.append(
-            "crates/axssh-app/build.rs must compile only ui/app.slint"
-        )
+        if not belongs_to_app and EGUI_PATH.search(code):
+            errors.append(f"{label}: egui code belongs in {app_module}")
+        if SLINT_PATH.search(code):
+            errors.append(f"{label}: Slint UI is retired")
+
     return errors
 
 

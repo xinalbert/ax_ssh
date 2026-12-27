@@ -6,11 +6,6 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
-[features]
-default = ["slint-ui"]
-slint-ui = ["dep:notify-rust", "dep:mac-notification-sys", "dep:fontdb", "dep:notify", "dep:resvg", "dep:i-slint-core", "dep:slint", "dep:slint-build", "dep:softbuffer", "dep:ttf-parser"]
-egui-preview = ["dep:eframe", "dep:fluent-bundle", "dep:harfrust", "dep:resvg", "dep:skrifa", "dep:unicode-segmentation"]
-
 [dependencies]
 axssh-config.workspace = true
 axssh-core.workspace = true
@@ -21,35 +16,28 @@ anyhow.workspace = true
 arboard = { version = "3.7.0", features = ["wayland-data-control"] }
 base64.workspace = true
 directories.workspace = true
-eframe = { version = "=0.38.1", optional = true, default-features = false, features = ["accesskit", "clipboard", "default_fonts", "wgpu", "wayland", "x11"] }
-fluent-bundle = { version = "0.16.0", optional = true }
-fontdb = { version = "0.24.0", optional = true }
-harfrust = { version = "=0.15.0", optional = true }
+eframe = { version = "=0.38.1", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "wgpu", "wayland", "x11"] }
+fluent-bundle = { version = "0.16.0" }
+harfrust = { version = "=0.15.0" }
 icu_properties.workspace = true
 image.workspace = true
-i-slint-core = { version = "=1.19.1", optional = true }
 jiff.workspace = true
-notify = { version = "=9.0.0", optional = true }
 regex.workspace = true
-resvg = { version = "=0.49.0", optional = true, default-features = false }
+resvg = { version = "=0.49.0", default-features = false }
 sha1.workspace = true
-skrifa = { version = "=0.49.0", optional = true }
+skrifa = { version = "=0.49.0" }
 open = "5.3.6"
 serde.workspace = true
 serde_json.workspace = true
-slint = { workspace = true, optional = true }
 sys-locale = "0.3.2"
 tempfile = "=3.27.0"
 rand.workspace = true
 tokio.workspace = true
 tracing.workspace = true
-unicode-segmentation = { version = "=1.13.3", optional = true }
+unicode-segmentation = { version = "=1.13.3" }
 url.workspace = true
 uuid.workspace = true
 zeroize.workspace = true
-
-[target.'cfg(any(target_os = "linux", windows))'.dependencies]
-notify-rust = { version = "=4.19.0", optional = true }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
@@ -60,25 +48,15 @@ libc = "0.2.186"
 [target.'cfg(target_os = "linux")'.dependencies]
 freedesktop-icons = "0.4.0"
 mime_guess = { version = "2.0.5", default-features = false }
-x11-dl = "2.21.0"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-mac-notification-sys = { version = "=0.6.16", optional = true }
-softbuffer = { path = "../../vendor/softbuffer", optional = true }
 objc2 = "0.6.4"
-block2 = "0.6.2"
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSApplication", "NSBitmapImageRep", "NSButton", "NSCell", "NSColor", "NSControl", "NSDragging", "NSDraggingItem", "NSDraggingSession", "NSEvent", "NSFilePromiseProvider", "NSFilePromiseReceiver", "NSGraphics", "NSGraphicsContext", "NSImage", "NSImageRep", "NSImageView", "NSMenu", "NSMenuItem", "NSPasteboard", "NSResponder", "NSView", "NSWindow", "NSWorkspace", "block2", "objc2-core-graphics", "objc2-uniform-type-identifiers", "std"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSApplication", "NSBitmapImageRep", "NSButton", "NSCell", "NSColor", "NSControl", "NSDragging", "NSDraggingItem", "NSDraggingSession", "NSEvent", "NSFilePromiseProvider", "NSFilePromiseReceiver", "NSGraphics", "NSGraphicsContext", "NSImage", "NSImageRep", "NSImageView", "NSMenu", "NSMenuItem", "NSPasteboard", "NSResponder", "NSView", "NSWindow", "NSWorkspace", "objc2-core-graphics", "objc2-uniform-type-identifiers", "std"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSArray", "NSData", "NSError", "NSObject", "NSOperation", "NSString", "NSURL", "std"] }
-objc2-metal = { version = "0.3.2", default-features = false, features = ["MTLDevice", "std"] }
 objc2-uniform-type-identifiers = { version = "0.3.2", default-features = false, features = ["UTType", "std"] }
 raw-window-handle = "0.6.2"
-
-[build-dependencies]
-slint-build = { version = "=1.19.1", optional = true }
-ttf-parser = { version = "0.25.1", optional = true }
 
 [dev-dependencies]
 axssh-terminal = { workspace = true, features = ["test-support"] }
 russh.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
-tracing-subscriber.workspace = true

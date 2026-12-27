@@ -1,5 +1,5 @@
 name: Set up Windows ARM64 build
-description: Select the native LLVM and Visual Studio tools for AWS-LC and Skia.
+description: Select the native LLVM and Visual Studio tools for AWS-LC.
 runs:
   using: composite
   steps:
