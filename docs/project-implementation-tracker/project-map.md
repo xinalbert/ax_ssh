@@ -136,9 +136,9 @@ axssh-transport  -> axssh-core, axssh-config, axssh-media, axssh-terminal
 | `crates/axssh-transport/src/sftp/transfer/upload.rs`、`crates/axssh-transport/src/sftp/transfer/tests.rs` | 上传冲突、编号名称和安全发布 | `upload_initialized`、`find_keep_both_path`、`inspect_remote_upload_target` | 普通同名文件的三种选择；共存跳过已被任意条目占用的候选名称；原目标仍拒绝目录/链接，覆盖仍校验 fingerprint 和原子替换能力 |
 | `crates/axssh-app/src/app/view/sftp.rs` | SFTP 文件/传输稳定模型及图标 | `update_file_rows`、`update_sftp_rows`、`slint_icon` | 缓存源快照/图标代次，只更新变化行 |
 | `AGENTS.md` | 全仓库持久指令 | 项目边界、所有权、安全和验证 | 开始任何 Rust/Slint/SSH 变更 |
-| `.agents/skills/ax-ssh-rust-slint/SKILL.md` | AxSSH 实施与评审工作流 | reference 路由、架构决策、安全门禁 | 修改或评审工程代码与边界 |
-| `.agents/skills/ax-ssh-rust-slint/references/recording.md` | 经验维护与归档 | 归属、证据、去重、失效处理 | 有可复用经验时读取 |
-| `.agents/skills/ax-ssh-rust-slint/references/lessons/` | 按主题保存的错误与验证经验 | 按现象、符号或错误关键词搜索标题 | 仅打开匹配小节 |
+| `.agents/skills/ax-ssh-rust-egui/SKILL.md` | AxSSH 实施与评审工作流 | reference 路由、架构决策、安全门禁 | 修改或评审工程代码与边界 |
+| `.agents/skills/ax-ssh-rust-egui/references/recording.md` | 经验维护与归档 | 归属、证据、去重、失效处理 | 有可复用经验时读取 |
+| `.agents/skills/ax-ssh-rust-egui/references/lessons/` | 按主题保存的错误与验证经验 | 按现象、符号或错误关键词搜索标题 | 仅打开匹配小节 |
 | `LICENSE` | AxSSH 主许可证正文 | GNU GPL version 3 | 发布源码或二进制、核对 GPL 条款时 |
 | `THIRD_PARTY_NOTICES.md` | 第三方许可入口 | Slint、OFL 字体、平台文件图标 API/依赖、Cargo 依赖 | 修改依赖、字体、vendor 或发行声明时 |
 | `Cargo.toml` | 虚拟 workspace、共享依赖和构建 profile | `default-members`、`workspace.package`、`workspace.dependencies`、`patch.crates-io`、`profile.dev`、`profile.release` | dev 禁用增量代码生成，release 保留 ThinLTO |

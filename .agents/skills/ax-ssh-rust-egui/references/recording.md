@@ -21,7 +21,7 @@ machine-specific paths out of project rules.
 
 1. Search the affected topic and the distinctive error or symbol. For example,
    from the repository root run
-   `rg -n -i 'SftpWriteEvent|stale read' .agents/skills/ax-ssh-rust-slint/references/lessons`.
+   `rg -n -i 'SftpWriteEvent|stale read' .agents/skills/ax-ssh-rust-egui/references/lessons`.
    Open the matching heading and stop at the next heading. Expand only if the
    cause crosses a boundary. Read the specific test or source when needed.
 2. Confirm the cause with a reproducer, test, or source trace. A single passing

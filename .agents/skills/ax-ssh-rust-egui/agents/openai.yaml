@@ -1,0 +1,4 @@
+interface:
+  display_name: "AxSSH Rust and egui"
+  short_description: "Develop and review AxSSH Rust, egui and SSH workflows"
+  default_prompt: "Use $ax-ssh-rust-egui to implement and verify this AxSSH change within the Rust and egui architecture."

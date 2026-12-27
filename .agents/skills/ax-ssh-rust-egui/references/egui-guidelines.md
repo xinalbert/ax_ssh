@@ -19,6 +19,10 @@
   passing it to shared application code. Keep Cargo feature and dependency
   validation separate from the default release target.
 
+For upgrades, check the resolved eframe, egui and epaint versions together.
+Keep the workspace MSRV separate from the local stable compiler. Inspect the
+egui tree for duplicate font libraries before adapting Emoji shaping.
+
 ## Event Loop And Presentation
 
 - Keep `eframe::App` responsive. `Session` owns a bounded command channel and
@@ -45,10 +49,8 @@
   snapshots are coalesced, compare the saved row identities or revisions with
   the current rows before reusing cached drawing data.
 - Install the production font definitions in offscreen fixtures that draw a
-  terminal pane. Test visible glyphs at their actual cell widths. In epaint
-  0.36.2, `has_glyph` can reject a glyph whose face also supplies the
-  replacement glyph. Check the configured cmap coverage separately from the
-  painted mesh. A fallback glyph may have a valid cmap entry and still be
+  terminal pane. Test visible glyphs at their actual cell widths. Check family
+  coverage with `FontsView::characters` separately from the painted mesh. A fallback glyph may have a valid cmap entry and still be
   clipped by the primary font's cell dimensions. Keep the snapshot's cell
   positions and fit overflowing ink in the view. Include supplementary-plane
   characters, joined Emoji, and fullwidth punctuation such as `／` (U+FF0F)
@@ -57,9 +59,11 @@
   focus and shortcut path before opening or dismissing a modal. Keep secret
   edit buffers transient and clear widget undo state for secret fields.
 - When a custom `ComboBox::show_ui` option accepts a selection, call
-  `ui.close()` from its activation handler. In egui 0.36.2 the automatic click
-  dismissal observes pointer input. The forwarding server picker regression
+  `ui.close()` from its activation handler. The forwarding server picker regression
   activates an option through AccessKit and checks that the menu closes.
+- In egui 0.38.1, newly opened menus and modals can omit accessible children
+  during the sizing pass. In AccessKit tests, advance one frame without input
+  before finding those children. Keep the original focus and action assertions.
 - When a form moves inputs between columns and stacked rows, derive the
   field scopes from the same parent ID in both layouts. The profile editor
   regression verifies that the focused field keeps its ID on resize.
@@ -68,6 +72,21 @@
   available height and leave a short confirmation stretched. The controls
   regression verifies that the footer stays next to the body when the same
   modal ID previously held taller content.
+
+## Terminal diagnostics
+
+- For broken borders, check the source columns in the snapshot and the
+  pixel edges in `egui_preview/terminal/box_drawing.rs`. Reuse the shared
+  `terminal_render/geometry.rs` definitions. Test fractional scales and mixed
+  junctions with the [32-column fixture](../../../../crates/axssh-app/src/egui_preview/terminal/box_samples.txt).
+- For an offset after Emoji, compare the terminal cursor column with the
+  producer's width before changing painting. Exercise ZWJ and VS16 across
+  byte splits in `axssh-terminal`. Keep the original selected text intact.
+  Wait for pending glyph jobs before shutting down a test runtime.
+- For performance work, compare equivalent workloads on the same build.
+  Report offscreen mesh counts and timings separately from native CPU and
+  memory. Confirm the running executable path before attributing a sample to
+  an installed build. Leave visual acceptance to the user.
 
 ## Migration Checks
 

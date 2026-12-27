@@ -1,12 +1,14 @@
 ---
-name: ax-ssh-rust-slint
-description: Implement and review AxSSH Rust, egui, and SSH changes. Use for the egui migration, application and worker boundaries, Cargo configuration, architecture, and compatibility work on the existing Slint frontend.
+name: ax-ssh-rust-egui
+description: Implement and review AxSSH Rust and egui changes, including terminal rendering, input, SSH/SFTP workflows, Cargo upgrades and frontend isolation. Use for Slint compatibility when the existing release is affected.
 ---
 
 # AxSSH Rust And egui
 
-Apply the repository's executable architecture rules without coupling the
-project to its reference checkout.
+Develop new UI in `ax_ssh_egui` with only `egui-preview`. The default
+`ax_ssh` release still uses `slint-ui` until the documented cutover.
+Use the [repository instructions](../../../AGENTS.md) for verification and
+the [migration plan](../../../docs/egui-migration/plan.md) for release decisions.
 
 ## Workflow
 
@@ -16,7 +18,7 @@ project to its reference checkout.
 2. Read [rust-layout.md](references/rust-layout.md) completely for Cargo, Rust,
    module, API, error, concurrency, or test changes.
 3. Read [egui-guidelines.md](references/egui-guidelines.md) for frontend
-   development, feature migration, or egui build isolation. Read
+   development, performance work, migration, or build isolation. Read
    [slint-guidelines.md](references/slint-guidelines.md) for compatibility work
    that touches `.slint`, Slint models or callbacks, or Slint build logic.
 4. For shared UI/application/worker boundary changes, read the Rust reference
@@ -61,8 +63,9 @@ follow every link. If a lesson is missing or stale, apply the
 
 ## Security Gates
 
-- Reject unknown and mismatched host keys until an explicit known-hosts and
-  user-confirmation flow is implemented and tested.
+- Fail closed in the SSH handshake. For first contact in egui, bind confirmation
+  to the exact probed fingerprint and the current connection attempt. Reject
+  changed or revoked keys. Keep deterministic trust checks in tests.
 - Keep credentials ephemeral and redact them from logs, errors, fixtures, and
   persisted configuration.
 - Bound terminal output, queues, retries, timeouts, and reconnect behavior.
@@ -72,7 +75,9 @@ follow every link. If a lesson is missing or stale, apply the
 
 Run focused checks first, then the required checks in `AGENTS.md`. For egui or
 shared changes, validate the egui-only build and its dependency tree separately
-from the default Slint configuration.
+from the default Slint configuration. Respect explicit requests to skip Slint
+verification and report the remaining coverage gap. A default workspace check
+includes Slint even when Cargo runs offline.
 
 For agent/document-only changes, validate relative Markdown links, run the
 skill and tracker validators, and run `git diff --check`. Also run Cargo check

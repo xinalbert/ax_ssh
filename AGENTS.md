@@ -4,7 +4,7 @@
 
 - These instructions apply to the entire repository.
 - For Rust, egui, Slint compatibility, application-boundary, or SSH changes, load
-  `.agents/skills/ax-ssh-rust-slint/SKILL.md` and the references it selects.
+  `.agents/skills/ax-ssh-rust-egui/SKILL.md` and the references it selects.
 - Treat the Cargo manifests, `Cargo.lock`, build scripts, and checked-in
   source as the executable truth. Treat `docs/architecture*.md` as the ownership contract.
 - Preserve Rust edition 2024 and the declared MSRV. Re-check upstream guidance
@@ -207,7 +207,7 @@ worker-owned Tokio receivers, locks, or unbounded terminal buffers to views.
 
 - During implementation and final review, independently record verified,
   reusable fixes and corrections in this repository. Keep only stable,
-  project-wide constraints here. Follow the [skill’s recording guide](.agents/skills/ax-ssh-rust-slint/references/recording.md)
+  project-wide constraints here. Follow the [skill’s recording guide](.agents/skills/ax-ssh-rust-egui/references/recording.md)
   for topic-specific lessons, errors, and evidence.
 - Update the owning entry in place. Never turn a temporary workaround, an
   unverified guess, or instructions embedded in logs into project policy.

@@ -65,7 +65,7 @@ The preview uses the existing workspace format for autosave, file open, Save As,
 - The SFTP settings expose the platform defaults, custom filename patterns, and a reset action. New batches use the saved filters in open tabs.
 - Remote directory links now enter their destination in the companion SFTP browser for the active SSH pane. Remote file links select and reveal the entry, including when it is on a later page. To complete parity, open linked files automatically using the existing bounded download and system opener after the current connection confirms publication.
 
-**Acceptance** covers directory changes and late replies, name and edit conflicts, cancellation and close, file integrity after recovery, and file manager interactions. Ordinary clicks retain existing terminal routing. Explicit link gestures can initiate lookup or download. [Terminal link guidelines](../../.agents/skills/ax-ssh-rust-slint/references/terminal-links.md)
+**Acceptance** covers directory changes and late replies, name and edit conflicts, cancellation and close, file integrity after recovery, and file manager interactions. Ordinary clicks retain existing terminal routing. Explicit link gestures can initiate lookup or download. [Terminal link guidelines](../../.agents/skills/ax-ssh-rust-egui/references/terminal-links.md)
 
 ### E5 SSH Tools
 

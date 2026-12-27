@@ -20,6 +20,7 @@
 
 - `egui` 分支以当前 Slint 工作区为对照开展独立原型。第一阶段覆盖工作区布局和本地 PTY，使用现有颜色、终端模型和传输 worker。 [运行命令与范围](../development.zh.md#egui-工作区预览)
 - egui 已接入本地与 SSH 窗格的剪贴板图片粘贴，原生窗口和真实 Codex 识别待验收。 [协议迁移计划](../egui-migration/terminal-protocols.zh.md)
+- 项目技能已更名为 `ax-ssh-rust-egui`，保留 Slint 发布兼容参考。 [技能更新](changes/2026/12.md#2026-12-27-项目技能更名)
 - egui 框线使用物理像素对齐，修复部分 ZWJ 序列推移后续列的问题。用户提供的新版截图中五组框线均已对齐。 [实施记录](changes/2026/12.md#2026-12-27-egui-框线与组合-emoji)
 - egui 0.38.1 已通过 macOS ARM64 独立构建与应用测试。 [升级记录](changes/2026/12.md#2026-12-27-egui-0381-与-rust-11010)
 - egui 终端按行合并绘制、筛选链接候选并减少空闲工作区唤醒，原生表现待验收。 [实施记录](changes/2026/12.md#2026-12-27-egui-终端绘制与空闲唤醒)
