@@ -35,6 +35,96 @@ fn refresh_policy_distinguishes_background_windows_and_hidden_tabs() {
     );
 }
 
+#[test]
+fn foreground_redraw_waits_for_cursor_restoration_but_answers_live_queries() {
+    let refresh = RefreshPolicy::new(&AppearanceSettings::default(), true);
+    let first = Instant::now();
+    let restored = first + Duration::from_millis(8);
+    let mut schedule = FrameSchedule::default();
+    schedule.published(first - Duration::from_millis(50));
+    let mut terminal = TerminalModel::new(80, 24, 100);
+    terminal.process(b"\x1b[20;4H");
+    let previous = terminal.snapshot();
+
+    assert_eq!(
+        schedule.process_output(&mut terminal, b"\x1b[3;6HX\x1b[6n", first),
+        [b"\x1b[3;7R".to_vec()]
+    );
+    assert!(schedule.deadline(refresh, true, None, restored) > restored);
+
+    schedule.process_output(&mut terminal, b"\x1b[20;4H", restored);
+    let ready = restored + refresh.interval(true);
+    assert_eq!(schedule.deadline(refresh, true, None, restored), ready);
+    let frame = terminal.snapshot();
+    assert!(frame.cursor_visible);
+    assert_eq!(
+        (frame.cursor_row, frame.cursor_column),
+        (previous.cursor_row, previous.cursor_column)
+    );
+    schedule.published(ready);
+    assert!(schedule.output.is_none());
+}
+
+#[test]
+fn foreground_redraw_cap_does_not_move_with_continuous_output() {
+    for fps in [60, 120] {
+        let settings = AppearanceSettings {
+            focused_terminal_refresh_fps: fps,
+            ..AppearanceSettings::default()
+        };
+        let refresh = RefreshPolicy::new(&settings, true);
+        let first = Instant::now();
+        let quiet = refresh.interval(true);
+        let cap = first + quiet * 2;
+        let mut schedule = FrameSchedule::default();
+        let mut terminal = TerminalModel::new(80, 24, 100);
+        schedule.process_output(&mut terminal, b"X", first);
+        for elapsed in [quiet / 2, quiet, quiet + quiet / 2, quiet * 2] {
+            let now = first + elapsed;
+            schedule.process_output(&mut terminal, b"X", now);
+            assert_eq!(
+                schedule.deadline(refresh, true, None, now),
+                (now + quiet).min(cap).max(now)
+            );
+        }
+    }
+}
+
+#[test]
+fn synchronized_redraw_waits_for_its_boundary_without_adding_a_quiet_window() {
+    let refresh = RefreshPolicy::new(&AppearanceSettings::default(), true);
+    let now = Instant::now();
+    let mut schedule = FrameSchedule::default();
+    schedule.published(now - Duration::from_millis(50));
+    let mut terminal = TerminalModel::new(80, 24, 100);
+    terminal.freeze_synchronized_output_clock_for_test();
+
+    schedule.process_output(&mut terminal, b"\x1b[?2026", now);
+    schedule.process_output(&mut terminal, b"h\x1b[3;6H", now);
+    assert_eq!(
+        schedule.deadline(refresh, true, terminal.synchronized_output_remaining(), now),
+        now + Duration::from_millis(150)
+    );
+    schedule.process_output(&mut terminal, b"\x1b[20;4H\x1b[?2026l", now);
+    assert_eq!(
+        schedule.deadline(refresh, true, terminal.synchronized_output_remaining(), now),
+        now - Duration::from_millis(50) + refresh.interval(true)
+    );
+
+    schedule.published(now);
+    let received = now + Duration::from_millis(50);
+    schedule.process_output(&mut terminal, b"\x1b[?2026hX\x1b[?2026l", received);
+    assert_eq!(
+        schedule.deadline(
+            refresh,
+            true,
+            terminal.synchronized_output_remaining(),
+            received
+        ),
+        now + refresh.interval(true)
+    );
+}
+
 #[tokio::test]
 async fn live_terminal_applies_saved_refresh_policy_and_flushes_on_activation() {
     use axssh_config::config::{ConnectionProfile, SessionProfile};

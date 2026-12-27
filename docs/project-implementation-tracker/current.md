@@ -20,6 +20,7 @@
 
 - `egui` 分支以当前 Slint 工作区为对照开展独立原型。第一阶段覆盖工作区布局和本地 PTY，使用现有颜色、终端模型和传输 worker。 [运行命令与范围](../development.zh.md#egui-工作区预览)
 - egui 已接入本地与 SSH 窗格的剪贴板图片粘贴，原生窗口和真实 Codex 识别待验收。 [协议迁移计划](../egui-migration/terminal-protocols.zh.md)
+- egui 前台终端合并分段重绘，覆盖临时光标、同步输出和即时查询应答。真实流式会话的原生光标观感待用户验收。 [实施记录](changes/2026/12.md#2026-12-27-egui-终端重绘光标)
 - egui 终端已停用 Kitty Graphics，保留 Sixel 和 OSC 1337。SFTP 双栏调用系统默认应用，远端文件使用临时副本，待原生窗口及真实服务器验收。
 - egui 终端已嵌入数学、旧式绘图、汉字及单色 Emoji 回退字体。原生字形裁剪与绘图接缝待验收。 [实施记录](changes/2026/12.md#2026-12-24-egui-终端字体回退)
 - `egui-preview` 可单独启用。会话分组和终端配色留在应用层公共模块，Slint 的编译、生成输入和运行时依赖归默认 `slint-ui` feature。
@@ -196,6 +197,7 @@ egui 已补齐 SSH 密码保存和单独核验的指纹配置、Telnet 与串口
 
 ## 最后更新时间
 
+- 2026-12-27：采用外接盘缺席时的仓库 `temp/` 构建路径。 [本地构建约束](../../AGENTS.md#local-temporary-files-and-build-outputs)
 - 2026-12-23：登记 egui 菜单对齐计划，接入窗口菜单。 [实施记录](changes/2026/12.md#2026-12-23-egui-菜单计划与独立窗口动作)
 - 2026-12-07：SSH 短合批与 SFTP 分批文件 I/O 修复通过 macOS ARM64 构建和全量 1,281 项测试。 [验证记录](changes/2026/12.md#2026-12-07-ssh-回显与-sftp-退出修复)
 - 2026-12-02：回移 UTF-8 修复，补齐 SGR 参数消费和 Mode 2026 即时应答。1,240 项仓库测试通过。

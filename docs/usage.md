@@ -63,6 +63,8 @@ Hover over an SSH or SFTP tab or the status dot in a detached window to see the 
 
 In **Settings > Terminal > Refresh rate**, set the **Foreground refresh limit** and **Background refresh limit** for terminal output. Terminal output refreshes when it changes. During a continuous stream, AxSSH batches updates up to the active limit. The defaults are 60 FPS in the foreground and 4 FPS when you switch to another app. Switching tabs, panes, or AxSSH windows keeps the foreground rate. Hidden tabs coalesce their output without waking the window for text alone. Turn off **Limit background refresh** to use the foreground rate in both cases. Saving applies the changes to open terminals.
 
+In the foreground, AxSSH briefly groups redraw fragments to reduce jumps of the visible cursor. At 60 FPS, it waits for about 16.7 ms of quiet, with a cap of about 33.3 ms from the first fragment. Terminal programs that use synchronized output mark their own frame boundaries.
+
 In a running local or SSH terminal, scroll to browse history and drag with the left button to select characters. A single click focuses the pane and clears the selection. For a double-click or triple-click, keep the pointer in the same character cell of the same pane.
 
 - Double-click a word to select it. Double-click a separator such as a comma to select that character. A matched bracket selects the enclosed range with its brackets.

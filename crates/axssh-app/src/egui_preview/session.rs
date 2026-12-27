@@ -290,6 +290,72 @@ impl RefreshPolicy {
     }
 }
 
+struct OutputBatch {
+    first: Instant,
+    latest: Instant,
+}
+
+#[derive(Default)]
+struct FrameSchedule {
+    last_published: Option<Instant>,
+    output: Option<OutputBatch>,
+}
+
+impl FrameSchedule {
+    fn process_output(
+        &mut self,
+        terminal: &mut TerminalModel,
+        bytes: &[u8],
+        received_at: Instant,
+    ) -> Vec<Vec<u8>> {
+        let sync_revision = terminal.synchronized_output_revision();
+        let was_synchronized = terminal.synchronized_output_remaining().is_some();
+        let replies = terminal.process_with_responses(bytes);
+        // A complete synchronized update can arrive in one read.
+        if was_synchronized || terminal.synchronized_output_revision() != sync_revision {
+            self.output = None;
+        } else {
+            self.output
+                .get_or_insert(OutputBatch {
+                    first: received_at,
+                    latest: received_at,
+                })
+                .latest = received_at;
+        }
+        replies
+    }
+
+    fn deadline(
+        &self,
+        refresh: RefreshPolicy,
+        visible: bool,
+        sync_remaining: Option<Duration>,
+        now: Instant,
+    ) -> Instant {
+        let interval = refresh.interval(visible);
+        let next_frame = self.last_published.map_or(now, |last| last + interval);
+        if let Some(remaining) = sync_remaining {
+            return next_frame.max(now + remaining);
+        }
+        if let Some(output) = &self.output
+            && visible
+            && refresh.app_active
+        {
+            // A read can end at a temporary cursor position. Wait briefly for
+            // the rest of the redraw, even when the previous frame is overdue.
+            let quiet = interval.min(Duration::from_secs(1) / 60);
+            let settled = (output.latest + quiet).min(output.first + quiet * 2);
+            return next_frame.max(settled);
+        }
+        next_frame
+    }
+
+    fn published(&mut self, now: Instant) {
+        self.last_published = Some(now);
+        self.output = None;
+    }
+}
+
 pub(super) struct TerminalOptions {
     settings: TerminalSettings,
     pub(super) reconnect_config: Option<ConfigStore>,
@@ -490,7 +556,7 @@ async fn run_session(
         inputs.send_replace(send);
         let connected_at = Instant::now();
         let mut changed_since_frame = true;
-        let mut last_frame = None;
+        let mut schedule = FrameSchedule::default();
         let mut visible = *visibility.borrow_and_update();
         let mut refresh = *options.refresh.borrow_and_update();
         let mut notice = None;
@@ -507,14 +573,11 @@ async fn run_session(
         loop {
             let exited = end.is_some();
             let sync_remaining = terminal.synchronized_output_remaining();
-            let next_frame =
-                last_frame.map_or_else(Instant::now, |last| last + refresh.interval(visible));
+            let now = Instant::now();
             let deadline = if end == Some(End::ShellExited) {
-                Instant::now()
+                now
             } else {
-                sync_remaining
-                    .map(|remaining| next_frame.max(Instant::now() + remaining))
-                    .unwrap_or(next_frame)
+                schedule.deadline(refresh, visible, sync_remaining, now)
             };
             tokio::select! {
                 _ = frames.closed() => break,
@@ -526,12 +589,12 @@ async fn run_session(
                 result = visibility.changed() => {
                     if result.is_err() { break; }
                     visible = *visibility.borrow_and_update();
-                    if visible { last_frame = None; }
+                    if visible { schedule = FrameSchedule::default(); }
                 }
                 _ = options.refresh.changed(), if options.refresh.has_changed().is_ok() => {
                     let latest = *options.refresh.borrow_and_update();
                     if visible && !refresh.app_active && latest.app_active {
-                        last_frame = None;
+                        schedule = FrameSchedule::default();
                     }
                     refresh = latest;
                 }
@@ -572,7 +635,7 @@ async fn run_session(
                         wake_ui();
                     }
                     changed_since_frame = false;
-                    last_frame = Some(Instant::now());
+                    schedule.published(Instant::now());
                     if exited { break; }
                 }
                 foreground = latency.foreground_changed(), if !exited => {
@@ -614,7 +677,7 @@ async fn run_session(
                     match event {
                         Some(Event::Output(chunk)) => {
                             history_dirty = true;
-                            for reply in terminal.process_with_responses(&chunk.data) {
+                            for reply in schedule.process_output(&mut terminal, &chunk.data, Instant::now()) {
                                 if shell.send(reply).is_err() {
                                     notice = Some("The terminal input queue could not accept a reply.".into());
                                 }
