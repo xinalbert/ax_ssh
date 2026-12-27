@@ -51,7 +51,56 @@ pub(super) struct Selection {
     pub(super) end: Cell,
 }
 
+// Keep only row identities, never an old screen or its image data.
+pub(super) struct CopySource {
+    mode: TerminalViewportMode,
+    offset: usize,
+    columns: usize,
+    height: usize,
+    rows: Vec<u64>,
+}
+
+impl CopySource {
+    pub(super) fn capture(snapshot: &TerminalSnapshot, selection: Selection) -> Option<Self> {
+        let rows = snapshot.lines.get(selection.rows())?;
+        Some(Self {
+            mode: snapshot.viewport_mode,
+            offset: snapshot.display_offset,
+            columns: snapshot.max_columns,
+            height: snapshot.lines.len(),
+            rows: rows.iter().map(|row| row.revision).collect(),
+        })
+    }
+
+    fn complete(
+        self,
+        snapshot: &TerminalSnapshot,
+        terminal: &TerminalModel,
+        selection: Selection,
+        reply: oneshot::Sender<String>,
+    ) {
+        if !reply.is_closed()
+            && self.mode == snapshot.viewport_mode
+            && self.offset == snapshot.display_offset
+            && self.columns == snapshot.max_columns
+            && self.height == snapshot.lines.len()
+            && snapshot
+                .lines
+                .get(selection.rows())
+                .is_some_and(|rows| rows.iter().map(|row| row.revision).eq(self.rows))
+        {
+            let (row, col) = selection.start;
+            let (end_row, end_col) = selection.end;
+            let _receiver_closed = reply.send(terminal.selection_text(row, col, end_row, end_col));
+        }
+    }
+}
+
 impl Selection {
+    fn rows(self) -> std::ops::RangeInclusive<usize> {
+        self.start.0.min(self.end.0)..=self.start.0.max(self.end.0)
+    }
+
     fn at(terminal: &TerminalModel, (row, column): Cell, line: bool) -> Option<Self> {
         let range = if line {
             terminal.line_selection_range(row, column)
@@ -88,7 +137,7 @@ pub(super) enum Intent {
         reply: oneshot::Sender<Selection>,
     },
     Copy {
-        revision: u64,
+        source: CopySource,
         selection: Selection,
         reply: oneshot::Sender<String>,
     },
@@ -556,6 +605,7 @@ async fn run_session(
         inputs.send_replace(send);
         let connected_at = Instant::now();
         let mut changed_since_frame = true;
+        let mut pending_copy: Option<(CopySource, Selection, oneshot::Sender<String>)> = None;
         let mut schedule = FrameSchedule::default();
         let mut visible = *visibility.borrow_and_update();
         let mut refresh = *options.refresh.borrow_and_update();
@@ -610,6 +660,10 @@ async fn run_session(
                         });
                     }
                     let snapshot = terminal.snapshot();
+                    if let Some((source, selection, reply)) = pending_copy.take() {
+                        source.complete(&snapshot, &terminal, selection, reply);
+                        wake_ui();
+                    }
                     let links = links::Links::from_terminal(&terminal, &snapshot, peer);
                     let previous = frames.send_replace(Some(Arc::new(Frame {
                         revision,
@@ -738,13 +792,14 @@ async fn run_session(
                             }
                             wake_ui();
                         }
-                        Intent::Copy { revision: visible_revision, selection, reply } => {
-                            if visible_revision == revision && !changed_since_frame {
-                                let (row, col) = selection.start;
-                                let (end_row, end_col) = selection.end;
-                                let _receiver_closed = reply.send(terminal.selection_text(row, col, end_row, end_col));
+                        Intent::Copy { source, selection, reply } => {
+                            // Wait for the normal publication so copying cannot consume grid damage.
+                            if changed_since_frame {
+                                pending_copy = Some((source, selection, reply));
+                            } else if let Some(frame) = frames.borrow().as_ref() {
+                                source.complete(&frame.terminal, &terminal, selection, reply);
+                                wake_ui();
                             }
-                            wake_ui();
                         }
                         Intent::OpenLink { revision: visible_revision, cell, reply } => {
                             if visible_revision == revision && !exited && !reply.is_closed()

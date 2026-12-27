@@ -17,6 +17,7 @@ struct Fixture {
     settings: AppearanceSettings,
     panes: [(TerminalView, mpsc::Receiver<Intent>); 2],
     frames: [tokio::sync::watch::Sender<Option<std::sync::Arc<Frame>>>; 2],
+    copied: Option<String>,
     requested_paste: bool,
     time: f64,
 }
@@ -37,6 +38,7 @@ impl Fixture {
             settings: AppearanceSettings::default(),
             panes: [(left, left_intents), (right, right_intents)],
             frames: [left_frame, right_frame],
+            copied: None,
             requested_paste: false,
             time: 0.0,
         };
@@ -77,6 +79,15 @@ impl Fixture {
         self.requested_paste = output.viewport_output[&egui::ViewportId::ROOT]
             .commands
             .contains(&egui::ViewportCommand::RequestPaste);
+        self.copied =
+            output
+                .platform_output
+                .commands
+                .into_iter()
+                .find_map(|command| match command {
+                    egui::OutputCommand::CopyText(text) => Some(text),
+                    _ => None,
+                });
         output.textures_delta.clear();
     }
 
@@ -622,7 +633,7 @@ fn terminal_output_preserves_selection_until_its_rows_change() {
     fixture.run(true, vec![Event::Copy]);
     assert!(matches!(
         fixture.drain(0).as_slice(),
-        [Intent::Copy { revision: 3, selection, .. }]
+        [Intent::Copy { selection, .. }]
             if selection.start == selected.start && selection.end == selected.end
     ));
     assert!(fixture.panes[0].0.selection.is_some());
@@ -730,5 +741,54 @@ fn click_sequence_requires_consecutive_local_primary_clicks_in_one_cell() {
             .collect();
         assert_eq!(intents, expected.into_iter().collect::<Vec<_>>(), "{pos}");
         assert!(fixture.drain(1).is_empty());
+    }
+}
+
+#[test]
+fn drag_and_copy_event_both_write_clipboard_output() {
+    let mut fixture = Fixture::new(b"select this text");
+    fixture.settings.copy_selection_on_select = true;
+    let button = PointerButton::Primary;
+    let end = LINK + vec2(55.0, 0.0);
+    fixture.run(true, vec![click(button, LINK, true, Modifiers::NONE)]);
+    fixture.run(true, vec![Event::PointerMoved(end)]);
+    fixture.time += 0.25;
+    fixture.run(true, vec![click(button, end, false, Modifiers::NONE)]);
+    for text in ["automatic", "shortcut"] {
+        if text == "shortcut" {
+            fixture.run_with_modifiers(true, Modifiers::COMMAND, vec![Event::Copy]);
+        }
+        let mut intents = fixture.drain(0).into_iter();
+        let Some(Intent::Copy { reply, .. }) = intents.next() else {
+            panic!("missing {text} copy request");
+        };
+        reply.send(text.to_owned()).unwrap();
+        fixture.run(true, vec![]);
+        assert_eq!(fixture.copied.as_deref(), Some(text));
+    }
+}
+
+#[test]
+fn quick_drag_preserves_clipboard_and_allows_explicit_copy() {
+    let mut fixture = Fixture::new(b"select this text");
+    fixture.settings.copy_selection_on_select = true;
+    let button = PointerButton::Primary;
+    let end = LINK + vec2(55.0, 0.0);
+    fixture.run(true, vec![click(button, LINK, true, Modifiers::NONE)]);
+    fixture.run(true, vec![Event::PointerMoved(end)]);
+    fixture.run(true, vec![click(button, end, false, Modifiers::NONE)]);
+    assert!(fixture.panes[0].0.selection.is_some());
+    assert!(fixture.drain(0).is_empty());
+    for text in ["", " \t\n", "  keep spacing  "] {
+        fixture.run(true, vec![Event::Copy]);
+        let Some(Intent::Copy { reply, .. }) = fixture.drain(0).into_iter().next() else {
+            panic!("missing manual copy request");
+        };
+        reply.send(text.to_owned()).unwrap();
+        fixture.run(true, vec![]);
+        assert_eq!(
+            fixture.copied.as_deref(),
+            (!text.trim().is_empty()).then_some(text)
+        );
     }
 }

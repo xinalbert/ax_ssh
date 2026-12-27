@@ -375,7 +375,11 @@ impl TerminalView {
                             {
                                 self.mouse.local_click = None;
                                 self.selection = Some(Selection { start, end });
-                                self.copy_mouse_selection(frame.revision, settings);
+                                // Keep quick drags selectable without overwriting the clipboard.
+                                const MIN_AUTO_COPY_DRAG_SECONDS: f64 = 0.2;
+                                if time - press.began >= MIN_AUTO_COPY_DRAG_SECONDS {
+                                    self.copy_mouse_selection(frame.revision, settings);
+                                }
                             } else if grid_cell(next).is_some()
                                 && time - press.began <= click_duration
                             {

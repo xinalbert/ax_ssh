@@ -520,3 +520,22 @@ async fn preview_publishes_local_pty_output_and_releases_worker_on_shell_exit() 
     assert!(frame.recovery.is_none());
     assert_eq!(workspace_wakes.load(Ordering::Relaxed), 1);
 }
+
+#[test]
+fn copy_survives_unrelated_output_but_rejects_overwritten_rows() {
+    let mut terminal = TerminalModel::new(40, 8, 100);
+    terminal.process(b"hello");
+    let visible = terminal.snapshot();
+    let selection = Selection {
+        start: (0, 4),
+        end: (0, 0),
+    };
+    for (output, expected) in [("\r\nprogress", Some("hello")), ("\x1b[1;1Hother", None)] {
+        let source = CopySource::capture(&visible, selection).unwrap();
+        terminal.process(output.as_bytes());
+        let current = terminal.snapshot();
+        let (reply, mut receive) = oneshot::channel();
+        source.complete(&current, &terminal, selection, reply);
+        assert_eq!(receive.try_recv().ok().as_deref(), expected);
+    }
+}

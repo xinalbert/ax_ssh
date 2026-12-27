@@ -38,6 +38,7 @@ The SSH profile editor exposes the remote and local starting directories and per
 
 - Migrate TUI mouse and wheel routing, the terminal context menu, and shortcut actions. Connect Kitty/CSI-u press, repeat, release, and modifier events. Check selection, the text clipboard, focus, and IME.
 - Settings exposes local selection priority, right-click copy or paste, and copy on select. Shift+right-click keeps the terminal menu available, and clipboard paste follows the clicked pane.
+  A drag shorter than 200 ms keeps the selection available for manual copy and skips automatic copying. Empty and whitespace-only selections leave the clipboard unchanged. Double-clicking a word or triple-clicking a line still follows the copy-on-select setting.
 - The preview underlines HTTP(S) and remote path links while Cmd (macOS) or Ctrl (Windows/Linux) is held. Clicking opens web links in the default browser and routes remote paths to SFTP as described in E4. Continue shell integration and bell feedback.
 - The egui terminal embeds font fallbacks for mathematics, legacy graphics, Han ideographs, and monochrome Emoji. Verify cell alignment and clipping at native display scales. Continue migrating the existing geometric glyph renderer. [Font sources and licenses](../../assets/fonts/README.md)
 - Draw Sixel and OSC 1337 images from shared terminal snapshots. Cover the primary screen, alternate screen, and scrollback. Migrate DEC line transforms, fixed-column horizontal scrolling, and bidirectional cursor and selection mapping in focused batches.

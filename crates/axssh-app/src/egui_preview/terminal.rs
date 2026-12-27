@@ -589,7 +589,7 @@ impl TerminalView {
         if let Some(clipboard) = &mut self.clipboard {
             match clipboard.try_recv() {
                 Ok(text) => {
-                    if !text.is_empty() {
+                    if !text.trim().is_empty() {
                         ui.ctx().copy_text(text);
                     }
                     self.clipboard = None;
@@ -751,8 +751,16 @@ impl TerminalView {
             return false;
         };
         let (reply, receive) = oneshot::channel();
+        let Some(source) = self
+            .last_frame
+            .as_ref()
+            .filter(|frame| frame.revision == revision)
+            .and_then(|frame| super::session::CopySource::capture(&frame.terminal, selection))
+        else {
+            return false;
+        };
         if self.send(Intent::Copy {
-            revision,
+            source,
             selection,
             reply,
         }) {
