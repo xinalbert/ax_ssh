@@ -20,3 +20,10 @@
 - Cause — `RequestPaste` can return text after an intervening raw input pass. A synthetic empty paste in that pass starts a clipboard read before eframe delivers the text in a later pass.
 - Action — Send one clipboard intent to the clicked terminal's worker. The worker reads text or images for the same pane.
 - Verify — `delayed_native_paste_does_not_also_trigger_a_clipboard_read` covers the empty pass and the delayed text event. `right_click_copies_selection_and_pastes_in_the_clicked_pane` checks that only the clicked pane receives one intent.
+
+## CopyText succeeds but the system clipboard stays unchanged
+
+- Scope and trigger — With eframe defaults disabled, right-click paste can still work through the worker's direct arboard read.
+- Cause — Without the clipboard feature, egui-winit stores copied text in an internal string. A test observing only the CopyText command misses this failure.
+- Action — Enable eframe's clipboard feature explicitly. Check the resolved egui-winit features, since arboard can also enter the dependency graph independently.
+- Verify — Run the CI egui dependency check and paste a terminal selection into a different application on the native desktop.

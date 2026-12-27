@@ -102,6 +102,11 @@ jobs:
           if grep -E '^(slint|i-slint-)' <<< "$tree"; then
             exit 1
           fi
+          features="$(cargo tree -p ax_ssh --locked --target ${{ matrix.target }} --no-default-features --features egui-preview -e features,no-dev -i egui-winit)"
+          grep -F 'egui-winit feature "clipboard"' <<< "$features" || {
+            echo "egui needs the native clipboard backend for CopyText"
+            exit 1
+          }
       - name: Test release helper scripts
         run: python -m unittest scripts/test_release_version.py scripts/test_generate_release_highlights.py scripts/test_macos_signing.py -v
 
