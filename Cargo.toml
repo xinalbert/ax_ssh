@@ -63,6 +63,12 @@ zeroize = "1.9.2"
 # Use the checked-in terminal grid and parser with AxSSH protocol extensions.
 alacritty_terminal = { path = "vendor/alacritty_terminal" }
 vte = { path = "vendor/vte" }
+# RUSTSEC-2026-0724 backport from the upstream zbus-5 branch. Remove when
+# AccessKit and the Linux keyring can both resolve a patched registry release.
+zbus = { git = "https://github.com/z-galaxy/zbus.git", rev = "56380391d1949c10f7d9f1ae47739a4337a1b1e4" }
+# Keep the public types shared between zbus and AT-SPI on the same source.
+zbus_names = { git = "https://github.com/z-galaxy/zbus.git", rev = "56380391d1949c10f7d9f1ae47739a4337a1b1e4" }
+zvariant = { git = "https://github.com/z-galaxy/zbus.git", rev = "56380391d1949c10f7d9f1ae47739a4337a1b1e4" }
 
 [profile.dev]
 incremental = false

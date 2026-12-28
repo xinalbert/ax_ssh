@@ -24,6 +24,17 @@
   reconnects a loopback session, checks the continuation offset and compares
   the published file with the complete remote contents.
 
+## SFTP recovery fixture — the replacement connection resets before the host key
+
+- Scope and trigger — a loopback test reconnects after stopping a download worker.
+- Cause — a session error from the first peer can exit a serial accept loop.
+  On macOS, canonicalizing the temporary directory before comparing it with the
+  checkpoint can also change the path spelling.
+- Action — run fixture peers as separate tasks under the listener's `JoinSet`.
+  Assert the checkpoint destination against the original requested path.
+- Verify — `sftp_resume_to_exact_destination_reuses_the_checkpoint_prefix`
+  completes the second handshake and resumes at the recorded offset.
+
 ## SFTP transfer toolbar — counts elided with unused space
 
 - Scope and trigger — egui transfer filters and batch actions share one row.

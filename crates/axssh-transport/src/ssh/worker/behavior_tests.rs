@@ -527,20 +527,24 @@ impl Fixture {
                 auth_rejection_time_initial: Some(Duration::ZERO),
                 ..Default::default()
             });
+            let mut sessions = JoinSet::new();
             for _ in 0..connections {
                 let (stream, _) = listener.accept().await.expect("loopback accept");
-                let session = server::run_stream(
-                    config.clone(),
-                    stream,
-                    Peer {
-                        channels: HashMap::new(),
-                        tasks: JoinSet::new(),
-                        files: server_files.clone(),
-                        reject_subsystem,
-                    },
-                )
-                .await?;
-                session.await?;
+                let config = config.clone();
+                let peer = Peer {
+                    channels: HashMap::new(),
+                    tasks: JoinSet::new(),
+                    files: server_files.clone(),
+                    reject_subsystem,
+                };
+                sessions.spawn(async move {
+                    let (_, session) = server::start_stream(config, stream, peer).await?;
+                    session.await
+                });
+            }
+            // A disconnect error from the first client must not stop its replacement.
+            for result in sessions.join_all().await {
+                result?;
             }
             Ok(())
         });
@@ -658,7 +662,7 @@ async fn sftp_resume_to_exact_destination_reuses_the_checkpoint_prefix() {
     .await;
     let transfer_id = Uuid::new_v4();
     let remote = "/remote/slow.bin";
-    let target = fixture.directory.canonicalize().unwrap().join("slow.bin");
+    let target = fixture.directory.join("slow.bin");
     first
         .request_open_sftp_file(
             transfer_id,

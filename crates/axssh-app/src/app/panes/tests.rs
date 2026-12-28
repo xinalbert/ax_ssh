@@ -452,6 +452,7 @@ async fn splitting_and_closing_a_pane_keeps_the_original_terminal_tab() {
     let temp = tempfile::tempdir().unwrap();
     let config = ConfigStore::new(temp.path().join("sessions.json"));
     let context = Context::default();
+    context.enable_accesskit();
     let (mut workspace, writer) = workspace_fixture(&context, config);
     let session_tasks = workspace.session_tasks.clone();
     let appearance = workspace.settings.appearance.clone();
@@ -505,10 +506,10 @@ async fn splitting_and_closing_a_pane_keeps_the_original_terminal_tab() {
             focus = ui.memory(|memory| memory.focused());
         });
         output.textures_delta.clear();
-        focus
+        (focus, output.platform_output.accesskit_update)
     };
-    assert_eq!(child_frame(false, vec![]), None);
-    assert!(child_frame(true, vec![]).is_some());
+    assert_eq!(child_frame(false, vec![]).0, None);
+    assert!(child_frame(true, vec![]).0.is_some());
 
     let binding = Command::Settings
         .shortcut(&workspace.settings.shortcuts)
@@ -539,7 +540,22 @@ async fn splitting_and_closing_a_pane_keeps_the_original_terminal_tab() {
     );
     workspace.close(workspace.views[0].id);
 
-    let button = pos2(886.0, 16.0);
+    let locale = super::super::i18n::Localizer::current(&context);
+    let label = locale.text("tab-return");
+    let return_button = child_frame(true, vec![])
+        .1
+        .expect("detached window accessibility tree")
+        .nodes
+        .into_iter()
+        .find(|(_, node)| {
+            node.role() == egui::accesskit::Role::Button && node.label() == Some(label.as_ref())
+        })
+        .and_then(|(_, node)| node.bounds())
+        .expect("return button bounds");
+    let button = pos2(
+        ((return_button.x0 + return_button.x1) / 2.0) as f32,
+        ((return_button.y0 + return_button.y1) / 2.0) as f32,
+    );
     let press = |pressed| Event::PointerButton {
         pos: button,
         button: egui::PointerButton::Primary,
