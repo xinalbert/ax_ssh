@@ -35,6 +35,18 @@
 - Verify — `sftp_resume_to_exact_destination_reuses_the_checkpoint_prefix`
   completes the second handshake and resumes at the recorded offset.
 
+## SFTP recovery fixture — shutdown recovers a zero-byte offset
+
+- Scope and trigger — the loopback resume test interrupts a download after
+  the first remote read.
+- Cause — `Progress` counts bytes queued for the local writer. Cancellation can
+  arrive before the writer accepts the first chunk, leaving a zero-byte checkpoint.
+- Action — keep subsequent remote reads gated and wait for the local `.part`
+  file to contain bytes before requesting shutdown with checkpoint preservation.
+- Verify — `sftp_resume_to_exact_destination_reuses_the_checkpoint_prefix`
+  checks for an incomplete nonempty checkpoint, resumes at the saved offset,
+  and compares the published file with the full remote content.
+
 ## SFTP transfer toolbar — counts elided with unused space
 
 - Scope and trigger — egui transfer filters and batch actions share one row.

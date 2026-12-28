@@ -678,13 +678,24 @@ async fn sftp_resume_to_exact_destination_reuses_the_checkpoint_prefix() {
     )
     .await
     .unwrap();
-    // Allow the first progress sample to be published, then release exactly one read.
-    tokio::time::sleep(Duration::from_millis(125)).await;
     fixture.files.read_gate.add_permits(1);
-    until(&mut events, |event| matches!(event,
-        SshSessionEvent::SftpTransfer(SftpTransferEvent::Progress { transfer_id: id, downloaded_bytes, .. })
-            if *id == transfer_id && *downloaded_bytes > 0
-    )).await;
+    // Network progress can arrive while the first chunk is still queued.
+    // Wait for the local write so shutdown has a prefix to checkpoint.
+    timeout(Duration::from_secs(10), async {
+        loop {
+            let mut entries = std::fs::read_dir(&fixture.directory).expect("fixture directory");
+            if entries.any(|entry| {
+                let entry = entry.expect("fixture directory entry");
+                entry.path().extension().is_some_and(|ext| ext == "part")
+                    && entry.metadata().expect("partial download metadata").len() > 0
+            }) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("local writer should write the first download chunk");
     first.preserve_sftp_transfers_on_shutdown();
     drop(events);
     first.shutdown().await.unwrap();
@@ -704,7 +715,7 @@ async fn sftp_resume_to_exact_destination_reuses_the_checkpoint_prefix() {
         .find(|record| record.transfer_id == transfer_id)
         .unwrap();
     assert_eq!(record.local_path, target);
-    assert!(record.offset > 0);
+    assert!((1..record.total_bytes).contains(&record.offset));
     until(&mut events, |event| {
         matches!(event, SshSessionEvent::Connected)
     })
