@@ -1,10 +1,8 @@
 //! Saved profiles and links to the workspace's existing tabs.
 
-use std::collections::HashSet;
-
 use axssh_config::config::{
-    MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH, SessionProfile, SessionStore, ThemePalette,
-    system_icon_id,
+    MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH, SessionProfile, SessionStore, SidebarDisclosure,
+    SidebarState, ThemePalette, system_icon_id,
 };
 use eframe::egui::{self, Response, Role, WidgetInfo};
 use uuid::Uuid;
@@ -145,34 +143,6 @@ struct ServerRow<'a> {
     children: Vec<&'a Link<'a>>,
 }
 
-#[derive(Default)]
-struct Disclosure {
-    collapsed_groups: HashSet<String>,
-    collapsed_servers: HashSet<Uuid>,
-}
-
-impl Disclosure {
-    fn group_open(&self, name: &str) -> bool {
-        !self.collapsed_groups.contains(name)
-    }
-
-    fn server_open(&self, id: Uuid) -> bool {
-        !self.collapsed_servers.contains(&id)
-    }
-
-    fn toggle_group(&mut self, name: &str) {
-        if !self.collapsed_groups.remove(name) {
-            self.collapsed_groups.insert(name.to_owned());
-        }
-    }
-
-    fn toggle_server(&mut self, id: Uuid) {
-        if !self.collapsed_servers.remove(&id) {
-            self.collapsed_servers.insert(id);
-        }
-    }
-}
-
 #[derive(PartialEq, Eq)]
 enum Selection {
     Group(String),
@@ -183,13 +153,23 @@ pub(super) struct Sidebar {
     groups: Vec<SavedGroup>,
     icons: Icons,
     local_icon: Option<&'static str>,
-    compact: bool,
+    state: SidebarState,
     filter: String,
     focus_search: bool,
-    disclosure: Disclosure,
-    search_disclosure: Disclosure,
+    search_disclosure: SidebarDisclosure,
     selection: Option<Selection>,
     active_profile: Option<Uuid>,
+}
+
+fn retain_disclosure(groups: &[SavedGroup], disclosure: &mut SidebarDisclosure) {
+    disclosure
+        .collapsed_groups
+        .retain(|name| groups.iter().any(|group| &group.name == name));
+    disclosure.collapsed_servers.retain(|id| {
+        groups
+            .iter()
+            .any(|group| group.servers.iter().any(|server| server.profile.id == *id))
+    });
 }
 
 impl Sidebar {
@@ -236,11 +216,10 @@ impl Sidebar {
                 .as_deref()
                 .and_then(system_icon_id)
                 .or_else(|| system_icon_id(crate::system_icons::local_platform())),
-            compact: false,
+            state: SidebarState::default(),
             filter: String::new(),
             focus_search: false,
-            disclosure: Disclosure::default(),
-            search_disclosure: Disclosure::default(),
+            search_disclosure: SidebarDisclosure::default(),
             selection: None,
             active_profile: None,
         }
@@ -269,21 +248,13 @@ impl Sidebar {
         }) {
             self.selection = None;
         }
-        for disclosure in [&mut self.disclosure, &mut self.search_disclosure] {
-            disclosure
-                .collapsed_groups
-                .retain(|name| self.groups.iter().any(|group| &group.name == name));
-            disclosure.collapsed_servers.retain(|id| {
-                self.groups
-                    .iter()
-                    .any(|group| group.servers.iter().any(|server| server.profile.id == *id))
-            });
-        }
+        retain_disclosure(&self.groups, &mut self.state.disclosure);
+        retain_disclosure(&self.groups, &mut self.search_disclosure);
     }
 
     pub(super) fn panel(&self, ui: &egui::Ui, palette: &ThemePalette, width: u16) -> egui::Panel {
         let frame = egui::Frame::new();
-        if self.compact {
+        if self.state.compact {
             return egui::Panel::left("session_navigation_rail")
                 .exact_size(RAIL_WIDTH)
                 .resizable(false)
@@ -429,24 +400,25 @@ impl Sidebar {
             .filter(|name| !name.is_empty())
     }
 
-    pub(super) fn restore_compact(&mut self, compact: bool) {
-        self.compact = compact;
+    pub(super) fn restore_state(&mut self, mut state: SidebarState) {
+        retain_disclosure(&self.groups, &mut state.disclosure);
+        self.state = state;
     }
 
-    pub(super) fn is_compact(&self) -> bool {
-        self.compact
+    pub(super) fn state(&self) -> &SidebarState {
+        &self.state
     }
 
     pub(super) fn toggle(&mut self) {
-        if self.compact {
+        if self.state.compact {
             self.focus_search();
         } else {
-            self.compact = true;
+            self.state.compact = true;
         }
     }
 
     pub(super) fn focus_search(&mut self) {
-        self.compact = false;
+        self.state.compact = false;
         self.focus_search = true;
     }
 
@@ -468,7 +440,7 @@ impl Sidebar {
             }
         }
 
-        let compact = self.compact;
+        let compact = self.state.compact;
         let colors = Colors::new(palette);
         ui.spacing_mut().item_spacing.y = 0.0;
         if rows::header(ui, &colors, compact) {
@@ -490,13 +462,13 @@ impl Sidebar {
                 search.request_focus();
             }
             if search.changed() {
-                self.search_disclosure = Disclosure::default();
+                self.search_disclosure = SidebarDisclosure::default();
             }
         }
 
         let query = self.filter.trim().to_lowercase();
         let disclosure = if query.is_empty() {
-            &mut self.disclosure
+            &mut self.state.disclosure
         } else {
             &mut self.search_disclosure
         };

@@ -5,7 +5,7 @@ use eframe::egui::{
 };
 
 use super::{
-    Action, Disclosure, Icons, Kind, Link, SavedGroup, Selection, ServerRow, menu, row_menu,
+    Action, Icons, Kind, Link, SavedGroup, Selection, ServerRow, SidebarDisclosure, menu, row_menu,
 };
 
 const CAPTION: f32 = 11.0;
@@ -273,7 +273,7 @@ pub(super) fn search(ui: &mut Ui, colors: &Colors, filter: &mut String) -> Respo
 
 pub(super) struct Tree<'a> {
     pub(super) locale: &'a Localizer,
-    pub(super) disclosure: &'a mut Disclosure,
+    pub(super) disclosure: &'a mut SidebarDisclosure,
     pub(super) selection: &'a mut Option<Selection>,
     pub(super) colors: &'a Colors,
     pub(super) icons: &'a Icons,
@@ -288,7 +288,7 @@ impl Tree<'_> {
         group: &SavedGroup,
         rows: &[ServerRow<'_>],
     ) -> Option<Action> {
-        let open = self.disclosure.group_open(&group.name);
+        let open = !self.disclosure.collapsed_groups.contains(&group.name);
         let label = if group.name.is_empty() {
             self.locale.text("sidebar-ungrouped")
         } else {
@@ -352,7 +352,11 @@ impl Tree<'_> {
         }
 
         if button.clicked() {
-            self.disclosure.toggle_group(group_name);
+            if !self.disclosure.collapsed_groups.remove(group_name) {
+                self.disclosure
+                    .collapsed_groups
+                    .insert(group_name.to_owned());
+            }
             ui.ctx().request_repaint();
         }
         let mut action = None;
@@ -361,7 +365,7 @@ impl Tree<'_> {
             *self.selection = Some(Selection::Group(group.name.clone()));
         }
 
-        if self.disclosure.group_open(group_name) && !rows.is_empty() {
+        if !self.disclosure.collapsed_groups.contains(group_name) && !rows.is_empty() {
             ui.add_space(1.0);
             let mut last_center = heading.bottom();
             for (i, row) in rows.iter().enumerate() {
@@ -395,7 +399,7 @@ impl Tree<'_> {
         let profile = &row.server.profile;
         let allowed = self.can_connect;
         let selected = self.selection.as_ref() == Some(&Selection::Server(profile.id));
-        let open = self.disclosure.server_open(profile.id);
+        let open = !self.disclosure.collapsed_servers.contains(&profile.id);
         let line = row_rect(ui, if self.compact { 30.0 } else { 26.0 });
         let arrow = after(line, if self.compact { 10.0 } else { 16.0 });
         let body = after(arrow, self.disclosure_width());
@@ -429,7 +433,9 @@ impl Tree<'_> {
             self.colors.row(ui, &toggle, rect, false, false);
             chevron(ui.painter(), pos2(guide, y), open, self.colors.text);
             if toggle.clicked() {
-                self.disclosure.toggle_server(profile.id);
+                if !self.disclosure.collapsed_servers.remove(&profile.id) {
+                    self.disclosure.collapsed_servers.insert(profile.id);
+                }
                 ui.ctx().request_repaint();
             }
         }
@@ -491,7 +497,7 @@ impl Tree<'_> {
             ui.ctx().request_repaint();
         }
 
-        if self.disclosure.server_open(profile.id) && !row.children.is_empty() {
+        if !self.disclosure.collapsed_servers.contains(&profile.id) && !row.children.is_empty() {
             let mut last_center = line.bottom();
             for link in &row.children {
                 let rect = after(row_rect(ui, 28.0), body.left() - line.left());

@@ -239,12 +239,21 @@ fn ungrouped_search_accepts_the_active_language_and_english() {
 #[test]
 fn clearing_search_restores_the_previous_disclosure() {
     let (mut sidebar, first, _) = sidebar_with_profiles();
-    sidebar.disclosure.toggle_group("Production");
-    sidebar.disclosure.toggle_server(first);
+    sidebar
+        .state
+        .disclosure
+        .collapsed_groups
+        .insert("Production".into());
+    sidebar.state.disclosure.collapsed_servers.insert(first);
     sidebar.filter = "data".into();
-    assert!(sidebar.search_disclosure.group_open("Production"));
-    assert!(sidebar.search_disclosure.server_open(first));
-    sidebar.search_disclosure.toggle_server(first);
+    assert!(
+        !sidebar
+            .search_disclosure
+            .collapsed_groups
+            .contains("Production")
+    );
+    assert!(!sidebar.search_disclosure.collapsed_servers.contains(&first));
+    sidebar.search_disclosure.collapsed_servers.insert(first);
 
     let context = egui::Context::default();
     context.enable_accesskit();
@@ -284,9 +293,21 @@ fn clearing_search_restores_the_previous_disclosure() {
     )]);
 
     assert!(sidebar.filter.is_empty());
-    assert!(!sidebar.disclosure.group_open("Production"));
-    assert!(!sidebar.disclosure.server_open(first));
-    assert!(sidebar.search_disclosure.server_open(first));
+    assert!(
+        sidebar
+            .state()
+            .disclosure
+            .collapsed_groups
+            .contains("Production")
+    );
+    assert!(
+        sidebar
+            .state()
+            .disclosure
+            .collapsed_servers
+            .contains(&first)
+    );
+    assert!(!sidebar.search_disclosure.collapsed_servers.contains(&first));
 }
 
 #[test]
@@ -361,7 +382,7 @@ fn sidebar_tab_buttons_fit_and_route_actions_in_both_modes() {
             sessions: vec![profile],
             ..Default::default()
         });
-        sidebar.compact = compact;
+        sidebar.state.compact = compact;
         let width = if compact {
             RAIL_WIDTH
         } else {
@@ -654,7 +675,7 @@ fn right_click_targets_the_list_group_and_server_while_connections_are_disabled(
             sessions: vec![profile],
             ..Default::default()
         });
-        sidebar.compact = compact;
+        sidebar.state.compact = compact;
         let mut frame = |events| {
             let mut action = None;
             let mut output = context.run_ui(

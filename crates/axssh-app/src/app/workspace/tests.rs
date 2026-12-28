@@ -64,7 +64,7 @@ async fn checkpoint_uses_final_worker_text_and_leaves_slint_snapshot_intact() {
     checkpoint.sender.send_replace(Some(Capture {
         snapshot,
         histories: vec![(0, history)],
-        sidebar_compact: false,
+        sidebar: SidebarState::default(),
         shutting_down: true,
     }));
     drop(checkpoint);
@@ -78,7 +78,7 @@ async fn checkpoint_uses_final_worker_text_and_leaves_slint_snapshot_intact() {
 }
 
 #[tokio::test]
-async fn an_over_limit_layout_keeps_the_last_valid_checkpoint_and_saves_the_sidebar_mode() {
+async fn an_over_limit_layout_keeps_the_last_valid_checkpoint_and_saves_sidebar_state() {
     let temp = tempfile::tempdir().unwrap();
     let config = ConfigStore::new(temp.path().join("sessions.json"));
     let saved = WorkspaceSnapshot {
@@ -97,16 +97,23 @@ async fn an_over_limit_layout_keeps_the_last_valid_checkpoint_and_saves_the_side
             .collect(),
         ..saved.clone()
     };
+    let sidebar = SidebarState {
+        compact: true,
+        disclosure: axssh_config::config::SidebarDisclosure {
+            collapsed_groups: ["Production".into()].into(),
+            ..Default::default()
+        },
+    };
     checkpoint.sender.send_replace(Some(Capture {
         snapshot,
         histories: Vec::new(),
-        sidebar_compact: true,
+        sidebar: sidebar.clone(),
         shutting_down: true,
     }));
     drop(checkpoint);
     writer.await.unwrap().unwrap();
     assert_eq!(config.load_workspace().unwrap(), Some(saved));
-    assert!(load_sidebar_compact(&config));
+    assert_eq!(load_sidebar_state(&config), sidebar);
 }
 
 #[tokio::test]

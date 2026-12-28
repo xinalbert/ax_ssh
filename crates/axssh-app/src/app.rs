@@ -70,7 +70,7 @@ pub fn run(log_directory: PathBuf, version: &'static str, revision: &'static str
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     crate::system_icons::discover_local_platform();
     let mut sidebar = Sidebar::new(&store);
-    sidebar.restore_compact(workspace::load_sidebar_compact(&checkpoint_config));
+    sidebar.restore_state(workspace::load_sidebar_state(&checkpoint_config));
     sidebar.load_icons();
     let settings = store.settings;
     let locale = settings

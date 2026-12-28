@@ -178,7 +178,6 @@ fn workspace_fixture(
 ) -> (Workspace, tokio::task::JoinHandle<anyhow::Result<()>>) {
     use std::sync::Arc;
 
-    use axssh_config::config::SessionStore;
     use tokio::sync::Semaphore;
 
     use super::super::{SavedSessions, i18n, sidebar, workspace};
@@ -188,8 +187,8 @@ fn workspace_fixture(
     let runtime = tokio::runtime::Handle::current();
     let checkpoint_config = workspace::checkpoint_config(&config);
     let (checkpoint, writer) = workspace::Checkpoint::new(&runtime, checkpoint_config.clone());
-    let mut sidebar = sidebar::Sidebar::new(&SessionStore::default());
-    sidebar.restore_compact(workspace::load_sidebar_compact(&checkpoint_config));
+    let mut sidebar = sidebar::Sidebar::new(&config.load().unwrap());
+    sidebar.restore_state(workspace::load_sidebar_state(&checkpoint_config));
     let workspace = Workspace {
         menu: Default::default(),
         about: super::super::settings::About::fixture(context),
@@ -225,30 +224,79 @@ fn workspace_fixture(
 
 #[cfg(unix)]
 #[tokio::test]
-async fn restart_restores_the_last_sidebar_mode() {
+async fn restart_restores_sidebar_mode_and_disclosure() {
+    use axssh_config::config::{
+        ConfigStore, SessionProfile, SessionStore, SidebarDisclosure, SidebarState,
+        write_private_file_atomically,
+    };
+
     use super::super::workspace;
 
     let temp = tempfile::tempdir().unwrap();
-    let config = axssh_config::config::ConfigStore::new(temp.path().join("sessions.json"));
+    let config = ConfigStore::new(temp.path().join("sessions.json"));
+    let mut profile = SessionProfile::new("Database", "db.example.com", "admin");
+    profile.group_name = "Production".into();
+    let profile_id = profile.id;
+    config
+        .save(&SessionStore {
+            groups: vec!["Production".into(), "Staging".into()],
+            sessions: vec![profile],
+            ..Default::default()
+        })
+        .unwrap();
+    let checkpoint = workspace::checkpoint_config(&config);
+    let legacy_mode = checkpoint.path().with_file_name("sidebar-state");
+    write_private_file_atomically(&legacy_mode, b"compact\n").unwrap();
+
+    let collapsed = SidebarState {
+        compact: true,
+        disclosure: SidebarDisclosure {
+            collapsed_groups: ["Production".into()].into(),
+            collapsed_servers: [profile_id].into(),
+        },
+    };
     let context = Context::default();
-    for expected in [false, true, false] {
-        let (mut workspace, writer) = workspace_fixture(&context, config.clone());
-        assert_eq!(workspace.sidebar.is_compact(), expected);
-        workspace.sidebar.toggle();
-        if !expected {
-            workspace.update_checkpoint(&context);
-            let checkpoint = workspace::checkpoint_config(&config);
-            tokio::time::timeout(std::time::Duration::from_secs(5), async {
-                while !workspace::load_sidebar_compact(&checkpoint) {
-                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-                }
-            })
-            .await
-            .unwrap();
+    let (mut workspace, writer) = workspace_fixture(&context, config.clone());
+    assert_eq!(
+        *workspace.sidebar.state(),
+        SidebarState {
+            compact: true,
+            ..Default::default()
         }
-        drop(workspace);
-        writer.await.unwrap().unwrap();
-    }
+    );
+
+    workspace.update_checkpoint(&context);
+    let state_path = checkpoint.path().with_file_name("sidebar-state.json");
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while !state_path.exists() {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+
+    workspace.sidebar.restore_state(collapsed.clone());
+    workspace.update_checkpoint(&context);
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while workspace::load_sidebar_state(&checkpoint) != collapsed {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    drop(workspace);
+    writer.await.unwrap().unwrap();
+
+    let (mut restored, writer) = workspace_fixture(&context, config.clone());
+    assert_eq!(*restored.sidebar.state(), collapsed);
+    restored.sidebar.restore_state(SidebarState::default());
+    drop(restored);
+    writer.await.unwrap().unwrap();
+
+    let (reopened, writer) = workspace_fixture(&context, config);
+    assert_eq!(*reopened.sidebar.state(), SidebarState::default());
+    drop(reopened);
+    writer.await.unwrap().unwrap();
 }
 
 #[cfg(unix)]

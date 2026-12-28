@@ -9,6 +9,7 @@ mod openssh_import;
 mod persistence;
 mod session;
 mod settings;
+mod sidebar;
 mod system_icons;
 mod theme;
 mod workspace;
@@ -40,6 +41,7 @@ pub use self::settings::{
     TerminalSemanticColors, TerminalSemanticColorsInput, TerminalSettings, TerminalSettingsInput,
     WorkspaceSettings, WorkspaceSettingsInput, X11ServerProvider, X11Settings,
 };
+pub use self::sidebar::{SidebarDisclosure, SidebarState};
 pub use self::system_icons::{
     SystemDetection, SystemIconChoice, system_icon_choices, system_icon_id,
 };
