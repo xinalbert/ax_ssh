@@ -681,13 +681,18 @@ async fn sftp_resume_to_exact_destination_reuses_the_checkpoint_prefix() {
     fixture.files.read_gate.add_permits(1);
     // Network progress can arrive while the first chunk is still queued.
     // Wait for the local write so shutdown has a prefix to checkpoint.
+    // Query the open file because NTFS directory entries can report a stale size.
     timeout(Duration::from_secs(10), async {
         loop {
             let mut entries = std::fs::read_dir(&fixture.directory).expect("fixture directory");
             if entries.any(|entry| {
                 let entry = entry.expect("fixture directory entry");
                 entry.path().extension().is_some_and(|ext| ext == "part")
-                    && entry.metadata().expect("partial download metadata").len() > 0
+                    && std::fs::File::open(entry.path())
+                        .and_then(|file| file.metadata())
+                        .expect("partial download metadata from file handle")
+                        .len()
+                        > 0
             }) {
                 break;
             }

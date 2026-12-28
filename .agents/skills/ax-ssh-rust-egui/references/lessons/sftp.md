@@ -43,6 +43,8 @@
   arrive before the writer accepts the first chunk, leaving a zero-byte checkpoint.
 - Action — keep subsequent remote reads gated and wait for the local `.part`
   file to contain bytes before requesting shutdown with checkpoint preservation.
+  Open the partial file and query its handle for the length. NTFS directory
+  entries can report zero while the writer still holds the file open.
 - Verify — `sftp_resume_to_exact_destination_reuses_the_checkpoint_prefix`
   checks for an incomplete nonempty checkpoint, resumes at the saved offset,
   and compares the published file with the full remote content.
