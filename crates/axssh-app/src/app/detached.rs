@@ -412,7 +412,7 @@ impl Workspace {
                 && let Some(tab) = state.tab.as_mut().filter(|tab| tab.matches_sftp(target))
                 && let TabView::Sftp(view) = &mut tab.view
             {
-                view.locate(target.path.clone());
+                view.locate(target.file.clone());
                 drop(state);
                 focus(ctx, window.id);
                 return true;

@@ -24,6 +24,8 @@ pub struct FileHyperlink {
     /// Empty when the URI identifies a path on the producing machine.
     pub host: String,
     pub path: String,
+    /// The first line of a #L source location, when present.
+    pub line: Option<u32>,
 }
 
 impl FileHyperlink {
@@ -44,11 +46,16 @@ pub(super) fn is_file_uri(uri: &str) -> bool {
 fn parse_file_uri(uri: &str) -> Option<FileHyperlink> {
     let body = file_uri_body(uri)?;
     if uri.len() > MAX_HYPERLINK_URI_BYTES
-        || body.contains(['?', '#', '\\'])
+        || body.contains(['?', '\\'])
         || body.chars().any(|c| c.is_control() || c.is_whitespace())
     {
         return None;
     }
+    let (body, line) = if let Some((body, fragment)) = body.split_once('#') {
+        (body, Some(parse_source_line_fragment(fragment)?))
+    } else {
+        (body, None)
+    };
     let (host, path) = body.split_at(body.find('/')?);
     if !host.is_empty() && (host.contains(['%', '@']) || url::Host::parse(host).is_err()) {
         return None;
@@ -57,7 +64,27 @@ fn parse_file_uri(uri: &str) -> Option<FileHyperlink> {
     (!path.starts_with("//")).then(|| FileHyperlink {
         host: host.to_owned(),
         path,
+        line,
     })
+}
+
+/// Parse a GitHub-style source line or line range and return its first line.
+pub fn parse_source_line_fragment(fragment: &str) -> Option<u32> {
+    fn line(value: &str) -> Option<u32> {
+        if !value.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
+        value
+            .parse::<std::num::NonZeroU32>()
+            .ok()
+            .map(|line| line.get())
+    }
+    let range = fragment.strip_prefix('L')?;
+    if let Some((first, last)) = range.split_once("-L") {
+        let first = line(first)?;
+        return (first <= line(last)?).then_some(first);
+    }
+    line(range)
 }
 
 impl TerminalModel {
@@ -189,6 +216,7 @@ mod tests {
         let file = FileHyperlink {
             host: "SERVER".into(),
             path: "/srv/a b/文#.txt".into(),
+            line: None,
         };
         for split in 0..=stream.len() {
             let mut terminal = TerminalModel::new(12, 4, 10);
@@ -239,6 +267,8 @@ mod tests {
             "file:///%2fshare/path",
             "file:///path?query",
             "file:///path#fragment",
+            "file:///path#L4-L2",
+            "file:///path#L0",
             "file:///path%00",
             "file:///path%0A",
             "file:///path%ff",

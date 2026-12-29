@@ -8,14 +8,16 @@ use std::sync::{
 };
 
 use anyhow::{Context, Result, ensure};
-use axssh_transport::sftp::{SftpWriteEvent, SftpWriteOperation};
+use axssh_transport::sftp::{SftpTransferEvent, SftpWriteEvent, SftpWriteOperation};
 use axssh_transport::ssh::SshSessionHandle;
-use tempfile::TempPath;
+use tempfile::{TempDir, TempPath};
 use tokio::sync::watch;
 use tokio::task::JoinSet;
 use uuid::Uuid;
 
-use super::directory::{Directory, Side};
+use crate::terminal_targets::SourcePosition;
+
+use super::directory::{Directory, Entry, Side};
 use super::worker::Frame;
 
 const MAX_BYTES: u64 = 8 * 1024 * 1024;
@@ -72,6 +74,43 @@ pub(super) fn suffix(path: &str) -> Result<String> {
     Ok(format!(".{ext}"))
 }
 
+fn source_suffix(path: &str) -> String {
+    path.rsplit('/')
+        .next()
+        .and_then(|name| name.rsplit_once('.'))
+        .map(|(_, ext)| ext.to_ascii_lowercase())
+        .filter(|ext| {
+            matches!(
+                ext.as_str(),
+                "c" | "cc"
+                    | "cpp"
+                    | "cs"
+                    | "css"
+                    | "go"
+                    | "h"
+                    | "hpp"
+                    | "html"
+                    | "java"
+                    | "jsx"
+                    | "kt"
+                    | "lua"
+                    | "md"
+                    | "py"
+                    | "rb"
+                    | "rs"
+                    | "sql"
+                    | "swift"
+                    | "toml"
+                    | "ts"
+                    | "tsx"
+                    | "txt"
+                    | "yaml"
+                    | "yml"
+            )
+        })
+        .map_or_else(|| ".txt".into(), |ext| format!(".{ext}"))
+}
+
 fn local_target(path: &str, directory: &str, size: u64) -> Result<PathBuf> {
     let path = Path::new(path);
     let metadata = std::fs::symlink_metadata(path).context("Cannot inspect local file")?;
@@ -85,14 +124,14 @@ fn local_target(path: &str, directory: &str, size: u64) -> Result<PathBuf> {
     Ok(path.to_owned())
 }
 
-fn copy(path: &str, data: &[u8]) -> Result<TempPath> {
+fn copy(extension: &str, data: &[u8]) -> Result<TempPath> {
     ensure!(
         data.len() as u64 <= MAX_BYTES,
         "File exceeds the 8 MiB limit."
     );
     let mut file = tempfile::Builder::new()
         .prefix("axssh-view-")
-        .suffix(&suffix(path)?)
+        .suffix(extension)
         .tempfile()
         .context("Cannot create private copy")?;
     file.write_all(data).context("Cannot write private copy")?;
@@ -100,15 +139,93 @@ fn copy(path: &str, data: &[u8]) -> Result<TempPath> {
     Ok(file.into_temp_path())
 }
 
+pub(super) enum Copy {
+    Preview(TempPath),
+    Source(TempDir),
+}
+
+impl Copy {
+    fn close(self) {
+        let result = match self {
+            Self::Preview(file) => file.close(),
+            Self::Source(directory) => directory.close(),
+        };
+        if let Err(error) = result {
+            tracing::warn!(%error, "Cannot remove SFTP temporary copy");
+        }
+    }
+}
+
+pub(super) struct SourceDownload {
+    id: Uuid,
+    remote: String,
+    size: u64,
+    position: SourcePosition,
+    directory: TempDir,
+    path: PathBuf,
+}
+
+impl SourceDownload {
+    fn prepare(remote: String, size: u64, position: SourcePosition) -> Result<Self> {
+        let mut builder = tempfile::Builder::new();
+        builder.prefix("axssh-source-");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            builder.permissions(std::fs::Permissions::from_mode(0o700));
+        }
+        let directory = builder
+            .tempdir()
+            .context("Cannot create source download directory")?;
+        let path = directory
+            .path()
+            .canonicalize()
+            .context("Cannot resolve source download directory")?
+            .join(format!("source{}", source_suffix(&remote)));
+        Ok(Self {
+            id: Uuid::new_v4(),
+            remote,
+            size,
+            position,
+            directory,
+            path,
+        })
+    }
+}
+
+pub(super) enum Work {
+    Opened(Option<Copy>),
+    Prepared(SourceDownload),
+}
+
 #[derive(Default)]
 pub(super) struct Opener {
     pending: Option<(Uuid, String)>,
-    pub(super) tasks: JoinSet<Result<Option<TempPath>>>,
-    copies: VecDeque<TempPath>,
+    source: Option<SourceDownload>,
+    pub(super) tasks: JoinSet<Result<Work>>,
+    copies: VecDeque<Copy>,
     stopped: Arc<AtomicBool>,
 }
 
+fn ready_file<'a>(directory: &'a Directory, path: &str) -> Result<&'a Entry> {
+    ensure!(directory.transfer_ready(), "Refresh the directory first.");
+    directory
+        .listing
+        .entries
+        .iter()
+        .find(|entry| entry.path == path && entry.regular_file)
+        .context("File is no longer listed.")
+}
+
 impl Opener {
+    fn ensure_idle(&self) -> Result<()> {
+        ensure!(
+            self.pending.is_none() && self.source.is_none() && self.tasks.is_empty(),
+            "A file is already opening."
+        );
+        Ok(())
+    }
+
     pub(super) fn start(
         &mut self,
         worker: &SshSessionHandle,
@@ -117,17 +234,8 @@ impl Opener {
         path: String,
         updates: &watch::Sender<Option<Frame>>,
     ) -> Result<()> {
-        ensure!(
-            self.pending.is_none() && self.tasks.is_empty(),
-            "A file is already opening."
-        );
-        ensure!(directory.transfer_ready(), "Refresh the directory first.");
-        let entry = directory
-            .listing
-            .entries
-            .iter()
-            .find(|entry| entry.path == path && entry.regular_file)
-            .context("File is no longer listed.")?;
+        self.ensure_idle()?;
+        let entry = ready_file(directory, &path)?;
         suffix(&path)?;
         if side == Side::Local {
             let directory = directory.listing.path.clone();
@@ -139,7 +247,7 @@ impl Opener {
                 if !updates.is_closed() && !stopped.load(Ordering::Acquire) {
                     crate::file_open::open_regular_file(&path)?;
                 }
-                Ok(None)
+                Ok(Work::Opened(None))
             });
         } else {
             ensure!(
@@ -156,6 +264,20 @@ impl Opener {
             )?;
             self.pending = Some((id, path));
         }
+        Ok(())
+    }
+
+    pub(super) fn start_source(
+        &mut self,
+        directory: &Directory,
+        path: String,
+        position: SourcePosition,
+    ) -> Result<()> {
+        self.ensure_idle()?;
+        let size = ready_file(directory, &path)?.size;
+        self.tasks.spawn_blocking(move || {
+            SourceDownload::prepare(path, size, position).map(Work::Prepared)
+        });
         Ok(())
     }
 
@@ -179,21 +301,17 @@ impl Opener {
                 ensure!(matches, "Unexpected remote file path.");
                 let updates = updates.clone();
                 let stopped = self.stopped.clone();
-                let expired = if self.copies.len() >= MAX_COPIES {
-                    self.copies.pop_front()
-                } else {
-                    None
-                };
+                let expired = self.expire_copy();
                 self.tasks.spawn_blocking(move || {
                     if let Some(old) = expired {
-                        remove(old);
+                        old.close();
                     }
-                    let file = copy(&actual, &data)?;
+                    let file = copy(&suffix(&actual)?, &data)?;
                     if updates.is_closed() || stopped.load(Ordering::Acquire) {
-                        return Ok(None);
+                        return Ok(Work::Opened(None));
                     }
                     crate::file_open::open_regular_file(&file)?;
-                    Ok(Some(file))
+                    Ok(Work::Opened(Some(Copy::Preview(file))))
                 });
             }
             SftpWriteEvent::Failed {
@@ -208,13 +326,94 @@ impl Opener {
         Ok(())
     }
 
-    pub(super) fn finish(&mut self, result: Result<Option<TempPath>>) -> String {
-        match result {
-            Ok(Some(file)) => {
-                self.copies.push_back(file);
-                "Sent temporary copy to the default app. Changes are not uploaded.".into()
+    pub(super) fn transfer_event(
+        &mut self,
+        event: &SftpTransferEvent,
+        updates: &watch::Sender<Option<Frame>>,
+    ) -> bool {
+        let Some(pending) = &self.source else {
+            return false;
+        };
+        let outcome = match event {
+            SftpTransferEvent::Completed {
+                transfer_id,
+                local_path,
+                ..
+            } if *transfer_id == pending.id => {
+                if *local_path == pending.path {
+                    Ok(())
+                } else {
+                    Err(anyhow::anyhow!("Unexpected source download destination."))
+                }
             }
-            Ok(None) => "Sent local file to the default app.".into(),
+            SftpTransferEvent::Failed {
+                transfer_id,
+                message,
+                ..
+            } if *transfer_id == pending.id => Err(anyhow::anyhow!("{message}")),
+            SftpTransferEvent::Cancelled { transfer_id }
+            | SftpTransferEvent::Skipped { transfer_id }
+                if *transfer_id == pending.id =>
+            {
+                Err(anyhow::anyhow!("Source download cancelled."))
+            }
+            _ => return false,
+        };
+        let Some(source) = self.source.take() else {
+            return false;
+        };
+        let updates = updates.clone();
+        let stopped = self.stopped.clone();
+        let expired = outcome.is_ok().then(|| self.expire_copy()).flatten();
+        self.tasks.spawn_blocking(move || {
+            if let Some(old) = expired {
+                old.close();
+            }
+            outcome?;
+            if updates.is_closed() || stopped.load(Ordering::Acquire) {
+                return Ok(Work::Opened(None));
+            }
+            let metadata = std::fs::symlink_metadata(&source.path)
+                .context("Cannot inspect downloaded source file")?;
+            ensure!(
+                metadata.is_file() && metadata.len() == source.size,
+                "Downloaded source file changed before opening."
+            );
+            crate::file_open::open_terminal_file(&source.path, Some(source.position))?;
+            Ok(Work::Opened(Some(Copy::Source(source.directory))))
+        });
+        true
+    }
+
+    fn expire_copy(&mut self) -> Option<Copy> {
+        if self.copies.len() >= MAX_COPIES {
+            self.copies.pop_front()
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn finish(&mut self, worker: &SshSessionHandle, result: Result<Work>) -> String {
+        match result {
+            Ok(Work::Prepared(source)) => {
+                match worker.request_open_sftp_file_at_local_path(
+                    source.id,
+                    source.remote.clone(),
+                    source.path.clone(),
+                    source.size,
+                ) {
+                    Ok(()) => {
+                        self.source = Some(source);
+                        "Downloading source file…".into()
+                    }
+                    Err(error) => format!("Cannot queue source download: {error:#}"),
+                }
+            }
+            Ok(Work::Opened(Some(copy))) => {
+                self.copies.push_back(copy);
+                "Sent temporary copy to the local app. Changes are not uploaded.".into()
+            }
+            Ok(Work::Opened(None)) => "Sent local file to the default app.".into(),
             Err(error) => format!("Cannot open file: {error:#}"),
         }
     }
@@ -225,17 +424,16 @@ impl Opener {
 
     pub(super) async fn shutdown(mut self) {
         self.tasks.shutdown().await;
-        if let Err(error) =
-            tokio::task::spawn_blocking(move || self.copies.into_iter().for_each(remove)).await
+        if let Err(error) = tokio::task::spawn_blocking(move || {
+            if let Some(source) = self.source {
+                Copy::Source(source.directory).close();
+            }
+            self.copies.into_iter().for_each(Copy::close);
+        })
+        .await
         {
-            tracing::warn!(%error,"SFTP temporary file cleanup failed");
+            tracing::warn!(%error, "SFTP temporary file cleanup failed");
         }
-    }
-}
-
-fn remove(file: TempPath) {
-    if let Err(error) = file.close() {
-        tracing::warn!(%error,"Cannot remove SFTP temporary copy");
     }
 }
 
@@ -244,7 +442,7 @@ mod tests {
     use super::*;
     #[test]
     fn copies_keep_only_a_safe_suffix_and_complete_bytes() {
-        let file = copy("../../private name.JPEG", b"sample").unwrap();
+        let file = copy(&suffix("../../private name.JPEG").unwrap(), b"sample").unwrap();
         assert_eq!(file.extension().unwrap(), "jpeg");
         assert!(!file.to_string_lossy().contains("private name"));
         assert_eq!(std::fs::read(&file).unwrap(), b"sample");
@@ -262,7 +460,7 @@ mod tests {
         ] {
             assert!(suffix(name).is_err());
         }
-        assert!(copy("big.txt", &vec![0; MAX_BYTES as usize + 1]).is_err());
+        assert!(copy(".txt", &vec![0; MAX_BYTES as usize + 1]).is_err());
     }
     #[test]
     fn local_files_must_still_match_listing() {
@@ -297,16 +495,90 @@ mod tests {
                 &updates,
             )
             .unwrap();
-        assert!(
-            opener
-                .tasks
-                .join_next()
-                .await
-                .unwrap()
-                .unwrap()
-                .unwrap()
-                .is_none()
+        assert!(matches!(
+            opener.tasks.join_next().await.unwrap().unwrap().unwrap(),
+            Work::Opened(None)
+        ));
+        opener.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn large_source_download_uses_the_system_temp_directory_and_cleans_up_on_cancel() {
+        let (updates, _rx) = watch::channel(None);
+        let remote = "/remote/large.rs".to_owned();
+        let position = SourcePosition {
+            line: 42,
+            column: Some(7),
+        };
+        let mut listing = Directory::default();
+        listing.complete(super::super::directory::Listing {
+            path: "/remote".into(),
+            entries: Arc::new(vec![Entry {
+                name: "large.rs".into(),
+                path: remote.clone(),
+                directory: false,
+                symlink: false,
+                regular_file: true,
+                size: MAX_BYTES + 1,
+                modified: String::new(),
+            }]),
+            ..Default::default()
+        });
+        let mut opener = Opener::default();
+        opener.start_source(&listing, remote, position).unwrap();
+        let Work::Prepared(source) = opener.tasks.join_next().await.unwrap().unwrap().unwrap()
+        else {
+            panic!("source download should be prepared");
+        };
+        assert_eq!(source.position, position);
+        assert_eq!(source.size, MAX_BYTES + 1);
+        assert_eq!(source.path.file_name().unwrap(), "source.rs");
+        assert_eq!(
+            source.path.parent().and_then(Path::parent).unwrap(),
+            std::env::temp_dir().canonicalize().unwrap()
         );
+        let directory = source.directory.path().to_owned();
+        let transfer_id = source.id;
+        let stale = SftpTransferEvent::Completed {
+            transfer_id: Uuid::new_v4(),
+            local_path: source.path.clone(),
+            total_bytes: source.size,
+        };
+        opener.source = Some(source);
+        assert!(!opener.transfer_event(&stale, &updates));
+        assert!(opener.tasks.is_empty());
+
+        assert!(opener.transfer_event(&SftpTransferEvent::Cancelled { transfer_id }, &updates));
+        assert!(opener.tasks.join_next().await.unwrap().unwrap().is_err());
+        assert!(!directory.exists());
+    }
+
+    #[tokio::test]
+    async fn late_source_completion_does_not_open_after_tab_shutdown() {
+        let (updates, _rx) = watch::channel(None);
+        let position = SourcePosition {
+            line: 1,
+            column: None,
+        };
+        let source = SourceDownload::prepare("/remote/file.rs".into(), 3, position).unwrap();
+        let directory = source.directory.path().to_owned();
+        let completed = SftpTransferEvent::Completed {
+            transfer_id: source.id,
+            local_path: source.path.clone(),
+            total_bytes: source.size,
+        };
+        // Leave the destination absent so any attempt to open it fails in the task.
+        let mut opener = Opener {
+            source: Some(source),
+            ..Default::default()
+        };
+        opener.stop();
+        assert!(opener.transfer_event(&completed, &updates));
+        assert!(matches!(
+            opener.tasks.join_next().await.unwrap().unwrap().unwrap(),
+            Work::Opened(None)
+        ));
+        assert!(!directory.exists());
         opener.shutdown().await;
     }
 

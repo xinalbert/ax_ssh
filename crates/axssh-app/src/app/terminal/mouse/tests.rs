@@ -114,8 +114,11 @@ fn terminal_frame(revision: u64, output: &[u8]) -> Frame {
 
 fn snapshot_frame(revision: u64, terminal: &mut TerminalModel) -> Frame {
     let snapshot = terminal.snapshot();
-    let links =
-        crate::app::session::links::Links::from_terminal(terminal, &snapshot, Some("example.test"));
+    let links = crate::app::session::links::Links::from_terminal(
+        terminal,
+        &snapshot,
+        crate::app::session::links::Files::Ssh("example.test"),
+    );
     Frame {
         revision,
         attempt: 1,
@@ -143,7 +146,7 @@ fn image_only_paste_reaches_only_the_focused_terminal() {
 
 #[test]
 fn modifier_click_on_remote_path_uses_the_link_route_with_mouse_reporting() {
-    let mut fixture = Fixture::new(b"\x1b[?1000h\x1b[?1006h/srv/project");
+    let mut fixture = Fixture::new(b"\x1b[?1000h\x1b[?1006h/srv/project/src/main.rs:42:7");
     for pressed in [true, false] {
         fixture.run_with_modifiers(
             true,
@@ -156,21 +159,21 @@ fn modifier_click_on_remote_path_uses_the_link_route_with_mouse_reporting() {
         [Intent::OpenLink { revision: 1, .. }]
     ));
     assert!(fixture.drain(1).is_empty());
-    for pressed in [true, false] {
-        fixture.run(
-            true,
-            vec![click(
-                PointerButton::Primary,
-                LINK,
-                pressed,
-                Modifiers::NONE,
-            )],
-        );
+    for (local_first, mods) in [(false, Modifiers::NONE), (true, Modifiers::ALT)] {
+        fixture.settings.terminal_mouse_local_selection_priority = local_first;
+        for pressed in [true, false] {
+            fixture.run_with_modifiers(
+                true,
+                mods,
+                vec![click(PointerButton::Primary, LINK, pressed, mods)],
+            );
+        }
+        assert!(matches!(
+            fixture.drain(0).as_slice(),
+            [Intent::Mouse { .. }, Intent::Mouse { .. }]
+        ));
+        assert!(fixture.drain(1).is_empty());
     }
-    assert!(matches!(
-        fixture.drain(0).as_slice(),
-        [Intent::Mouse { .. }, Intent::Mouse { .. }]
-    ));
 }
 
 #[test]

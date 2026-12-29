@@ -2,23 +2,35 @@ use std::{collections::HashMap, ops::Range};
 
 use axssh_terminal::terminal::{
     ShellDirectory, TerminalHyperlink, TerminalModel, TerminalSnapshot, TerminalStyledLine,
+    TerminalViewportMode,
 };
 
 use super::Cell;
-use crate::terminal_targets::{TerminalTargetSegment, browser_url, terminal_paths, terminal_urls};
+use crate::terminal_targets::{
+    FileTarget, SourcePosition, TerminalTargetSegment, browser_url, terminal_paths, terminal_urls,
+};
 
 #[derive(Clone, PartialEq, Eq)]
 pub(in crate::app) enum Action {
     Web(String),
-    RemotePath(String),
+    LocalFile(FileTarget),
+    RemotePath(FileTarget),
 }
 
 impl Action {
     pub(in crate::app) fn destination(&self) -> &str {
         match self {
-            Self::Web(destination) | Self::RemotePath(destination) => destination,
+            Self::Web(destination) => destination,
+            Self::LocalFile(target) | Self::RemotePath(target) => &target.path,
         }
     }
+}
+
+#[derive(Clone, Copy)]
+pub(in crate::app) enum Files<'a> {
+    Local(&'a str),
+    Ssh(&'a str),
+    Disabled,
 }
 
 #[derive(Default)]
@@ -43,7 +55,7 @@ impl Links {
     pub(in crate::app) fn from_terminal(
         terminal: &TerminalModel,
         snapshot: &TerminalSnapshot,
-        peer: Option<&str>,
+        files: Files<'_>,
     ) -> Self {
         let mut map = Self {
             rows: (0..snapshot.lines.len()).map(|_| Vec::new()).collect(),
@@ -62,18 +74,48 @@ impl Links {
                     column = columns.end;
                     let action = match terminal.explicit_hyperlink_at_cell(row, columns.start) {
                         Some(TerminalHyperlink::Web(_)) => browser_url(&uri).map(Action::Web),
-                        Some(TerminalHyperlink::File(file)) => peer
-                            .filter(|peer| {
-                                if !file.host.is_empty() {
-                                    return file.matches_host(peer);
+                        Some(TerminalHyperlink::File(file)) => {
+                            let allowed = match files {
+                                Files::Local(host) => {
+                                    if file.host.is_empty() {
+                                        if snapshot.viewport_mode
+                                            == TerminalViewportMode::AlternateScreen
+                                        {
+                                            local_context(terminal.reported_directory(), host)
+                                        } else {
+                                            columns.clone().all(|col| {
+                                                local_context(
+                                                    terminal.directory_at_cell(row, col),
+                                                    host,
+                                                )
+                                            })
+                                        }
+                                    } else {
+                                        file.matches_host("localhost") || file.matches_host(host)
+                                    }
                                 }
-                                columns.clone().all(|col| {
-                                    let directory = terminal.directory_at_cell(row, col);
-                                    !matches!(directory, ShellDirectory::Reported { host, .. } if !host.is_empty())
-                                        || directory.path_for_host(peer).is_some()
+                                Files::Ssh(peer) => {
+                                    if file.host.is_empty() {
+                                        columns.clone().all(|col| {
+                                        let directory = terminal.directory_at_cell(row, col);
+                                        !matches!(directory, ShellDirectory::Reported { host, .. } if !host.is_empty())
+                                            || directory.path_for_host(peer).is_some()
+                                    })
+                                    } else {
+                                        file.matches_host(peer)
+                                    }
+                                }
+                                Files::Disabled => false,
+                            };
+                            allowed
+                                .then(|| FileTarget {
+                                    path: file.path,
+                                    position: file
+                                        .line
+                                        .map(|line| SourcePosition { line, column: None }),
                                 })
-                            })
-                            .and_then(|_| remote_path(file.path)),
+                                .and_then(|target| file_action(files, target))
+                        }
                         _ => None,
                     };
                     let target = action.map(|action| {
@@ -88,7 +130,7 @@ impl Links {
                 }
             }
         }
-        // Both browser URLs and remote paths contain '/'. Start at a
+        // Browser URLs and supported file paths contain '/'. Start at a
         // candidate row: the model expands it in both wrap directions.
         let mut row = 0;
         while row < snapshot.lines.len() {
@@ -108,14 +150,12 @@ impl Links {
             let urls = terminal_urls(&context)
                 .into_iter()
                 .map(|(url, segments)| (Action::Web(url), segments));
-            let paths = peer.into_iter().flat_map(|peer| {
-                terminal_paths(&context)
-                    .into_iter()
-                    .filter_map(move |(path, segments)| {
-                        let action = printed_path(terminal, peer, path, &segments)?;
-                        Some((action, segments))
-                    })
-            });
+            let paths = terminal_paths(&context)
+                .into_iter()
+                .filter_map(|(target, segments)| {
+                    let action = printed_path(terminal, files, target, &segments)?;
+                    Some((action, segments))
+                });
             for (action, segments) in urls.chain(paths) {
                 let mut spans = Vec::new();
                 for segment in segments {
@@ -184,8 +224,8 @@ impl Links {
 
 fn printed_path(
     terminal: &TerminalModel,
-    peer: &str,
-    path: String,
+    files: Files<'_>,
+    mut target: FileTarget,
     segments: &[TerminalTargetSegment],
 ) -> Option<Action> {
     let first = segments.first()?;
@@ -203,19 +243,57 @@ fn printed_path(
             return None;
         }
     }
-    if path.starts_with('/') {
-        if !matches!(directory, ShellDirectory::Unreported) {
-            directory.path_for_host(peer)?;
+    let cwd = match files {
+        Files::Ssh(peer) => match directory {
+            ShellDirectory::Unreported if target.path.starts_with('/') => None,
+            _ => Some(directory.path_for_host(peer)?),
+        },
+        Files::Local(host) if local_context(directory, host) => match directory {
+            ShellDirectory::Reported { path, .. } => Some(path.as_str()),
+            _ => None,
+        },
+        _ => return None,
+    };
+    if !target.path.starts_with('/') {
+        target.path = format!("{}/{}", cwd?.trim_end_matches('/'), target.path);
+    }
+    file_action(files, target)
+}
+
+fn local_context(directory: &ShellDirectory, host: &str) -> bool {
+    match directory {
+        ShellDirectory::Unreported => true,
+        ShellDirectory::Reported { host: reported, .. } => {
+            reported.is_empty()
+                || directory.path_for_host("localhost").is_some()
+                || directory.path_for_host(host).is_some()
         }
-        remote_path(path)
-    } else {
-        let cwd = directory.path_for_host(peer)?;
-        remote_path(format!("{}/{}", cwd.trim_end_matches('/'), path))
+        ShellDirectory::Unavailable => false,
     }
 }
 
-fn remote_path(path: String) -> Option<Action> {
-    crate::app::sftp::valid_link_path(&path).then_some(Action::RemotePath(path))
+fn file_action(files: Files<'_>, mut target: FileTarget) -> Option<Action> {
+    match files {
+        Files::Local(_) => {
+            if cfg!(windows)
+                && target
+                    .path
+                    .as_bytes()
+                    .get(1)
+                    .is_some_and(u8::is_ascii_alphabetic)
+                && target.path.as_bytes().get(2..4) == Some(b":/")
+            {
+                target.path.remove(0);
+            }
+            std::path::Path::new(&target.path)
+                .is_absolute()
+                .then_some(Action::LocalFile(target))
+        }
+        Files::Ssh(_) => {
+            crate::app::sftp::valid_link_path(&target.path).then_some(Action::RemotePath(target))
+        }
+        Files::Disabled => None,
+    }
 }
 
 fn visual_spans(line: &TerminalStyledLine, columns: Range<usize>) -> Vec<Range<usize>> {
@@ -257,7 +335,11 @@ mod tests {
         let mut terminal = TerminalModel::new(columns, 6, 100);
         terminal.process(output.as_bytes());
         let snapshot = terminal.snapshot();
-        Links::from_terminal(&terminal, &snapshot, peer)
+        Links::from_terminal(
+            &terminal,
+            &snapshot,
+            peer.map_or(Files::Disabled, Files::Ssh),
+        )
     }
 
     #[test]
@@ -317,6 +399,54 @@ mod tests {
         assert_eq!(links.at((1, 19)).unwrap().action.destination(), "/var/log");
         assert!(links.at((2, 0)).is_none());
         assert!(links.at((2, 13)).is_none());
+    }
+
+    #[test]
+    fn local_file_links_use_the_local_authority_and_directory() {
+        let mut terminal = TerminalModel::new(80, 8, 4);
+        terminal.process(
+            concat!(
+                "\x1b]8;;file://LOCAL.TEST/work/a%20b.rs#L10-L15\x07源文件\x1b]8;;\x07\r\n",
+                "\x1b]7;file://local.test/work/project\x07src/main.rs:42:7\r\n",
+                "src/main.rs#L12-L15\r\n",
+                "\x1b]7;file://other.test/work\x07./foreign.rs:4\r\n",
+                "\x1b]8;;file:///work/file.rs\x07foreign\x1b]8;;\x07\r\n",
+                "\x1b]8;;file://localhost/work/file.rs\x07local\x1b]8;;\x07\r\n",
+            )
+            .replace("/work/", if cfg!(windows) { "/C:/work/" } else { "/work/" })
+            .as_bytes(),
+        );
+        let snapshot = terminal.snapshot();
+        let map = Links::from_terminal(&terminal, &snapshot, Files::Local("local.test"));
+        assert!(matches!(&map.at((0, 1)).unwrap().action,
+            Action::LocalFile(target) if target.path.ends_with("/work/a b.rs") && target.position == Some(SourcePosition { line: 10, column: None })));
+        for (row, (line, column)) in [(42, Some(7)), (12, None)].into_iter().enumerate() {
+            assert!(matches!(&map.at((row + 1, 1)).unwrap().action,
+                Action::LocalFile(target) if target.path.ends_with("/work/project/src/main.rs")
+                    && target.position == Some(crate::terminal_targets::SourcePosition { line, column })));
+        }
+        assert!(map.at((3, 1)).is_none());
+        assert!(map.at((4, 1)).is_none());
+        assert!(matches!(
+            &map.at((5, 1)).unwrap().action,
+            Action::LocalFile(_)
+        ));
+    }
+
+    #[test]
+    fn local_alternate_screen_can_open_an_absolute_osc8_target() {
+        let mut terminal = TerminalModel::new(80, 8, 4);
+        terminal.process(b"\x1b]7;file://local.test/project\x07\x1b[?1049h");
+        let stream = if cfg!(windows) {
+            "\x1b]8;;file:///C:/work/main.rs#L42\x07code\x1b]8;;\x07"
+        } else {
+            "\x1b]8;;file:///work/main.rs#L42\x07code\x1b]8;;\x07"
+        };
+        terminal.process(stream.as_bytes());
+        let snapshot = terminal.snapshot();
+        let map = Links::from_terminal(&terminal, &snapshot, Files::Local("local.test"));
+        assert!(matches!(&map.at((0, 1)).unwrap().action,
+            Action::LocalFile(file) if file.position == Some(SourcePosition { line: 42, column: None })));
     }
 
     #[test]

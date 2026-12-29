@@ -153,7 +153,7 @@ pub(super) enum Intent {
 pub(super) struct RemotePath {
     pub(super) profile_id: uuid::Uuid,
     pub(super) endpoint: ssh::Endpoint,
-    pub(super) path: String,
+    pub(super) file: crate::terminal_targets::FileTarget,
 }
 
 pub(super) struct Frame {
@@ -470,9 +470,14 @@ async fn run_session(
         Launch::Ssh(job) => job.endpoint().map(|endpoint| (job.profile_id(), endpoint)),
         _ => None,
     };
-    let peer = connection
-        .as_ref()
-        .map(|(_, endpoint)| endpoint.host.as_str());
+    let local_host = matches!(launch, Launch::Local).then(gethostname::gethostname);
+    let files = if let Some(host) = &local_host {
+        links::Files::Local(host.to_str().unwrap_or("localhost"))
+    } else if let Some((_, endpoint)) = &connection {
+        links::Files::Ssh(&endpoint.host)
+    } else {
+        links::Files::Disabled
+    };
     let mut revision = 0_u64;
     let mut attempts = 0;
     let mut attempt = 0;
@@ -617,7 +622,7 @@ async fn run_session(
         let mut title = None;
         let mut history_dirty = false;
         let mut next_history = Instant::now() + Duration::from_secs(2);
-        let mut browser: Option<tokio::task::JoinHandle<()>> = None;
+        let mut link_open: Option<tokio::task::JoinHandle<()>> = None;
         let mut command: Option<backend::RemoteCommand> = None;
 
         loop {
@@ -664,7 +669,7 @@ async fn run_session(
                         source.complete(&snapshot, &terminal, selection, reply);
                         wake_ui();
                     }
-                    let links = links::Links::from_terminal(&terminal, &snapshot, peer);
+                    let links = links::Links::from_terminal(&terminal, &snapshot, files);
                     let previous = frames.send_replace(Some(Arc::new(Frame {
                         revision,
                         attempt,
@@ -808,29 +813,41 @@ async fn run_session(
                                 if let Some(link) = frame.as_ref().and_then(|frame| frame.links.at(cell))
                                     && (!changed_since_frame || {
                                         let snapshot = terminal.snapshot();
-                                        links::Links::from_terminal(&terminal, &snapshot, peer).at(cell) == Some(link)
+                                        links::Links::from_terminal(&terminal, &snapshot, files).at(cell) == Some(link)
                                     })
                                 {
                                     match &link.action {
-                                        links::Action::Web(url) if browser.as_ref().is_none_or(tokio::task::JoinHandle::is_finished) => {
+                                        links::Action::Web(url) if link_open.as_ref().is_none_or(tokio::task::JoinHandle::is_finished) => {
                                             let url = url.clone();
-                                            browser = Some(tokio::task::spawn_blocking(move || {
+                                            link_open = Some(tokio::task::spawn_blocking(move || {
                                                 if open::that_detached(url).is_err() {
                                                     tracing::warn!("Could not open a terminal link in the default browser");
                                                 }
                                             }));
                                         }
-                                        links::Action::RemotePath(path) => {
+                                        links::Action::LocalFile(file) if link_open.as_ref().is_none_or(tokio::task::JoinHandle::is_finished) => {
+                                            let file = file.clone();
+                                            link_open = Some(tokio::task::spawn_blocking(move || {
+                                                if !reply.is_closed()
+                                                    && let Err(error) = crate::file_open::open_terminal_file(
+                                                        std::path::Path::new(&file.path), file.position,
+                                                    )
+                                                {
+                                                    tracing::warn!(%error, "Could not open a terminal file link");
+                                                }
+                                            }));
+                                        }
+                                        links::Action::RemotePath(file) => {
                                             if let Some((profile_id, endpoint)) = &connection {
                                                 let _view_closed = reply.send(RemotePath {
                                                     profile_id: *profile_id,
                                                     endpoint: endpoint.clone(),
-                                                    path: path.clone(),
+                                                    file: file.clone(),
                                                 });
                                                 wake_ui();
                                             }
                                         }
-                                        links::Action::Web(_) => {}
+                                        links::Action::Web(_) | links::Action::LocalFile(_) => {}
                                     }
                                 }
                             }

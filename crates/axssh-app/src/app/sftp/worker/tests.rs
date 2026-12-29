@@ -105,10 +105,18 @@ fn navigation_and_paging_apply_only_the_matching_response() {
 #[test]
 fn terminal_file_location_waits_for_its_parent_and_later_page() {
     let mut frame = Frame::default();
-    let mut location = Some(Location::Path("/remote/report.txt".into()));
-    assert!(Location::next(&mut location, &mut frame, 1).is_none());
+    let position = SourcePosition {
+        line: 42,
+        column: Some(7),
+    };
+    let mut source = None;
+    let mut location = Some(Location::Path(FileTarget {
+        path: "/remote/report.txt".into(),
+        position: Some(position),
+    }));
+    assert!(Location::next(&mut location, &mut frame, 1, &mut source).is_none());
     browser_event(&mut frame.remote, page(None, "/home", "first", false));
-    let action = Location::next(&mut location, &mut frame, 1).unwrap();
+    let action = Location::next(&mut location, &mut frame, 1, &mut source).unwrap();
     assert_eq!(
         frame.remote.request(Side::Remote, action, 1),
         Some(("/remote".into(), false))
@@ -117,12 +125,12 @@ fn terminal_file_location_waits_for_its_parent_and_later_page() {
         &mut frame.remote,
         page(Some(99), "/elsewhere", "report.txt", false),
     );
-    assert!(Location::next(&mut location, &mut frame, 2).is_none());
+    assert!(Location::next(&mut location, &mut frame, 2, &mut source).is_none());
     browser_event(
         &mut frame.remote,
         page(Some(1), "/remote", "something.txt", false),
     );
-    let action = Location::next(&mut location, &mut frame, 2).unwrap();
+    let action = Location::next(&mut location, &mut frame, 2, &mut source).unwrap();
     assert_eq!(
         frame.remote.request(Side::Remote, action, 2),
         Some(("/remote".into(), true))
@@ -131,24 +139,28 @@ fn terminal_file_location_waits_for_its_parent_and_later_page() {
         &mut frame.remote,
         page(Some(2), "/remote", "report.txt", true),
     );
-    assert!(Location::next(&mut location, &mut frame, 3).is_none());
+    assert!(Location::next(&mut location, &mut frame, 3, &mut source).is_none());
     assert!(location.is_none());
     assert_eq!(frame.located_file, Some((3, "/remote/report.txt".into())));
+    assert_eq!(source, Some(("/remote/report.txt".into(), position)));
 }
 
 #[test]
 fn terminal_directory_location_enters_the_remote_directory() {
     let mut frame = Frame::default();
     browser_event(&mut frame.remote, page(None, "/home", "first", false));
-    let mut location = Some(Location::Path("/remote/results".into()));
-    let parent = Location::next(&mut location, &mut frame, 1).unwrap();
+    let mut location = Some(Location::Path(FileTarget {
+        path: "/remote/results".into(),
+        position: None,
+    }));
+    let parent = Location::next(&mut location, &mut frame, 1, &mut None).unwrap();
     frame.remote.request(Side::Remote, parent, 1).unwrap();
     let mut result = page(Some(1), "/remote", "results", false);
     if let SftpBrowserEvent::DirectoryPage { entries, .. } = &mut result {
         entries[0].is_dir = true;
     }
     browser_event(&mut frame.remote, result);
-    let action = Location::next(&mut location, &mut frame, 2).unwrap();
+    let action = Location::next(&mut location, &mut frame, 2, &mut None).unwrap();
     assert_eq!(
         frame.remote.request(Side::Remote, action, 2),
         Some(("/remote/results".into(), false))

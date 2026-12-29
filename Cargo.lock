@@ -609,6 +609,7 @@ dependencies = [
  "directories",
  "eframe",
  "fluent-bundle",
+ "gethostname",
  "freedesktop-icons",
  "harfrust",
  "icu_properties",

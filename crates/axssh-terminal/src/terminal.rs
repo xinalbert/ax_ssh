@@ -12,7 +12,7 @@ pub use file_transfer::{FILE_TRANSFER_TIMEOUT, FileTransferKey, FileTransferSave
 mod graphics;
 mod hyperlinks;
 mod inline_images;
-pub use hyperlinks::{FileHyperlink, TerminalHyperlink};
+pub use hyperlinks::{FileHyperlink, TerminalHyperlink, parse_source_line_fragment};
 mod input;
 mod mime_clipboard;
 pub use mime_clipboard::{

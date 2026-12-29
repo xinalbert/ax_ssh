@@ -108,7 +108,7 @@ impl SftpView {
         &self.title
     }
 
-    pub(super) fn locate(&mut self, path: String) {
+    pub(super) fn locate(&mut self, path: crate::terminal_targets::FileTarget) {
         if let Some(session) = &self.session {
             self.queue_busy = session.intents.try_send(Intent::Locate(path)).is_err();
         }

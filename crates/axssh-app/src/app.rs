@@ -426,7 +426,7 @@ impl Workspace {
         ctx: &egui::Context,
         profile: SessionProfile,
         paths: sftp::WorkspacePaths,
-        link_path: Option<String>,
+        link_path: Option<crate::terminal_targets::FileTarget>,
         checkpoint_id: Option<Uuid>,
     ) {
         if !self.can_open_tab() {
@@ -504,7 +504,7 @@ impl Workspace {
         }
         if let Some(tab) = self.views.iter_mut().find(|tab| tab.matches_sftp(&target)) {
             if let TabView::Sftp(view) = &mut tab.view {
-                view.locate(target.path);
+                view.locate(target.file);
             }
             let id = tab.id;
             self.select(id);
@@ -514,7 +514,7 @@ impl Workspace {
                 ctx,
                 profile.clone(),
                 Default::default(),
-                Some(target.path),
+                Some(target.file),
                 None,
             );
             detached::focus(ctx, egui::ViewportId::ROOT);

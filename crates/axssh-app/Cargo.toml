@@ -18,6 +18,7 @@ base64.workspace = true
 directories.workspace = true
 eframe = { version = "=0.38.1", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "wgpu", "wayland", "x11"] }
 fluent-bundle = { version = "0.16.0" }
+gethostname = "=1.1.0"
 harfrust = { version = "=0.15.0" }
 icu_properties.workspace = true
 image.workspace = true

@@ -1,3 +1,4 @@
+use crate::terminal_targets::{FileTarget, SourcePosition};
 use std::path::PathBuf;
 use std::sync::{
     Arc,
@@ -44,7 +45,7 @@ pub(super) enum Intent {
     Recover(Uuid),
     ClearHistory,
     Navigate(Side, Navigate),
-    Locate(String),
+    Locate(FileTarget),
     Transfer(Request),
     Control(Uuid, SftpTransferAction),
     Resolve {
@@ -76,7 +77,7 @@ pub(in crate::app) struct Options {
     pub(in crate::app) paths: super::WorkspacePaths,
     pub(in crate::app) policy: SftpTransferPolicy,
     pub(in crate::app) filters: watch::Receiver<Arc<[String]>>,
-    pub(in crate::app) link_path: Option<String>,
+    pub(in crate::app) link_path: Option<FileTarget>,
     pub(in crate::app) edit_limit: u64,
     pub(in crate::app) recovery_root: PathBuf,
     pub(in crate::app) checkpoint_id: Uuid,
@@ -242,6 +243,7 @@ async fn run_connection(
     let mut remote_refresh = DirectoryRefresh::default();
     let mut next_id = 0u64;
     let mut location = options.link_path.take().map(Location::Path);
+    let mut source = None;
     frame.local.begin_initial_read();
     let local = options.paths.local.clone();
     reads.spawn_blocking(move || read_local(&local));
@@ -258,7 +260,14 @@ async fn run_connection(
             &mut restored_remote,
         );
     }
-    advance_location(&mut location, &mut frame, &worker, &mut reads, &mut next_id);
+    advance_location(
+        &mut location,
+        &mut frame,
+        &worker,
+        &mut reads,
+        &mut next_id,
+        &mut source,
+    );
     publish(updates, wake_ui, &frame);
     let reason = loop {
         let refresh_deadline = local_refresh.deadline();
@@ -271,7 +280,10 @@ async fn run_connection(
                 continue;
             }
             Some(result) = opener.tasks.join_next(), if !opener.tasks.is_empty() => {
-                frame.open_message = Some(opener.finish(result.map_err(anyhow::Error::from).and_then(|r| r)));
+                if updates.is_closed() {
+                    break None;
+                }
+                frame.open_message = Some(opener.finish(&worker, result.map_err(anyhow::Error::from).and_then(|r| r)));
             }
             Some(result) = editor.tasks.join_next(), if !editor.tasks.is_empty() => {
                 let result = result.map_err(anyhow::Error::from).and_then(|result| result)
@@ -334,7 +346,9 @@ async fn run_connection(
                     restore_remote_path(&mut frame, &worker, &mut reads, &mut next_id, &mut restored_remote);
                 }
                 Some(SshSessionEvent::SftpTransfer(event)) => {
-                    if let Some(batch) = &mut batch {
+                    if opener.transfer_event(&event, updates) {
+                        frame.open_message = Some("Finishing source download…".into());
+                    } else if let Some(batch) = &mut batch {
                         let refresh_download = matches!(event,
                             SftpTransferEvent::Completed { .. }
                             | SftpTransferEvent::DiscoveryFinished { .. }
@@ -433,7 +447,20 @@ async fn run_connection(
                 None => break None,
             },
         }
-        advance_location(&mut location, &mut frame, &worker, &mut reads, &mut next_id);
+        advance_location(
+            &mut location,
+            &mut frame,
+            &worker,
+            &mut reads,
+            &mut next_id,
+            &mut source,
+        );
+        if let Some((path, position)) = source.take() {
+            frame.open_message = Some(match opener.start_source(&frame.remote, path, position) {
+                Ok(()) => "Preparing source download…".into(),
+                Err(error) => format!("Cannot open source file: {error:#}"),
+            });
+        }
         if batch.as_ref().is_some_and(Batch::ready_to_finish)
             && let Some(finished) = batch.take()
         {
@@ -603,9 +630,10 @@ fn advance_location(
     worker: &SshSessionHandle,
     reads: &mut LocalReads,
     next_id: &mut u64,
+    source: &mut Option<(String, SourcePosition)>,
 ) {
     let id = next_id.wrapping_add(1);
-    if let Some(action) = Location::next(location, frame, id) {
+    if let Some(action) = Location::next(location, frame, id, source) {
         *next_id = id;
         navigate(frame, worker, reads, Side::Remote, action, id);
         if frame.remote.pending.is_none() {

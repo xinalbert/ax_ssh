@@ -642,6 +642,54 @@ impl Fixture {
 }
 
 #[tokio::test]
+async fn sftp_explicit_download_publishes_a_file_larger_than_preview_limit() {
+    let fixture = Fixture::new(false).await;
+    let remote = "/remote/source.rs";
+    let contents = vec![b'x'; 8 * 1024 * 1024 + 1];
+    fixture
+        .files
+        .files
+        .lock()
+        .unwrap()
+        .insert(remote.into(), contents.clone());
+    let (worker, mut events) = fixture.worker().await;
+    until(&mut events, |event| {
+        matches!(event, SshSessionEvent::Connected)
+    })
+    .await;
+    let transfer_id = Uuid::new_v4();
+    let target = fixture.directory.canonicalize().unwrap().join("source.rs");
+    worker
+        .request_open_sftp_file_at_local_path(
+            transfer_id,
+            remote.into(),
+            target.clone(),
+            contents.len() as u64,
+        )
+        .unwrap();
+
+    let completed = until(&mut events, |event| {
+        matches!(event, SshSessionEvent::SftpTransfer(
+            SftpTransferEvent::Completed { transfer_id: id, .. }
+            | SftpTransferEvent::Failed { transfer_id: id, .. }
+        ) if *id == transfer_id)
+    })
+    .await;
+    let SshSessionEvent::SftpTransfer(SftpTransferEvent::Completed {
+        local_path,
+        total_bytes,
+        ..
+    }) = completed
+    else {
+        panic!("expected completed source file download, got {completed:?}");
+    };
+    assert_eq!(local_path, target);
+    assert_eq!(total_bytes, contents.len() as u64);
+    assert_eq!(std::fs::read(local_path).unwrap(), contents);
+    worker.shutdown().await.unwrap();
+}
+
+#[tokio::test]
 async fn sftp_resume_to_exact_destination_reuses_the_checkpoint_prefix() {
     let fixture = Fixture::with_connections(false, 2).await;
     let recovery_root = fixture.directory.join("recovery");

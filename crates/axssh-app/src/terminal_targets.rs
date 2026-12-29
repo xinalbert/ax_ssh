@@ -6,7 +6,9 @@
 
 use std::sync::LazyLock;
 
-use axssh_terminal::terminal::{TerminalModel, TerminalSelectionRange, TerminalTargetContext};
+use axssh_terminal::terminal::{
+    TerminalModel, TerminalSelectionRange, TerminalTargetContext, parse_source_line_fragment,
+};
 use regex::Regex;
 use url::Url;
 
@@ -171,9 +173,21 @@ pub(super) fn terminal_urls(
         .collect()
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct FileTarget {
+    pub(crate) path: String,
+    pub(crate) position: Option<SourcePosition>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SourcePosition {
+    pub(crate) line: u32,
+    pub(crate) column: Option<u32>,
+}
+
 pub(super) fn terminal_paths(
     context: &TerminalTargetContext,
-) -> Vec<(String, Vec<TerminalTargetSegment>)> {
+) -> Vec<(FileTarget, Vec<TerminalTargetSegment>)> {
     let text = logical_line_text(context);
     let chars: Vec<_> = text.chars().collect();
     if chars.len() > MAX_TARGET_LINE_CHARS || chars.iter().any(|c| c.is_control()) {
@@ -192,7 +206,13 @@ pub(super) fn terminal_paths(
             let path = remote_path_candidate(&token)?;
             let segments =
                 target_segments(context, start, start + path.chars().count(), chars.len())?;
-            Some((path.to_owned(), segments))
+            Some((
+                FileTarget {
+                    path: path.to_owned(),
+                    position: source_position(trim_terminal_punctuation(&token), path),
+                },
+                segments,
+            ))
         })
         .collect()
 }
@@ -317,6 +337,11 @@ fn matches_remote_path(candidate: &str) -> bool {
 }
 
 fn trim_location_suffix(candidate: &str) -> &str {
+    if let Some((path, fragment)) = candidate.rsplit_once('#')
+        && parse_source_line_fragment(fragment).is_some()
+    {
+        return path;
+    }
     let Some((before_column, column)) = candidate.rsplit_once(':') else {
         return candidate;
     };
@@ -327,6 +352,31 @@ fn trim_location_suffix(candidate: &str) -> &str {
         Some((path, line)) if is_decimal(line) => path,
         _ => before_column,
     }
+}
+
+fn positive(value: &str) -> Option<u32> {
+    is_decimal(value)
+        .then(|| value.parse::<u32>().ok())
+        .flatten()
+        .filter(|&n| n != 0)
+}
+
+fn source_position(token: &str, path: &str) -> Option<SourcePosition> {
+    let suffix = token.strip_prefix(path)?;
+    if let Some(fragment) = suffix.strip_prefix('#') {
+        return Some(SourcePosition {
+            line: parse_source_line_fragment(fragment)?,
+            column: None,
+        });
+    }
+    let suffix = suffix.strip_prefix(':')?;
+    let (line, column) = suffix
+        .split_once(':')
+        .map_or_else(|| (suffix, None), |(line, column)| (line, positive(column)));
+    Some(SourcePosition {
+        line: positive(line)?,
+        column,
+    })
 }
 
 fn is_decimal(value: &str) -> bool {
