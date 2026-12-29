@@ -422,7 +422,11 @@ async fn preview_publishes_local_pty_output_and_releases_worker_on_shell_exit() 
     session
         .intents()
         .send(Intent::PasteClipboard(Some(
-            "printf '%s%s\\n' axssh- \"$TERM_PROGRAM\"".into(),
+            concat!(
+                "printf '%s%s\\n' axssh- \"$TERM_PROGRAM\"; ",
+                "printf '\\033_Ga=T,t=d,i=10,f=24,s=1,v=1,c=1,r=1,C=1,q=2;/wAA\\033\\\\\\n'"
+            )
+            .into(),
         )))
         .await
         .unwrap();
@@ -441,10 +445,17 @@ async fn preview_publishes_local_pty_output_and_releases_worker_on_shell_exit() 
             let Some(frame) = frame.as_ref() else {
                 continue;
             };
-            if frame.terminal.lines.iter().any(|line| {
+            let advertised_graphics = frame.terminal.lines.iter().any(|line| {
                 let text: String = line.runs.iter().map(|run| run.text.as_str()).collect();
-                text.trim_end().ends_with("axssh-AxSSH")
-            }) {
+                text.trim_end().ends_with("axssh-AxSSH-KittyGraphics")
+            });
+            let received_graphic = frame
+                .terminal
+                .lines
+                .iter()
+                .flat_map(|line| &line.images)
+                .any(|span| span.tile.image.rgba.as_ref() == [255, 0, 0, 255]);
+            if advertised_graphics && received_graphic {
                 return;
             }
             assert!(!frame.exited(), "local PTY exited before displaying output");
@@ -452,7 +463,7 @@ async fn preview_publishes_local_pty_output_and_releases_worker_on_shell_exit() 
         panic!("the preview stopped publishing terminal snapshots");
     })
     .await
-    .expect("local PTY output reached the preview");
+    .expect("local PTY advertised Kitty Graphics and published the image");
     assert_eq!(wakes.load(Ordering::Relaxed), 1);
 
     for (command, expected) in [

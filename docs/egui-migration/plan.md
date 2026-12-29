@@ -15,7 +15,7 @@ Start with E0 and E1 so that the preview reports accurate terminal capabilities 
 ### E0 Preview Regression Checks and Capability Reporting
 
 - Establish a regression baseline for local PTYs, SSH authentication and disconnect, SFTP panes and drag-and-drop, and sidebar navigation. Complete native window acceptance for those workflows.
-- egui uses `TERM_PROGRAM=AxSSH` for local PTYs and SSH and ignores direct and tmux-wrapped Kitty Graphics. Both SFTP panes now use the system default application, with temporary copies for remote files.
+- egui uses `TERM_PROGRAM=AxSSH-KittyGraphics` for local PTYs and requests it for SSH shells. Both accept direct and tmux-wrapped Kitty Graphics. Both SFTP panes now use the system default application, with temporary copies for remote files.
 
 **Acceptance** covers capability reporting and queries through a local PTY and loopback SSH. Check tab focus, IME, basic transfers, and file manager drops in a native window.
 
@@ -41,7 +41,7 @@ The SSH profile editor exposes the remote and local starting directories and per
   A drag shorter than 200 ms keeps the selection available for manual copy and skips automatic copying. Empty and whitespace-only selections leave the clipboard unchanged. Double-clicking a word or triple-clicking a line still follows the copy-on-select setting.
 - The preview underlines HTTP(S) and remote path links while Cmd (macOS) or Ctrl (Windows/Linux) is held. Clicking opens web links in the default browser and routes remote paths to SFTP as described in E4. Continue shell integration and bell feedback.
 - The egui terminal embeds font fallbacks for mathematics, legacy graphics, Han ideographs, and monochrome Emoji. Verify cell alignment and clipping at native display scales. Continue migrating the existing geometric glyph renderer. [Font sources and licenses](../../assets/fonts/README.md)
-- Draw Sixel and OSC 1337 images from shared terminal snapshots. Cover the primary screen, alternate screen, and scrollback. Migrate DEC line transforms, fixed-column horizontal scrolling, and bidirectional cursor and selection mapping in focused batches.
+- Draw Kitty Graphics, Sixel and OSC 1337 images from shared terminal snapshots. Cover the primary screen, alternate screen, and scrollback. Migrate DEC line transforms, fixed-column horizontal scrolling, and bidirectional cursor and selection mapping in focused batches.
 
 **Acceptance** covers tmux, vim, IME, CJK and combining characters, window resizing, and selection in local and SSH terminals. Check key and mouse routing, image placement, and clearing with byte fixtures or real clients. Use the existing scope in the [terminal graphics guide](../usage.md#terminal-graphics) and [P1 plan](../project-implementation-tracker/notes/p1/plan.md).
 
@@ -96,7 +96,7 @@ On Linux and Windows, the main window places the menu and window buttons in one 
 
 - This branch uses egui for its only desktop executable, `ax_ssh`. It removes the Slint code, build entry and dependencies while keeping the installed executable name on Linux, Windows and macOS.
 - Existing settings, credentials, workspace files and egui checkpoints remain valid. A first launch without an egui checkpoint still reads the legacy workspace as a fallback.
-- Before a public release, verify native CI targets, packages, configuration restore and real SSH/SFTP, and obtain user visual acceptance. Kitty Graphics, native drag-out, terminal voice capture and desktop OSC effects that have not been wired remain tracked work.
+- Before a public release, verify native CI targets, packages, configuration restore and real SSH/SFTP, and obtain user visual acceptance. Check Codex image previews in native windows. Native drag-out, terminal voice capture and remaining desktop OSC effects are tracked separately.
 
 ## Shared Boundaries and Verification
 

@@ -75,6 +75,10 @@ egui tree for duplicate font libraries before adapting Emoji shaping.
 
 ## Terminal diagnostics
 
+- Check Kitty Graphics through the normal session startup. The local PTY and
+  SSH regressions check `TERM_PROGRAM` and the image in the published snapshot.
+  When emitting a test placement with `C=1`, advance to the next row before
+  returning to the shell prompt so the prompt does not overwrite the image cell.
 - For broken borders, check the source columns in the snapshot and the
   pixel edges in `app/terminal/box_drawing.rs`. Reuse the shared
   `terminal_render/geometry.rs` definitions. Test fractional scales and mixed

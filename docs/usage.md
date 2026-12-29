@@ -90,7 +90,7 @@ The egui terminal includes font fallbacks for legacy computing graphics, mathema
 
 Emoji are in color by default. Under **Settings > Terminal > Text > Emoji appearance**, choose **Monochrome** to use the terminal foreground color. Plain text variants such as `♥` and `♥︎` retain their text appearance. Supported combinations such as `♥️`, `👍🏽`, `🇨🇳`, and `👩‍💻` draw within their terminal cells. Selection and copying still use the original text.
 
-The egui terminal draws Sixel and OSC 1337 images with Painter and ignores Kitty Graphics commands. Programs that only emit Kitty Graphics will lose inline images. Local shells receive `TERM_PROGRAM=AxSSH`. SSH requests the same value, subject to server policy.
+The egui terminal draws Sixel and OSC 1337 images. Local shells and SSH terminals also enable Kitty Graphics for programs such as Codex CLI. See [Terminal graphics](#terminal-graphics) for the supported commands and SSH setup.
 
 Double-click a file in either SFTP pane or focus it and press Enter to use the operating system’s default application. Common images, text, PDFs, office documents, audio and video are supported. Local files open in place. Remote files up to 8 MiB open as randomly named temporary copies. Changes are never uploaded. Each tab keeps the last eight copies and attempts cleanup on disconnect. Use Download for larger files or permanent copies. Executables, shortcuts and symbolic links cannot be opened directly.
 
@@ -128,7 +128,7 @@ Drag a file, folder, or selection onto the opposite file list to start a batch. 
 
 In **Settings > SFTP**, use **Transfer Filters** to turn filtering on or off, include platform defaults, and enter custom filename patterns. Enter one pattern per line, such as `*.tmp`. AxSSH skips matching files and directories during uploads and downloads, including within selected folders. Save the settings to apply them to the next batch in any open SFTP tab. The file lists continue to use each pane’s **Hidden** toggle.
 
-> This branch uses egui. Kitty Graphics, some desktop OSC effects, voice attachments, and drag-out to the OS file manager have not been migrated. The detailed notes below also describe the previous release; use the workspace instructions above for the current branch.
+> This branch uses egui. Some desktop OSC effects, voice attachments, and drag-out to the OS file manager have not been migrated. The detailed notes below also describe the previous release; use the workspace instructions above for the current branch.
 
 ## Create and connect to a session
 
@@ -1145,9 +1145,9 @@ This subset supports a single shape per sequence.
 
 ### Terminal graphics
 
-The Slint release accepts the in-band part of the [Kitty Graphics Protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/) used by Codex CLI image thumbnails, sidebar previews and `/pet`. This includes chunked PNG, raw RGB/RGBA (including the capability query), numbered images, direct and virtual placements, and deletion. Image transmission through local files or shared memory is unavailable. The [DEC Sixel](https://vt100.net/docs/vt3xx-gp/chapter14.html) subset accepts square-pixel raster data, indexed RGB/HLS colors, repeat commands and transparency. These graphics use a 1024 × 1024 source limit, a 2 MiB control string or assembled Kitty transfer limit, and a 16 MiB retained raster budget per screen. AxSSH does not advertise general Sixel support in DA1.
+Local and SSH egui terminals accept the in-band part of the [Kitty Graphics Protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/) used by Codex CLI image thumbnails, sidebar previews and `/pet`. This includes chunked PNG, raw RGB/RGBA (including the capability query), numbered images, direct and virtual placements, and deletion. Image transmission through local files or shared memory is unavailable. The [DEC Sixel](https://vt100.net/docs/vt3xx-gp/chapter14.html) subset accepts square-pixel raster data, indexed RGB/HLS colors, repeat commands and transparency. These graphics use a 1024 × 1024 source limit, a 2 MiB control string or assembled Kitty transfer limit, and a 16 MiB retained raster budget per screen. AxSSH does not advertise general Sixel support in DA1.
 
-In Slint, local shells receive `TERM_PROGRAM=AxSSH-KittyGraphics` alongside `TERM=xterm-256color`. Codex 0.179.0 uses the program name as a Kitty Graphics hint. AxSSH also requests `TERM_PROGRAM` on SSH connections. If the server does not forward it, run `TERM_PROGRAM=AxSSH-KittyGraphics codex` in the remote shell. Codex running inside tmux uses virtual placements in full-screen mode with tmux's `allow-passthrough all` setting. The outer AxSSH terminal accepts Kitty Graphics packets inside that wrapper. [Codex image detection](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/tui/src/terminal_capabilities/images.rs)
+New local shells receive `TERM_PROGRAM=AxSSH-KittyGraphics` alongside `TERM=xterm-256color`. Codex 0.179.0 uses the program name as a Kitty Graphics hint. AxSSH requests the same `TERM_PROGRAM` when opening an SSH shell. If the server rejects the request, run `TERM_PROGRAM=AxSSH-KittyGraphics codex` in the remote shell. Codex running inside tmux uses virtual placements in full-screen mode with tmux's `allow-passthrough all` setting. AxSSH accepts Kitty Graphics packets inside the tmux wrapper. [Codex image detection](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/tui/src/terminal_capabilities/images.rs)
 
 ### Extended OSC
 

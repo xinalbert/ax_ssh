@@ -91,7 +91,7 @@ egui 终端自带旧式计算机图形、数学符号、生僻汉字（如 `𠮷
 
 Emoji 默认显示为彩色。可在 **设置 > 终端 > 文字 > Emoji 外观** 切换到 **单色**，使用终端前景色绘制。`♥` 和 `♥︎` 保留文字样式。`♥️`、`👍🏽`、`🇨🇳`、`👩‍💻` 等受支持的组合在各自的终端格内绘制，选择和复制仍使用原文。
 
-egui 终端使用 Painter 绘制 Sixel 和 OSC 1337 图片，忽略 Kitty Graphics 指令。仅支持 Kitty Graphics 的程序不会显示内嵌图片。本地 Shell 与 SSH 请求使用 `TERM_PROGRAM=AxSSH`，SSH 服务器可能拒绝环境变量。
+egui 终端支持绘制 Sixel 和 OSC 1337 图片。本地 Shell 和 SSH 终端还为 Codex CLI 等程序启用 Kitty Graphics。支持的指令和 SSH 设置见[终端图像](#终端图像)。
 
 在 SFTP 两栏双击文件或聚焦后按 Enter，由操作系统选择默认应用。支持常见图片、文本、PDF、办公文档和音视频格式。本地打开原文件。远端文件最多 8 MiB，先下载到随机命名的临时副本，修改不会回传。每个标签保留最近八份，断开连接时尝试清理。需要长期保存或打开更大的文件时请使用下载。可执行文件、快捷方式和符号链接不能直接打开。
 
@@ -129,7 +129,7 @@ SFTP 断开后可选择「重新连接 SFTP」，再从同一标签的「恢复�
 
 在 **设置 > SFTP** 的 **传输过滤规则** 中，可以开启或关闭过滤、选择是否使用平台默认规则，以及逐行填写 `*.tmp` 等自定义文件名规则。上传和下载都会跳过匹配的文件和目录，包括所选目录里的子项。保存后，已打开的 SFTP 标签下一批传输也会使用新规则。左右两栏仍各自通过 **Hidden** 控制隐藏项的显示。
 
-> 当前分支使用 egui。Kitty Graphics、部分 OSC 桌面功能、语音附件和拖出到系统文件管理器尚未迁移。以下旧版细节可作为之前发布版本的参考；当前操作以上方工作区说明为准。
+> 当前分支使用 egui。部分 OSC 桌面功能、语音附件和拖出到系统文件管理器尚未迁移。以下旧版细节可作为之前发布版本的参考；当前操作以上方工作区说明为准。
 
 ## 创建并连接会话
 
@@ -694,9 +694,9 @@ Slint 无对应样式的形状回退为文本指针。每条序列可设置一�
 
 ### 终端图像
 
-Slint 发布版支持 Codex CLI 图片缩略图、侧栏预览和 `/pet` 使用的 [Kitty Graphics Protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/) 子集，包括分片 PNG、原始 RGB/RGBA（含能力查询）、按 ID 保存、直接和虚拟放置及删除。图像只能通过终端字节流提交，文件路径和共享内存模式不开放。[DEC Sixel](https://vt100.net/docs/vt3xx-gp/chapter14.html) 支持方形像素位图、RGB/HLS 索引色、重复指令和透明背景。两种协议的原图上限为 1024 × 1024 像素，单条控制串或组装后的 Kitty 传输上限为 2 MiB，主屏和备用屏各保留最多 16 MiB 图像像素。DA1 暂不声明通用 Sixel 能力。
+egui 的本地和 SSH 终端支持 Codex CLI 图片缩略图、侧栏预览和 `/pet` 使用的 [Kitty Graphics Protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/) 子集，包括分片 PNG、原始 RGB/RGBA（含能力查询）、按 ID 保存、直接和虚拟放置及删除。图像只能通过终端字节流提交，文件路径和共享内存模式不开放。[DEC Sixel](https://vt100.net/docs/vt3xx-gp/chapter14.html) 支持方形像素位图、RGB/HLS 索引色、重复指令和透明背景。两种协议的原图上限为 1024 × 1024 像素，单条控制串或组装后的 Kitty 传输上限为 2 MiB，主屏和备用屏各保留最多 16 MiB 图像像素。DA1 暂不声明通用 Sixel 能力。
 
-Slint 发布版的本地 Shell 设置 `TERM_PROGRAM=AxSSH-KittyGraphics` 并保留 `TERM=xterm-256color`。Codex 0.179.0 会从程序标识识别 Kitty Graphics。SSH 会请求传递 `TERM_PROGRAM`。远端未收到时，可在远端 Shell 执行 `TERM_PROGRAM=AxSSH-KittyGraphics codex`。在 tmux 中，Codex 全屏模式需要 tmux 的 `allow-passthrough all` 才会走 Kitty 虚拟放置。AxSSH 在外层接收该包装内的 Kitty Graphics 序列。[Codex 图像能力识别](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/tui/src/terminal_capabilities/images.rs)
+新开的本地 Shell 设置 `TERM_PROGRAM=AxSSH-KittyGraphics` 并保留 `TERM=xterm-256color`。Codex 0.179.0 会从程序标识识别 Kitty Graphics。AxSSH 打开 SSH Shell 时会请求设置同一个 `TERM_PROGRAM`。若服务器拒绝该请求，可在远端 Shell 执行 `TERM_PROGRAM=AxSSH-KittyGraphics codex`。在 tmux 中，Codex 全屏模式需要 tmux 的 `allow-passthrough all` 才会走 Kitty 虚拟放置。AxSSH 在外层接收该包装内的 Kitty Graphics 序列。[Codex 图像能力识别](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/tui/src/terminal_capabilities/images.rs)
 
 ### 扩展 OSC
 

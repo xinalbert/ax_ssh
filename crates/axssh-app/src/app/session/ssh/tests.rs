@@ -96,7 +96,7 @@ async fn sftp_readiness_keeps_the_initial_page_until_connected() {
 }
 
 struct EchoShell {
-    plain: bool,
+    kitty_graphics: bool,
     command_started: Arc<Notify>,
 }
 
@@ -159,7 +159,7 @@ impl server::Handler for EchoShell {
         _: &mut server::Session,
     ) -> Result<(), Self::Error> {
         if name == "TERM_PROGRAM" {
-            self.plain = value == "AxSSH";
+            self.kitty_graphics = value == "AxSSH-KittyGraphics";
         }
         Ok(())
     }
@@ -168,8 +168,12 @@ impl server::Handler for EchoShell {
         channel: russh::ChannelId,
         session: &mut server::Session,
     ) -> Result<(), Self::Error> {
-        assert!(self.plain);
-        session.channel_success(channel)
+        assert!(self.kitty_graphics);
+        session.channel_success(channel)?;
+        session.data(
+            channel,
+            b"\x1b_Ga=T,t=d,i=10,f=24,s=1,v=1,c=1,r=1,C=1,q=2;AP8A\x1b\\\r\n".to_vec(),
+        )
     }
 
     async fn data(
@@ -281,7 +285,7 @@ async fn saved_ssh_profile_runs_a_shell_and_remote_commands_until_close() {
                     config.clone(),
                     stream,
                     EchoShell {
-                        plain: false,
+                        kitty_graphics: false,
                         command_started: command_started.clone(),
                     },
                 )
@@ -363,6 +367,15 @@ async fn saved_ssh_profile_runs_a_shell_and_remote_commands_until_close() {
                         if reason.as_ref() == "The SSH server rejected X11 forwarding"
                 ));
                 assert!(frame.forwarding.agent_unavailable);
+                assert!(
+                    frame
+                        .terminal
+                        .lines
+                        .iter()
+                        .flat_map(|line| &line.images)
+                        .any(|span| span.tile.image.rgba.as_ref() == [0, 255, 0, 255]),
+                    "the image should reach the terminal snapshot through SSH"
+                );
                 break;
             }
         }

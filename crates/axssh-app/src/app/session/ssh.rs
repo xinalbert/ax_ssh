@@ -289,7 +289,6 @@ impl Job {
                     size.columns(),
                     size.rows(),
                     axssh_transport::ssh::SshTerminalSettings {
-                        program: axssh_transport::TerminalProgram::AxSsh,
                         x11: x11.clone(),
                         ..Default::default()
                     },

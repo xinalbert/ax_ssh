@@ -464,7 +464,9 @@ async fn run_session(
         terminal.process(b"\r\n");
         terminal
     };
-    terminal.disable_kitty_graphics();
+    if matches!(&launch, Launch::Telnet(..) | Launch::Serial(..)) {
+        terminal.disable_kitty_graphics();
+    }
     terminal.set_query_palette(options.palette);
     let connection = match &launch {
         Launch::Ssh(job) => job.endpoint().map(|endpoint| (job.profile_id(), endpoint)),
