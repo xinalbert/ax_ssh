@@ -134,6 +134,7 @@ axssh-transport  -> axssh-core, axssh-config, axssh-media, axssh-terminal
 | `crates/axssh-desktop/build.rs` | 可执行文件资源和构建修订号 | Windows 资源嵌入、`AXSSH_BUILD_REVISION` | 桌面可执行文件将版本与修订号传入应用 crate |
 | `crates/axssh-app/build.rs`、`crates/axssh-config/build/languages.rs` | 单一 Slint 编译入口与语言注册表生成 | `prepare_translations`、`slint_build::compile_with_config`、`languages::generate` | `prepare_translations` 将 PO 同步到 `OUT_DIR/slint-translations`，保留内容相同的文件及目录时间戳，清理已移除的语言；目录元数据只在构建期读取 |
 | `crates/axssh-desktop/src/main.rs` | 进程入口 | `LoggingGuard`、`app::run` | 启动、退出和进程级生命周期；启动日志含 executable/process ID/revision/debug 模式 |
+| `crates/axssh-app/src/app/dev_screenshot.rs` | Unix 开发构建的窗口截图接口 | `AXSSH_DEV_SCREENSHOT`、`GET /screenshot.png` | 私有 Unix 套接字按请求读取主窗口或一个独立窗口的 eframe 渲染帧，在后台编码 PNG |
 | `crates/axssh-media/src/audio.rs` / `crates/axssh-media/src/audio/transcription.rs` | 跨平台音频采集、格式与本机转写 | `AudioFormat`、`capture`、`PcmConverter`、`transcribe_pcm` | 录音需求先于设备访问、共享物理采集租约、固定回调 block/有界队列、rubato 抗混叠/尾部排空、TCC；旧 hound WAV + whisper-cli argv/超时/取消，无 Slint/SSH handles |
 | `crates/axssh-media/src/media.rs` | 剪贴板图片与私有临时媒体 | `encode_clipboard_png`、`PrivateMediaFile` | 4096² / 16 MiB PNG，独占创建、权限与只清理自有文件 |
 | `crates/axssh-transport/src/ssh/worker/media.rs` 与 `crates/axssh-transport/src/ssh/worker/media/tests.rs` | 已认证连接的辅助媒体通道 | `upload_image`、`forward_microphone`、`cleanup_attachments` | 私有 SFTP 附件，独立 exec PCM FIFO，默认 Pulse 音源有条件恢复与限时清理；模拟 SFTP/实际 POSIX helper 回归 |

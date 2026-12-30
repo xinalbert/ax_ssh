@@ -193,6 +193,8 @@ fn workspace_fixture(
         menu: Default::default(),
         about: super::super::settings::About::fixture(context),
         viewport_input: Default::default(),
+        #[cfg(all(debug_assertions, unix))]
+        dev_screenshot: None,
         locale: i18n::Localizer::new("en").unwrap().into(),
         sftp_filters: tokio::sync::watch::Sender::new(
             settings.sftp_transfer_filters.effective_patterns().into(),

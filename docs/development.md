@@ -18,6 +18,31 @@ sh scripts/run-macos.sh --build-only  # macOS only, packages AxSSH.app
 The default build and release packaging use egui through `ax_ssh`. Omit
 `--build-only` to launch the new macOS bundle. The desktop uses eframe's wgpu renderer.
 
+### Development screenshot endpoint
+
+On macOS and Linux, start a development build with `AXSSH_DEV_SCREENSHOT=1`.
+AxSSH prints the path to its private Unix socket in the launching terminal.
+
+```sh
+AXSSH_DEV_SCREENSHOT=1 cargo run --locked
+```
+
+From a second terminal, set `socket` to the printed path and request a PNG.
+
+```sh
+socket='/path/from/launch/output/capture.sock'
+umask 077
+curl --fail --show-error --silent --unix-socket "$socket" \
+  http://localhost/screenshot.png --output axssh.png
+```
+
+The PNG includes the whole rendered main window, including tabs, sidebar,
+terminal panes and egui dialogs. Add `?window=1` for the first detached window,
+`?window=2` for the second, and so on. Native window decorations and the
+macOS system menu bar are outside the rendered area. Restore a minimized
+window before requesting its frame. The socket is accessible to the launching
+user. Release builds omit the endpoint.
+
 ## Verification boundaries
 
 ```bash

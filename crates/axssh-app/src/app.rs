@@ -25,6 +25,8 @@ mod controls;
 #[cfg(any(target_os = "linux", target_os = "windows", test))]
 mod desktop_titlebar;
 mod detached;
+#[cfg(all(debug_assertions, unix))]
+mod dev_screenshot;
 mod forwarding;
 mod i18n;
 #[cfg(target_os = "macos")]
@@ -116,6 +118,8 @@ pub fn run(log_directory: PathBuf, version: &'static str, revision: &'static str
                     handle.clone(),
                 ),
                 viewport_input: shortcuts::ViewportInput::default(),
+                #[cfg(all(debug_assertions, unix))]
+                dev_screenshot: dev_screenshot::Endpoint::from_env(context, &handle),
                 locale,
                 sftp_filters: watch::Sender::new(
                     settings.sftp_transfer_filters.effective_patterns().into(),
@@ -174,6 +178,8 @@ struct Workspace {
     system_detection: system_detection::Inbox,
     menu: menu::Menu,
     viewport_input: shortcuts::ViewportInput,
+    #[cfg(all(debug_assertions, unix))]
+    dev_screenshot: Option<dev_screenshot::Endpoint>,
     runtime: Handle,
     // Each terminal or SFTP worker holds a receiver until it finishes cleanup.
     session_tasks: watch::Sender<()>,
@@ -897,6 +903,10 @@ impl eframe::App for Workspace {
             .or_else(|| self.take_detached_remote_path());
         if let Some(target) = target {
             self.open_terminal_path(ctx, target);
+        }
+        #[cfg(all(debug_assertions, unix))]
+        if let Some(endpoint) = &mut self.dev_screenshot {
+            endpoint.capture(ctx, self.detached.iter().map(|window| window.id));
         }
     }
 

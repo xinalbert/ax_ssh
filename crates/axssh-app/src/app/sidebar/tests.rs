@@ -568,6 +568,8 @@ async fn moving_and_closing_tabs_preserves_the_live_session_and_other_active_tab
         menu: Default::default(),
         about: super::super::settings::About::fixture(&context),
         viewport_input: Default::default(),
+        #[cfg(all(debug_assertions, unix))]
+        dev_screenshot: None,
         locale: super::super::i18n::Localizer::new("en").unwrap().into(),
         sftp_filters: tokio::sync::watch::Sender::new(
             settings.sftp_transfer_filters.effective_patterns().into(),

@@ -18,6 +18,29 @@ sh scripts/run-macos.sh --build-only  # 仅 macOS，打包 AxSSH.app
 默认入口及正式打包均使用 egui 的 `ax_ssh`。去掉 `--build-only` 会启动生成的 macOS 应用。
 应用使用 eframe 的 wgpu 渲染器。
 
+### 开发版截图接口
+
+在 macOS 或 Linux 上，用 `AXSSH_DEV_SCREENSHOT=1` 启动开发构建。
+AxSSH 会在启动终端中打印私有 Unix 套接字的路径。
+
+```sh
+AXSSH_DEV_SCREENSHOT=1 cargo run --locked
+```
+
+另开一个终端，将 `socket` 设为启动时打印的路径，然后请求 PNG。
+
+```sh
+socket='/path/from/launch/output/capture.sock'
+umask 077
+curl --fail --show-error --silent --unix-socket "$socket" \
+  http://localhost/screenshot.png --output axssh.png
+```
+
+PNG 包含主窗口的完整渲染区域，包括标签页、侧栏、终端窗格及 egui 弹窗。
+加上 `?window=1` 可截取第一个独立窗口，`?window=2` 对应第二个，依此类推。
+系统绘制的窗口装饰和 macOS 系统菜单栏在渲染区域之外。窗口最小化后请先恢复，再请求截图。
+套接字仅供启动 AxSSH 的用户访问，正式构建不包含此接口。
+
 ## 验证边界
 
 ```bash

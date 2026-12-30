@@ -46,6 +46,13 @@ and cancellation, and russh owns the live SSH connection.
 
 `cargo run --locked` builds the same `ax_ssh` entry used for packaging.
 
+Unix development builds can start the opt-in [screenshot endpoint](development.md#development-screenshot-endpoint).
+The egui adapter owns a private Unix socket and accepts one capture at a time.
+The workspace resolves the requested viewport and submits a one-shot
+eframe readback. A background task encodes the frame as PNG and returns it
+to the requesting client. The endpoint writes no image files and is excluded
+from release builds.
+
 The egui editor saves passwords through the protected credential store and rolls back on failure. The server editor accepts a separately verified host-key pin. The connection prompt pins the observed key for the current connection while the transport continues to enforce system trust. Telnet and serial connections use their existing workers. On an unexpected terminal disconnect, the session reloads the saved connection before retrying and creates a fresh input queue for each attempt.
 
 The sidebar uses saved profile UUIDs to group SSH and SFTP tabs. The workspace handles switching and closing by tab ID. The sidebar keeps group and server disclosure state across layout changes and temporarily expands search results.
