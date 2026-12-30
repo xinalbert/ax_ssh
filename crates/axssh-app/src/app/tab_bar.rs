@@ -18,6 +18,7 @@ use super::{
     i18n::Localizer,
     menu::Command,
     panes::Direction,
+    session::X11Status,
     sidebar::{CONNECTION_ICON_SIZE, Sidebar, State, SystemIcon, paint_default_connection_icon},
     terminal_fonts::ui_font,
 };
@@ -97,7 +98,7 @@ pub(super) struct Entry<'a> {
     pub(super) system_release: Option<&'a str>,
     pub(super) state: Option<State>,
     pub(super) latency: Option<ConnectionLatencySnapshot>,
-    pub(super) x11_forwarding_enabled: bool,
+    pub(super) x11_statuses: Vec<X11Status>,
     pub(super) sftp: bool,
     pub(super) detachable: bool,
 }
@@ -413,12 +414,17 @@ pub(super) struct DetachedIcon {
     pub(super) system_release: Option<String>,
 }
 
+pub(super) struct DetachedStatus<'a> {
+    pub(super) latency: Option<&'a ConnectionLatencySnapshot>,
+    pub(super) x11: &'a [X11Status],
+}
+
 pub(super) fn detached_title_bar(
     ui: &mut Ui,
     palette: &ThemePalette,
     title: &str,
     icon: &DetachedIcon,
-    latency: Option<&ConnectionLatencySnapshot>,
+    status: DetachedStatus<'_>,
     split: Option<bool>,
     can_return: bool,
 ) -> Option<DetachedAction> {
@@ -448,7 +454,7 @@ pub(super) fn detached_title_bar(
                     0.0
                 };
             let caption =
-                paint_detached_title(ui, bar, &colors, title, icon, latency, controls_width);
+                paint_detached_title(ui, bar, &colors, title, icon, &status, controls_width);
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             {
                 ui.painter()
@@ -503,7 +509,7 @@ fn paint_detached_title(
     colors: &Colors,
     title: &str,
     icon: &DetachedIcon,
-    latency: Option<&ConnectionLatencySnapshot>,
+    status: &DetachedStatus<'_>,
     controls_width: f32,
 ) -> Rect {
     let icon_slot = Rect::from_center_size(
@@ -523,7 +529,7 @@ fn paint_detached_title(
     } else {
         paint_default_connection_icon(ui.painter(), icon_slot, colors.text);
     }
-    let info_slot = if let Some(latency) = latency {
+    let info_slot = if let Some(latency) = status.latency {
         let center = pos2(icon_slot.right() + 6.0, icon_slot.top() + 2.0);
         ui.painter()
             .circle_filled(center, 3.5, colors.status_dot(Some(latency)));
@@ -542,9 +548,11 @@ fn paint_detached_title(
         if let Some(release) = &icon.system_release {
             ui.label(release);
         }
-        if let Some(latency) = latency {
-            ui.weak(latency_text(&Localizer::current(ui.ctx()), latency));
+        let locale = Localizer::current(ui.ctx());
+        if let Some(latency) = status.latency {
+            ui.weak(latency_text(&locale, latency));
         }
+        show_x11_status(ui, &locale, status.x11);
     });
 
     let grip = bar
@@ -850,11 +858,23 @@ fn tab_tooltip(response: &Response, entry: &Entry<'_>) {
             } else {
                 ui.weak(locale.text(state.message()));
             }
-            if entry.x11_forwarding_enabled {
-                ui.weak(locale.text("ssh-x11-enabled"));
-            }
+            show_x11_status(ui, &locale, &entry.x11_statuses);
         }
     });
+}
+
+fn show_x11_status(ui: &mut Ui, locale: &Localizer, statuses: &[X11Status]) {
+    if statuses == [X11Status::Enabled] {
+        ui.weak(locale.text("ssh-x11-enabled"));
+    }
+    for status in statuses {
+        if let X11Status::Unavailable(reason) = status {
+            ui.colored_label(
+                ui.visuals().warn_fg_color,
+                locale.with("ssh-x11-unavailable", [("reason", reason.as_ref().into())]),
+            );
+        }
+    }
 }
 
 fn latency_text<'a>(locale: &'a Localizer, latency: &'a ConnectionLatencySnapshot) -> Cow<'a, str> {

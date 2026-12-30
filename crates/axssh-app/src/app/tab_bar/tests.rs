@@ -110,6 +110,73 @@ fn rtt_status_uses_the_slint_bands_and_stale_text_replaces_the_reading() {
     assert_eq!(colors.status_dot(None), colors.success);
 }
 
+#[test]
+fn x11_failure_appears_only_in_its_tab_tooltip() {
+    let mut preview = Preview::new(&SessionStore::default());
+    preview
+        .context
+        .style_mut_of(preview.context.theme(), |style| {
+            style.interaction.show_tooltips_only_when_still = false;
+            style.interaction.tooltip_delay = 0.0;
+        });
+    let reason = "The SSH server rejected X11 forwarding";
+    let mut entries = tabs(2);
+    entries[0].x11_statuses = vec![X11Status::Enabled];
+    entries[1].x11_statuses = vec![X11Status::Unavailable(reason.into())];
+    let mut time = 0.0;
+    let mut draw = |events| {
+        time += 0.2;
+        let mut output = preview.context.run_ui(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(640.0, 360.0))),
+                time: Some(time),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                preview.bar.show(
+                    ui,
+                    &entries,
+                    &preview.sidebar,
+                    Options {
+                        palette: &preview.palette,
+                        active: Some(1),
+                        width: TAB_WIDTH,
+                        reveal_active: false,
+                        can_open: true,
+                        can_detach: true,
+                        split: None,
+                    },
+                );
+            },
+        );
+        output.textures_delta.clear();
+        output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) => Some(text.galley.text().to_owned()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let displays_failure = |labels: &[String]| labels.iter().any(|label| label.contains(reason));
+    assert!(!displays_failure(&draw(vec![])));
+    draw(vec![Event::PointerMoved(pos2(LEADING + 45.0, 17.0))]);
+    draw(vec![]);
+    let labels = draw(vec![]);
+    assert!(
+        labels.iter().any(|label| label == "X11 forwarding enabled"),
+        "{labels:?}"
+    );
+    assert!(!displays_failure(&labels));
+    let second_tab = pos2(LEADING + f32::from(TAB_WIDTH) + 45.0, 17.0);
+    draw(vec![Event::PointerMoved(second_tab)]);
+    draw(vec![]);
+    let labels = draw(vec![]);
+    assert!(displays_failure(&labels), "{labels:?}");
+}
+
 fn tabs(count: u64) -> Vec<Entry<'static>> {
     (1..=count)
         .map(|id| Entry {
@@ -121,7 +188,7 @@ fn tabs(count: u64) -> Vec<Entry<'static>> {
             system_release: None,
             state: Some(State::Connected),
             latency: None,
-            x11_forwarding_enabled: false,
+            x11_statuses: Vec::new(),
             sftp: false,
             detachable: true,
         })
@@ -220,7 +287,18 @@ fn detached_title_bar_keeps_controls_outside_the_window_drag_region() {
                 ..Default::default()
             },
             |ui| {
-                action = detached_title_bar(ui, &preview.palette, &title, &icon, None, split, true);
+                action = detached_title_bar(
+                    ui,
+                    &preview.palette,
+                    &title,
+                    &icon,
+                    DetachedStatus {
+                        latency: None,
+                        x11: &[],
+                    },
+                    split,
+                    true,
+                );
                 assert_eq!(ui.available_rect_before_wrap().top(), HEIGHT);
             },
         );

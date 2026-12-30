@@ -102,10 +102,10 @@ impl TerminalView {
         self.session.frames.borrow().as_ref()?.title.clone()
     }
 
-    pub(super) fn x11_forwarding_enabled(&self) -> bool {
-        self.session.frames.borrow().as_ref().is_some_and(|frame| {
-            !frame.exited() && frame.forwarding.x11 == Some(X11Status::Enabled)
-        })
+    pub(super) fn x11_status(&self) -> Option<X11Status> {
+        let frames = self.session.frames.borrow();
+        let frame = frames.as_ref().filter(|frame| !frame.exited())?;
+        frame.forwarding.x11.clone()
     }
 
     pub(super) fn connection_state(&self) -> State {
@@ -533,24 +533,11 @@ impl TerminalView {
             if let Some(failure) = frame.paste_failure {
                 return Some(locale.text(failure.message()).into_owned());
             }
-            let x11 = match &frame.forwarding.x11 {
-                Some(X11Status::Unavailable(reason)) => {
-                    Some(locale.with("ssh-x11-unavailable", [("reason", reason.as_ref().into())]))
-                }
-                _ => None,
-            };
-            let agent = frame
-                .forwarding
-                .agent_unavailable
-                .then(|| locale.text("ssh-agent-forwarding-unavailable"));
-            match (x11, agent) {
-                (Some(x11), Some(agent)) => Some(format!("{x11}\n{agent}")),
-                (Some(warning), None) | (None, Some(warning)) => Some(warning.into_owned()),
-                (None, None) if self.input_busy => {
-                    Some(locale.text("terminal-input-busy").into_owned())
-                }
-                _ => None,
+            if frame.forwarding.agent_unavailable {
+                return Some(locale.text("ssh-agent-forwarding-unavailable").into_owned());
             }
+            self.input_busy
+                .then(|| locale.text("terminal-input-busy").into_owned())
         });
         if let Some(notice) = notice {
             let notice = painter.layout(

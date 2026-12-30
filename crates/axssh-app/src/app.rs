@@ -271,9 +271,16 @@ impl Tab {
             }),
             state,
             latency: self.latency(),
-            x11_forwarding_enabled: matches!(&self.view, TabView::Terminal(view) if view.root().x11_forwarding_enabled()),
+            x11_statuses: self.x11_statuses(),
             sftp,
             detachable: self.can_detach(),
+        }
+    }
+
+    fn x11_statuses(&self) -> Vec<session::X11Status> {
+        match &self.view {
+            TabView::Terminal(panes) => panes.x11_statuses(),
+            _ => Vec::new(),
         }
     }
 

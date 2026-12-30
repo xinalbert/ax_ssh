@@ -53,6 +53,10 @@ egui tree for duplicate font libraries before adapting Emoji shaping.
 - In egui 0.38.1, newly opened menus and modals can omit accessible children
   during the sizing pass. In AccessKit tests, advance one frame without input
   before finding those children. Keep the original focus and action assertions.
+- When testing a move between tab tooltips, advance empty input frames with a
+  deterministic clock before checking the new label. egui allows one tooltip
+  per layer and sizes the new tooltip before painting its content. The X11
+  tooltip regression checks both tabs through the normal hover path.
 - When a form moves inputs between columns and stacked rows, derive the
   field scopes from the same parent ID in both layouts. The profile editor
   regression verifies that the focused field keeps its ID on resize.

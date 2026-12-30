@@ -5,7 +5,7 @@ use axssh_config::config::{AppearanceSettings, ThemePalette};
 use eframe::egui::{self, Id, Key, Modifiers, Rect, Ui, vec2};
 use uuid::Uuid;
 
-use super::{color, i18n::Localizer, tab_bar, terminal::TerminalView};
+use super::{color, i18n::Localizer, session::X11Status, tab_bar, terminal::TerminalView};
 
 #[cfg(test)]
 mod tests;
@@ -198,6 +198,16 @@ impl TerminalPanes {
 
     pub(super) fn root(&self) -> &TerminalView {
         &self.views[0]
+    }
+
+    pub(super) fn x11_statuses(&self) -> Vec<X11Status> {
+        let mut statuses = Vec::new();
+        for status in self.views.iter().filter_map(TerminalView::x11_status) {
+            if !statuses.contains(&status) {
+                statuses.push(status);
+            }
+        }
+        statuses
     }
 
     pub(super) fn focused_view(&self) -> &TerminalView {

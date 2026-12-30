@@ -304,12 +304,16 @@ impl State {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.to_string()));
         }
         let latency = tab.latency();
+        let x11_statuses = tab.x11_statuses();
         match tab_bar::detached_title_bar(
             ui,
             &palette,
             &title,
             icon,
-            latency.as_ref(),
+            tab_bar::DetachedStatus {
+                latency: latency.as_ref(),
+                x11: &x11_statuses,
+            },
             split,
             tab.can_detach(),
         ) {
