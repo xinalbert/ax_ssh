@@ -402,6 +402,8 @@ pub struct TerminalMouseReporting {
     pub drag: bool,
     pub motion: bool,
     pub sgr: bool,
+    /// Report SGR mouse positions in pixels instead of character cells.
+    pub pixel_coordinates: bool,
     pub alternate_scroll: bool,
 }
 

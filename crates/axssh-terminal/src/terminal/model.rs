@@ -392,6 +392,10 @@ impl TerminalModel {
             drag: mode.contains(TermMode::MOUSE_DRAG),
             motion: mode.contains(TermMode::MOUSE_MOTION),
             sgr: mode.contains(TermMode::SGR_MOUSE),
+            pixel_coordinates: matches!(
+                self.extended_mouse_modes.coordinate_encoding(*mode),
+                MouseCoordinateEncoding::SgrPixels
+            ),
             alternate_scroll: mode.contains(TermMode::ALTERNATE_SCROLL),
         }
     }

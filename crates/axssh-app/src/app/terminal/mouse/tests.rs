@@ -478,6 +478,55 @@ fn wheel_reporting_supports_both_axes_and_shift_uses_local_history() {
 }
 
 #[test]
+fn mouse_release_position_updates_do_not_turn_clicks_into_drags() {
+    let modes: [(&[u8], &[Kind]); 2] = [
+        (b"\x1b[?1003h\x1b[?1006h", &[Kind::Press, Kind::Release]),
+        (
+            b"\x1b[?1003h\x1b[?1006h\x1b[?1016h",
+            &[Kind::Press, Kind::Motion, Kind::Release],
+        ),
+    ];
+    for (mode, expected) in modes {
+        let mut fixture = Fixture::new(mode);
+        fixture.settings.terminal_mouse_local_selection_priority = true;
+        let view = &fixture.panes[0].0;
+        let rect = fixture
+            .ctx
+            .read_response(view.input_id.unwrap())
+            .unwrap()
+            .rect;
+        let cell_width = view.metrics.unwrap().cell_width() as f32 / fixture.ctx.pixels_per_point();
+        let start = rect.left_top() + vec2(8.0 + 2.5 * cell_width, 40.0);
+        let same_cell = start + vec2(1.0, 0.0);
+        let mods = Modifiers::ALT;
+        let button = PointerButton::Primary;
+        fixture.run_with_modifiers(true, mods, vec![click(button, start, true, mods)]);
+        fixture.run_with_modifiers(
+            true,
+            mods,
+            vec![
+                Event::PointerMoved(same_cell),
+                Event::PointerMoved(same_cell),
+                click(button, same_cell, false, mods),
+            ],
+        );
+        let kinds = fixture
+            .drain(0)
+            .into_iter()
+            .map(|intent| match intent {
+                Intent::Mouse { event, .. } => {
+                    assert_eq!(event.button, Button::Left);
+                    assert!(!event.modifiers.alt);
+                    event.kind
+                }
+                _ => panic!("expected a terminal mouse event"),
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(kinds, expected);
+    }
+}
+
+#[test]
 fn release_stays_with_the_pane_that_accepted_the_press() {
     let mut fixture = Fixture::new(b"\x1b[?1002h\x1b[?1006h");
     let button = PointerButton::Primary;

@@ -24,6 +24,11 @@
   as well as URI. Verify the host match and file-link scope after reconnect.
 - Cover both mouse routing modes when testing fallback. With local selection
   priority enabled, Alt/Option forwards the click to the TUI.
+- Include a pointer update before button release in mouse routing fixtures.
+  winit delivers one on macOS even for a stationary click. Check that repeated
+  report coordinates produce a press and a release and that SGR pixel mode
+  still reports movement within a character cell. Codex opens an unmodified
+  link on release and treats an intervening drag report as selection.
 
 ## Link-triggered SFTP downloads
 

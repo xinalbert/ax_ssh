@@ -316,9 +316,15 @@ impl TerminalView {
                             !hit(next) || press.origin.distance(next) > click_distance;
                     }
                     if let Some(held) = &mut self.mouse.held {
+                        let moved = if reporting.pixel_coordinates {
+                            held.last.pixels != at.pixels
+                        } else {
+                            held.last.cell != at.cell
+                        };
                         held.last = at;
                         held.modifiers = modifiers(mods, held.consume_alt);
-                        if reporting.drag || reporting.motion {
+                        // Native button events can refresh the cursor position before release.
+                        if moved && (reporting.drag || reporting.motion) {
                             let motion =
                                 at.intent(button(held.button), Kind::Motion, held.modifiers, 1);
                             // Motion can be dropped when input is busy. Release has its own slot.
