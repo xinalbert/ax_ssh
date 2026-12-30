@@ -372,7 +372,7 @@ fn source_position(token: &str, path: &str) -> Option<SourcePosition> {
     let suffix = suffix.strip_prefix(':')?;
     let (line, column) = suffix
         .split_once(':')
-        .map_or_else(|| (suffix, None), |(line, column)| (line, positive(column)));
+        .map_or((suffix, None), |(line, column)| (line, positive(column)));
     Some(SourcePosition {
         line: positive(line)?,
         column,
