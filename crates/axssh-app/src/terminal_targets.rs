@@ -173,13 +173,13 @@ pub(super) fn terminal_urls(
         .collect()
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct FileTarget {
     pub(crate) path: String,
     pub(crate) position: Option<SourcePosition>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct SourcePosition {
     pub(crate) line: u32,
     pub(crate) column: Option<u32>,

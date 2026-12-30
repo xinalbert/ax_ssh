@@ -21,7 +21,7 @@ pub enum TerminalHyperlink {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileHyperlink {
-    /// Empty when the URI identifies a path on the producing machine.
+    /// Empty for paths on the producing machine. Relative paths need a shell directory.
     pub host: String,
     pub path: String,
     /// The first line of a #L source location, when present.
@@ -39,31 +39,49 @@ fn file_uri_body(uri: &str) -> Option<&str> {
     scheme.eq_ignore_ascii_case("file").then_some(body)
 }
 
-pub(super) fn is_file_uri(uri: &str) -> bool {
-    file_uri_body(uri).is_some()
+fn is_path_reference(target: &str) -> bool {
+    let first = target.split(['/', '#', '?']).next().unwrap_or_default();
+    target.starts_with('/') || (!first.is_empty() && !first.contains(':'))
 }
 
-fn parse_file_uri(uri: &str) -> Option<FileHyperlink> {
-    let body = file_uri_body(uri)?;
-    if uri.len() > MAX_HYPERLINK_URI_BYTES
-        || body.contains(['?', '\\'])
-        || body.chars().any(|c| c.is_control() || c.is_whitespace())
+pub(super) fn is_file_link(target: &str) -> bool {
+    file_uri_body(target).is_some() || is_path_reference(target)
+}
+
+fn parse_file_link(target: &str) -> Option<FileHyperlink> {
+    if target.len() > MAX_HYPERLINK_URI_BYTES
+        || target.contains(['?', '\\'])
+        || target.chars().any(|c| c.is_control() || c.is_whitespace())
     {
         return None;
     }
+    let file_uri = file_uri_body(target);
+    let body = file_uri.unwrap_or(target);
     let (body, line) = if let Some((body, fragment)) = body.split_once('#') {
         (body, Some(parse_source_line_fragment(fragment)?))
     } else {
         (body, None)
     };
-    let (host, path) = body.split_at(body.find('/')?);
+    let (host, path) = if file_uri.is_some() {
+        body.split_at(body.find('/')?)
+    } else if is_path_reference(body) {
+        ("", body)
+    } else {
+        return None;
+    };
     if !host.is_empty() && (host.contains(['%', '@']) || url::Host::parse(host).is_err()) {
         return None;
     }
-    let path = shell::decode(path.as_bytes(), false)?;
-    (!path.starts_with("//")).then(|| FileHyperlink {
+    let decoded = shell::decode(path.as_bytes(), false)?;
+    if decoded.starts_with("//")
+        || (file_uri.is_none()
+            && (decoded.contains('\\') || decoded.starts_with('/') != path.starts_with('/')))
+    {
+        return None;
+    }
+    Some(FileHyperlink {
         host: host.to_owned(),
-        path,
+        path: decoded,
         line,
     })
 }
@@ -159,7 +177,7 @@ impl TerminalModel {
         Some(if is_safe_hyperlink_uri(link.uri()) {
             TerminalHyperlink::Web(link.uri().to_owned())
         } else if link.scope() == self.file_hyperlink_scope
-            && let Some(file) = parse_file_uri(link.uri())
+            && let Some(file) = parse_file_link(link.uri())
         {
             TerminalHyperlink::File(file)
         } else {
@@ -277,6 +295,14 @@ mod tests {
             "file:///path%2",
             "file:///path%zz",
             "vscode://file/tmp/main.rs:10",
+            "mailto:user@example.test",
+            "javascript:alert(1)",
+            "//other.test/report",
+            "/%2Fother.test/report",
+            "%2Fbefore/report",
+            "docs/%5Creport",
+            "docs/report?query",
+            "#L42",
         ] {
             let mut terminal = TerminalModel::new(12, 3, 10);
             terminal.process(format!("\x1b]8;;{uri}\x07x\x1b]8;;\x07y").as_bytes());
@@ -291,6 +317,35 @@ mod tests {
         let oversized = "a".repeat(MAX_HYPERLINK_URI_BYTES);
         terminal.process(format!("\x1b]8;;file:///{oversized}\x07x").as_bytes());
         assert_eq!(terminal.explicit_hyperlink_at_cell(0, 0), None);
+    }
+
+    #[test]
+    fn osc8_markdown_paths_share_the_file_link_scope() {
+        let mut terminal = TerminalModel::new(30, 4, 10);
+        terminal.process(
+            b"\x1b]8;;docs/my%20report.md#L42-L49\x1b\\report\x1b]8;;\x1b\\\r\n\
+              \x1b]8;;/work/readme.md\x07readme\x1b]8;;\x07",
+        );
+        for (row, path, line) in [
+            (0, "docs/my report.md", Some(42)),
+            (1, "/work/readme.md", None),
+        ] {
+            assert_eq!(
+                terminal.explicit_hyperlink_at_cell(row, 0),
+                Some(TerminalHyperlink::File(FileHyperlink {
+                    host: String::new(),
+                    path: path.into(),
+                    line,
+                }))
+            );
+        }
+        terminal.clear_shell_integration();
+        for row in 0..2 {
+            assert_eq!(
+                terminal.explicit_hyperlink_at_cell(row, 0),
+                Some(TerminalHyperlink::Inactive)
+            );
+        }
     }
 
     #[test]

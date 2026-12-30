@@ -80,7 +80,7 @@ In **Settings > Terminal > Mouse**, enable **Right-click copy or paste** to copy
 
 When a program such as tmux or Vim enables mouse reporting, it receives mouse clicks, motion, and wheel input according to the mode it requests. Hold **Shift** to scroll history or select text. With **Local selection priority** enabled, mouse buttons act locally by default, and holding **Alt/Option** sends them to the program. Wheels still follow the terminal's requested mode.
 
-Hold **Cmd** on macOS or **Ctrl** on Windows/Linux and hover over a terminal link to underline it and see its destination. Click with the key held to open an HTTP(S) link in the default browser, or to locate a remote path in the SSH session's SFTP browser. A directory opens directly. A file is selected in its parent directory and can be opened with a double-click.
+Hover over an OSC 8 link to see its destination, then left-click to open it. For links recognized from plain text, hold **Cmd** on macOS or **Ctrl** on Windows/Linux while hovering and clicking. HTTP(S) links open in the default browser. A click on a remote directory opens it in the SSH session's SFTP browser. A remote file link without a source position selects the file in its parent directory, where it can be opened with a double-click.
 
 In an SSH terminal, AxSSH recognizes printed Unix absolute paths such as `/var/log`, OSC 8 `file://` links, and relative paths such as `./error.log` when the shell reported a working directory for that output through OSC 7 and the reported host matches the connection.
 
@@ -979,10 +979,11 @@ When a resize wraps a wide character onto the next row, the cursor keeps its
 position in the text and subsequent output continues from that position.
 Full-screen programs that enable xterm mouse reporting can receive
 clicks, releases, wheel events, drag motion, and cell motion using their
-selected SGR, UTF-8, or legacy encoding. Hold `Cmd` on macOS or `Ctrl` on
-Windows/Linux and left-click a recognized URL, Unix path, or active OSC 8 link
-to open it through AxSSH before either mouse-routing policy. `Shift` skips target opening
-and bypasses reporting for local selection. **Standard xterm mouse routing**
+selected SGR, UTF-8, or legacy encoding. A plain left-click on an active OSC 8
+link opens it through AxSSH before either mouse-routing policy. Hold `Cmd` on
+macOS or `Ctrl` on Windows/Linux to open recognized plain-text URLs and paths.
+Dragging from an OSC 8 link with the left button selects text. `Shift` bypasses
+link activation and reporting for local selection. **Standard xterm mouse routing**
 is the default: reporting receives other clicks, releases, drags, and motion,
 and `Alt`/`Option` is only a reported modifier. Enable **Local selection
 priority** in **Settings > Terminal** when ordinary left clicks, double/triple
@@ -1051,11 +1052,11 @@ application menu's Settings/About commands open their pages in the main window.
 Blocking dialogs disable terminal menu actions. Non-secret text fields retain
 their native editing shortcuts and themed context menus; secret fields allow
 paste but remain non-copyable.
-Hold `Cmd` on macOS or `Ctrl` on Windows/Linux and left-click a visible terminal
-URL, path, or OSC 8 link to open it through AxSSH. Holding the key underlines
-the recognized target. A successful activation takes priority over remote mouse
-routing, whether the output is shown directly or through tmux.
-Releasing the modifier or starting a selection clears the underline.
+Left-click a visible OSC 8 link to open it through AxSSH. Hovering underlines
+the linked text and shows its destination. For URLs and paths recognized from
+plain text, hold `Cmd` on macOS or `Ctrl` on Windows/Linux while hovering and
+clicking. These clicks take priority over remote mouse routing, whether the
+output is shown directly or through tmux. Starting a selection clears the underline.
 AxSSH opens HTTP and HTTPS links in the local default browser. In a local
 terminal it opens files and directories through the system file handler.
 In an SSH terminal it opens or selects the SFTP tab for the current endpoint
@@ -1065,7 +1066,7 @@ report such as `file://localhost/C:/project` resolves `./report.md` under
 `C:/project`.
 
 AxSSH recognizes source positions such as `src/main.rs:42:7`,
-`src/main.rs#L42-L48`, and OSC 8 file URLs with a `#L42` fragment. A range
+`src/main.rs#L42-L48`, and OSC 8 file targets with a `#L42` fragment. A range
 opens at its first line. AxSSH uses the system's `vscode:` handler for
 line and column navigation. If the handler cannot open the link, AxSSH opens
 the file in the default application. For SSH source positions, AxSSH streams
@@ -1112,8 +1113,7 @@ For example, this prints a link to an absolute path with a space in its name.
 printf '\033]8;id=report;file:///srv/project/my%%20report.md\033\\↗\033]8;;\033\\\n'
 ```
 
-Hold `Cmd` or `Ctrl` as appropriate for your platform and click the label.
-In a local shell, AxSSH opens a local
+Left-click the label. In a local shell, AxSSH opens a local
 document or directory with the system default handler. A Shift-click skips
 target opening and follows the usual local-selection bypass.
 On Windows, use a drive URI such as `file:///C:/project/report.md`. In an SSH
@@ -1124,7 +1124,11 @@ If the URI includes a host, it must match the local hostname or localhost
 in a local terminal, or the connected host in an SSH terminal. Percent-encode
 spaces, number signs and question marks that form part of the filename.
 An OSC 7 report from a different host blocks a hostless SSH file link.
-Visible runs sharing the same OSC 8 `id` and URI highlight together.
+AxSSH also accepts OSC 8 Markdown destinations such as `/srv/project/README.md`
+and `docs/README.md#L42`. Relative destinations use the working directory
+reported before the link was drawn, including on the alternate screen. In
+SSH tabs that directory must identify the connected host. Visible runs sharing
+the same OSC 8 `id`, URI and resolved destination highlight together.
 
 If tmux drops OSC 8, add `set -as terminal-features ',xterm-256color:hyperlinks'`
 to the remote `~/.tmux.conf` and reattach the tmux client. Absolute OSC 8 file

@@ -1,8 +1,8 @@
 use std::{collections::HashMap, ops::Range};
 
 use axssh_terminal::terminal::{
-    ShellDirectory, TerminalHyperlink, TerminalModel, TerminalSnapshot, TerminalStyledLine,
-    TerminalViewportMode,
+    FileHyperlink, ShellDirectory, TerminalHyperlink, TerminalModel, TerminalSnapshot,
+    TerminalStyledLine,
 };
 
 use super::Cell;
@@ -10,7 +10,7 @@ use crate::terminal_targets::{
     FileTarget, SourcePosition, TerminalTargetSegment, browser_url, terminal_paths, terminal_urls,
 };
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub(in crate::app) enum Action {
     Web(String),
     LocalFile(FileTarget),
@@ -51,6 +51,12 @@ pub(in crate::app) struct Link {
     identity: Option<String>,
 }
 
+impl Link {
+    pub(in crate::app) fn is_explicit(&self) -> bool {
+        self.identity.is_some()
+    }
+}
+
 impl Links {
     pub(in crate::app) fn from_terminal(
         terminal: &TerminalModel,
@@ -75,52 +81,13 @@ impl Links {
                     let action = match terminal.explicit_hyperlink_at_cell(row, columns.start) {
                         Some(TerminalHyperlink::Web(_)) => browser_url(&uri).map(Action::Web),
                         Some(TerminalHyperlink::File(file)) => {
-                            let allowed = match files {
-                                Files::Local(host) => {
-                                    if file.host.is_empty() {
-                                        if snapshot.viewport_mode
-                                            == TerminalViewportMode::AlternateScreen
-                                        {
-                                            local_context(terminal.reported_directory(), host)
-                                        } else {
-                                            columns.clone().all(|col| {
-                                                local_context(
-                                                    terminal.directory_at_cell(row, col),
-                                                    host,
-                                                )
-                                            })
-                                        }
-                                    } else {
-                                        file.matches_host("localhost") || file.matches_host(host)
-                                    }
-                                }
-                                Files::Ssh(peer) => {
-                                    if file.host.is_empty() {
-                                        columns.clone().all(|col| {
-                                        let directory = terminal.directory_at_cell(row, col);
-                                        !matches!(directory, ShellDirectory::Reported { host, .. } if !host.is_empty())
-                                            || directory.path_for_host(peer).is_some()
-                                    })
-                                    } else {
-                                        file.matches_host(peer)
-                                    }
-                                }
-                                Files::Disabled => false,
-                            };
-                            allowed
-                                .then(|| FileTarget {
-                                    path: file.path,
-                                    position: file
-                                        .line
-                                        .map(|line| SourcePosition { line, column: None }),
-                                })
-                                .and_then(|target| file_action(files, target))
+                            explicit_file(terminal, files, row, columns.clone(), file)
                         }
                         _ => None,
                     };
                     let target = action.map(|action| {
                         *explicit
-                            .entry((id.clone(), uri))
+                            .entry((id.clone(), uri, action.clone()))
                             .or_insert_with(|| map.add_target(action, Some(id)))
                     });
                     // An explicit destination takes precedence over its visible label.
@@ -222,6 +189,54 @@ impl Links {
     }
 }
 
+fn explicit_file(
+    terminal: &TerminalModel,
+    files: Files<'_>,
+    row: usize,
+    mut columns: Range<usize>,
+    mut file: FileHyperlink,
+) -> Option<Action> {
+    if !file.path.starts_with('/') {
+        let directory = terminal.directory_at_cell(row, columns.start);
+        let cwd = working_directory(files, directory)?;
+        if columns.any(|column| terminal.directory_at_cell(row, column) != directory) {
+            return None;
+        }
+        file.path = path_in_directory(cwd, &file.path);
+    } else if !file.host.is_empty() {
+        let matches = match files {
+            Files::Local(host) => file.matches_host("localhost") || file.matches_host(host),
+            Files::Ssh(peer) => file.matches_host(peer),
+            Files::Disabled => false,
+        };
+        if !matches {
+            return None;
+        }
+    } else if !columns
+        .map(|column| terminal.directory_at_cell(row, column))
+        .all(|directory| match files {
+            Files::Local(host) => local_context(directory, host),
+            Files::Ssh(peer) => match directory {
+                ShellDirectory::Unreported => true,
+                ShellDirectory::Reported { host, .. } => {
+                    host.is_empty() || directory.path_for_host(peer).is_some()
+                }
+                ShellDirectory::Unavailable => false,
+            },
+            Files::Disabled => false,
+        })
+    {
+        return None;
+    }
+    file_action(
+        files,
+        FileTarget {
+            path: file.path,
+            position: file.line.map(|line| SourcePosition { line, column: None }),
+        },
+    )
+}
+
 fn printed_path(
     terminal: &TerminalModel,
     files: Files<'_>,
@@ -243,21 +258,35 @@ fn printed_path(
             return None;
         }
     }
-    let cwd = match files {
-        Files::Ssh(peer) => match directory {
-            ShellDirectory::Unreported if target.path.starts_with('/') => None,
-            _ => Some(directory.path_for_host(peer)?),
-        },
-        Files::Local(host) if local_context(directory, host) => match directory {
-            ShellDirectory::Reported { path, .. } => Some(path.as_str()),
-            _ => None,
-        },
-        _ => return None,
-    };
-    if !target.path.starts_with('/') {
-        target.path = format!("{}/{}", cwd?.trim_end_matches('/'), target.path);
+    if target.path.starts_with('/') {
+        match files {
+            Files::Local(host) if local_context(directory, host) => (),
+            Files::Ssh(_) if matches!(directory, ShellDirectory::Unreported) => (),
+            _ => {
+                working_directory(files, directory)?;
+            }
+        }
+    } else {
+        target.path = path_in_directory(working_directory(files, directory)?, &target.path);
     }
     file_action(files, target)
+}
+
+fn working_directory<'a>(files: Files<'_>, directory: &'a ShellDirectory) -> Option<&'a str> {
+    match files {
+        Files::Local(host)
+            if let ShellDirectory::Reported { path, .. } = directory
+                && local_context(directory, host) =>
+        {
+            Some(path)
+        }
+        Files::Ssh(peer) => directory.path_for_host(peer),
+        _ => None,
+    }
+}
+
+fn path_in_directory(directory: &str, path: &str) -> String {
+    format!("{}/{}", directory.trim_end_matches('/'), path)
 }
 
 fn local_context(directory: &ShellDirectory, host: &str) -> bool {
@@ -466,5 +495,51 @@ mod tests {
             "/srv/hostless"
         );
         assert!(link_map(60, output, None).at((0, 0)).is_none());
+    }
+
+    #[test]
+    fn relative_osc8_targets_follow_their_own_ssh_directories() {
+        let output = concat!(
+            "\x1b]8;id=doc;README.md\x07before\x1b]8;;\x07\r\n",
+            "\x1b]7;file://example.test/srv/one\x07",
+            "\x1b]8;id=doc;README.md\x07one\x1b]8;;\x07\r\n",
+            "\x1b]7;file://example.test/srv/two\x07",
+            "\x1b]8;id=doc;README.md\x07two\x1b]8;;\x07\r\n",
+            "\x1b]7;file://other.test/srv/one\x07",
+            "\x1b]8;id=doc;README.md\x07foreign\x1b]8;;\x07\r\n",
+            "\x1b]7;file:///srv/unverified\x07",
+            "\x1b]8;id=doc;README.md\x07hostless\x1b]8;;\x07",
+        );
+        let map = link_map(40, output, Some("example.test"));
+        for (row, directory) in [(1, "one"), (2, "two")] {
+            let link = map.at((row, 0)).unwrap();
+            assert!(link.is_explicit());
+            assert_eq!(
+                link.action.destination(),
+                format!("/srv/{directory}/README.md")
+            );
+            assert_eq!(link.spans, [(row, 0..3)]);
+        }
+        for row in [0, 3, 4] {
+            assert!(map.at((row, 0)).is_none());
+        }
+    }
+
+    #[test]
+    fn relative_osc8_targets_in_the_alternate_screen_use_the_shell_directory() {
+        let output = "\x1b]7;file://example.test/srv/project\x07\x1b[?1049h\
+                      \x1b]8;;src/main.rs#L42\x1b\\source\x1b]8;;\x1b\\";
+        let map = link_map(40, output, Some("example.test"));
+        assert!(matches!(
+            &map.at((0, 0)).unwrap().action,
+            Action::RemotePath(target)
+                if target.path == "/srv/project/src/main.rs"
+                    && target.position == Some(SourcePosition { line: 42, column: None })
+        ));
+        assert!(
+            link_map(40, output, Some("other.test"))
+                .at((0, 0))
+                .is_none()
+        );
     }
 }

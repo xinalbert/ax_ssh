@@ -38,7 +38,33 @@ struct LinkPress {
     origin: Pos2,
     cell: (usize, usize),
     target: Link,
+    gesture: LinkGesture,
     cancelled: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LinkGesture {
+    Direct,
+    Shortcut,
+}
+
+impl LinkGesture {
+    fn for_target(mods: Modifiers, target: &Link) -> Option<Self> {
+        if Self::Shortcut.matches(mods) {
+            Some(Self::Shortcut)
+        } else if Self::Direct.matches(mods) && target.is_explicit() {
+            Some(Self::Direct)
+        } else {
+            None
+        }
+    }
+
+    fn matches(self, mods: Modifiers) -> bool {
+        match self {
+            Self::Direct => mods == Modifiers::NONE,
+            Self::Shortcut => link_modifier(mods),
+        }
+    }
 }
 
 struct HeldButton {
@@ -54,6 +80,12 @@ struct LocalPress {
     origin: Pos2,
     began: f64,
     dragged: bool,
+}
+
+impl LocalPress {
+    fn has_dragged(&self, end: Cell, pos: Pos2, click_distance: f32) -> bool {
+        self.dragged || self.cell != end || self.origin.distance(pos) > click_distance
+    }
 }
 
 struct LocalClick {
@@ -199,7 +231,10 @@ impl TerminalView {
                 && grid.cell(cell.0, cell.1, 1).contains(local))
             .then_some(cell)
         };
-        let link_cell = |pos| grid_cell(pos).filter(|&cell| frame.links.at(cell).is_some());
+        let link_at = |pos| {
+            let cell = grid_cell(pos)?;
+            Some((cell, frame.links.at(cell)?))
+        };
         let selection_cell = |(row, column): Cell| {
             let column = frame
                 .terminal
@@ -279,7 +314,8 @@ impl TerminalView {
                     if let Some(press) = &mut self.mouse.link_press {
                         press.cancelled |=
                             !hit(next) || press.origin.distance(next) > click_distance;
-                    } else if let Some(held) = &mut self.mouse.held {
+                    }
+                    if let Some(held) = &mut self.mouse.held {
                         held.last = at;
                         held.modifiers = modifiers(mods, held.consume_alt);
                         if reporting.drag || reporting.motion {
@@ -290,8 +326,7 @@ impl TerminalView {
                         }
                     } else if let Some(press) = &mut self.mouse.local_press {
                         let end = selection_cell(at.cell);
-                        press.dragged |=
-                            press.cell != end || press.origin.distance(next) > click_distance;
+                        press.dragged = press.has_dragged(end, next, click_distance);
                         self.selection = press.dragged.then_some(Selection {
                             start: press.cell,
                             end,
@@ -299,7 +334,11 @@ impl TerminalView {
                         if press.dragged {
                             self.mouse.local_click = None;
                         }
-                    } else if hit(next) && reporting.motion && forwards_button(mods) {
+                    } else if self.mouse.link_press.is_none()
+                        && hit(next)
+                        && reporting.motion
+                        && forwards_button(mods)
+                    {
                         let motion =
                             at.intent(Button::None, Kind::Motion, modifiers(mods, local_first), 1);
                         let _queued = self.session.intents().try_send(motion).is_ok();
@@ -318,16 +357,26 @@ impl TerminalView {
                         if pressed_button == PointerButton::Primary
                             && let Some(press) = self.mouse.link_press.take()
                         {
+                            let direct_click =
+                                self.mouse.local_press.as_ref().is_some_and(|local| {
+                                    !local.has_dragged(
+                                        selection_cell(at.cell),
+                                        next,
+                                        click_distance,
+                                    ) && time - local.began <= click_duration
+                                });
                             if !press.cancelled
-                                && link_modifier(mods)
+                                && press.gesture.matches(mods)
                                 && press.origin.distance(next) <= click_distance
-                                && link_cell(next)
-                                    .and_then(|cell| frame.links.at(cell))
+                                && (press.gesture == LinkGesture::Shortcut || direct_click)
+                                && link_at(next)
+                                    .map(|(_, target)| target)
                                     .zip(frame.links.at(press.cell))
                                     .is_some_and(|(release, down)| {
                                         std::ptr::eq(release, down) && down == &press.target
                                     })
                             {
+                                self.mouse.local_press = None;
                                 let (reply, result) = oneshot::channel();
                                 if self.send(Intent::OpenLink {
                                     revision: frame.revision,
@@ -336,8 +385,9 @@ impl TerminalView {
                                 }) {
                                     self.link_reply = Some(result);
                                 }
+                                continue;
                             }
-                            continue;
+                            // A drag from an explicit link completes the normal selection gesture.
                         }
                         if self
                             .mouse
@@ -369,10 +419,7 @@ impl TerminalView {
                         {
                             let start = press.cell;
                             let end = selection_cell(at.cell);
-                            if press.dragged
-                                || start != end
-                                || press.origin.distance(next) > click_distance
-                            {
+                            if press.has_dragged(end, next, click_distance) {
                                 self.mouse.local_click = None;
                                 self.selection = Some(Selection { start, end });
                                 // Keep quick drags selectable without overwriting the clipboard.
@@ -441,11 +488,15 @@ impl TerminalView {
                             RightClick::Menu
                         };
                     }
+                    if let Some(press) = &mut self.mouse.link_press {
+                        press.cancelled = true;
+                        continue;
+                    }
+                    let mut direct_link = false;
                     if pressed_button == PointerButton::Primary
                         && self.mouse.held.is_none()
-                        && link_modifier(mods)
-                        && let Some(cell) = link_cell(next)
-                        && let Some(target) = frame.links.at(cell)
+                        && let Some((cell, target)) = link_at(next)
+                        && let Some(gesture) = LinkGesture::for_target(mods, target)
                     {
                         response.request_focus();
                         self.mouse.local_click = None;
@@ -453,15 +504,15 @@ impl TerminalView {
                             origin: next,
                             cell,
                             target: target.clone(),
+                            gesture,
                             cancelled: false,
                         });
-                        continue;
+                        direct_link = gesture == LinkGesture::Direct;
+                        if !direct_link {
+                            continue;
+                        }
                     }
-                    if let Some(press) = &mut self.mouse.link_press {
-                        press.cancelled = true;
-                        continue;
-                    }
-                    if forwards_button(mods) && self.mouse.local_press.is_none() {
+                    if !direct_link && forwards_button(mods) && self.mouse.local_press.is_none() {
                         self.mouse.local_click = None;
                         response.request_focus();
                         if self.mouse.held.is_none() {
@@ -500,8 +551,8 @@ impl TerminalView {
                 }
                 Event::Key { modifiers, .. } | Event::ModifiersChanged(modifiers) => {
                     mods = modifiers;
-                    if !link_modifier(mods)
-                        && let Some(press) = &mut self.mouse.link_press
+                    if let Some(press) = &mut self.mouse.link_press
+                        && !press.gesture.matches(mods)
                     {
                         press.cancelled = true;
                     }
@@ -539,12 +590,12 @@ impl TerminalView {
         }
         self.mouse.pointer = pos;
         self.mouse.modifiers = current_mods;
-        let modifier_held = link_modifier(current_mods);
-        if !modifier_held && let Some(press) = &mut self.mouse.link_press {
+        if let Some(press) = &mut self.mouse.link_press
+            && !press.gesture.matches(current_mods)
+        {
             press.cancelled = true;
         }
-        self.mouse.link_hover = if modifier_held
-            && self.mouse.held.is_none()
+        self.mouse.link_hover = if self.mouse.held.is_none()
             && self.mouse.local_press.is_none()
             && self
                 .mouse
@@ -553,7 +604,10 @@ impl TerminalView {
                 .is_none_or(|press| !press.cancelled)
         {
             pos.filter(|_| response.contains_pointer())
-                .and_then(link_cell)
+                .and_then(link_at)
+                .and_then(|(cell, target)| {
+                    LinkGesture::for_target(current_mods, target).map(|_| cell)
+                })
         } else {
             None
         };

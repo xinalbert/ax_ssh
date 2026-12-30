@@ -19,7 +19,7 @@
 - `crates/axssh-app/src/app/panes.rs` 管理单个终端标签的窗格树、比例、焦点和窗格关闭。标签栏与 Pane 菜单发送分屏意图，工作区为新增窗格创建独立会话，各会话的命令队列有界。本地或 SSH Shell 退出时移除所属窗格，最后一个窗格退出时由工作区关闭标签或独立窗口。
 - `crates/axssh-app/src/app/shortcuts.rs` 负责快捷键解析、终端控制键还原和粘贴焦点校验，`app/shortcuts/editor.rs` 提供快捷键字段映射和冲突检查。
 - `crates/axssh-app/src/app/session/clipboard.rs` 负责手动粘贴时的后台剪贴板读取、PNG 附件及清理，远端图片沿用当前 SSH worker 上传，路径交回发起窗格。
-- `crates/axssh-app/src/app/session/links.rs` 将可见字符格映射到网页、本地与 SSH 文件链接，保留源码行列。`app/terminal/mouse.rs` 处理悬停和修饰键点击，会话 worker 校验实时连接及帧版本。工作区核对 SSH 端点后路由到 SFTP，由 `app/sftp/location.rs` 按目录请求分页定位。有源码位置的远端文件由 `app/sftp/preview.rs` 管理系统临时目录，复用普通 SFTP 下载队列，完整落盘后按行列打开。
+- `crates/axssh-app/src/app/session/links.rs` 将可见字符格映射到网页、本地与 SSH 文件链接，保留源码行列。终端模型解析 OSC 8 文件 URI 和 Markdown 路径，并为主屏和备用屏的文件链接保留目录归属。`app/terminal/mouse.rs` 处理悬停、OSC 8 普通左击和纯文本链接的修饰键点击。会话 worker 校验实时连接及帧版本。工作区核对 SSH 端点后路由到 SFTP，由 `app/sftp/location.rs` 按目录请求分页定位。有源码位置的远端文件由 `app/sftp/preview.rs` 管理系统临时目录，复用普通 SFTP 下载队列，完整落盘后按行列打开。
 - `crates/axssh-app/src/app/terminal/mouse.rs` 按窗格和字符格累计本地连击。`app/session.rs` 复用共享目标区间和终端模型生成选区，双击优先选中路径或网页链接，三击按逻辑行展开。复制沿软换行拼接，按硬换行断开。
 - `crates/axssh-app/src/app.rs` 跟踪应用激活状态，并向终端会话发布已保存的帧率策略。`app/session.rs` 调度前台、后台和隐藏标签的快照。前台普通输出用静默窗口和固定期限合并重绘片段，Mode 2026 继续按协议边界发布。输入焦点由原生窗口及终端窗格管理。
 - `crates/axssh-app/src/app/terminal/emoji.rs` 负责终端彩色 Emoji 的有界共享缓存、后台排字与解码，并按快照给出的字符格裁剪。彩色字体内嵌自 `assets/egui/`，许可证随 `assets/fonts/` 打包。显示偏好由共用外观设置存储。

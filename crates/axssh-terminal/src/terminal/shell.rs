@@ -306,19 +306,18 @@ impl TerminalModel {
 
     fn shell_cell(&self, row: usize, column: usize) -> Option<u64> {
         let grid = self.term.grid();
-        if self.is_alternate_screen() || row >= grid.screen_lines() || column >= grid.columns() {
+        if row >= grid.screen_lines() || column >= grid.columns() {
             return None;
         }
         Some(grid[Line(row as i32 - grid.display_offset() as i32)][Column(column)].shell_context())
     }
 
     pub fn directory_at_cell(&self, row: usize, column: usize) -> &ShellDirectory {
-        if self.is_alternate_screen()
-            && matches!(self.reported_directory(), ShellDirectory::Unreported)
-        {
-            return &ShellDirectory::Unreported;
-        }
         match self.shell_cell(row, column) {
+            Some(0) if self.is_alternate_screen() => match self.reported_directory() {
+                ShellDirectory::Unreported => &ShellDirectory::Unreported,
+                _ => &ShellDirectory::Unavailable,
+            },
             Some(0) => &ShellDirectory::Unreported,
             Some(id) => self
                 .shell
@@ -329,6 +328,9 @@ impl TerminalModel {
     }
 
     fn cell_command(&self, row: usize, column: usize) -> Option<u64> {
+        if self.is_alternate_screen() {
+            return None;
+        }
         self.shell
             .context(self.shell_cell(row, column)?)?
             .command
@@ -348,6 +350,9 @@ impl TerminalModel {
         column: usize,
         previous: bool,
     ) -> Option<TerminalSelectionRange> {
+        if self.is_alternate_screen() {
+            return None;
+        }
         self.shell_cell(row, column)?;
         let grid = self.term.grid();
         let start = row as i32 - grid.display_offset() as i32;

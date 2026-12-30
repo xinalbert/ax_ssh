@@ -176,6 +176,78 @@ fn modifier_click_on_remote_path_uses_the_link_route_with_mouse_reporting() {
     }
 }
 
+const OSC8_SOURCE_LINK: &[u8] = b"\x1b[?1049h\x1b[?1002h\x1b[?1006h\
+    \x1b]8;id=source;file:///srv/project/src/main.rs#L42\x1b\\main.rs:42\x1b]8;;\x1b\\";
+
+#[test]
+fn plain_click_opens_an_explicit_source_link_in_both_mouse_modes() {
+    let markdown_link =
+        b"\x1b]7;file://example.test/srv/project\x07\x1b[?1049h\x1b[?1002h\x1b[?1006h\
+        \x1b]8;;src/main.rs#L42\x1b\\source\x1b]8;;\x1b\\";
+    for (stream, local_first) in [
+        (OSC8_SOURCE_LINK, false),
+        (OSC8_SOURCE_LINK, true),
+        (markdown_link.as_slice(), false),
+        (markdown_link.as_slice(), true),
+    ] {
+        let mut fixture = Fixture::new(stream);
+        fixture.settings.terminal_mouse_local_selection_priority = local_first;
+        fixture.run(true, vec![Event::PointerMoved(LINK)]);
+        assert!(fixture.panes[0].0.mouse.link_hover.is_some());
+        assert!(fixture.panes[1].0.mouse.link_hover.is_none());
+
+        let button = PointerButton::Primary;
+        fixture.run(true, vec![click(button, LINK, true, Modifiers::NONE)]);
+        assert!(fixture.drain(0).is_empty());
+        fixture.run(true, vec![click(button, LINK, false, Modifiers::NONE)]);
+        assert!(matches!(
+            fixture.drain(0).as_slice(),
+            [Intent::OpenLink { revision: 1, .. }]
+        ));
+        assert!(fixture.drain(1).is_empty());
+    }
+}
+
+#[test]
+fn plain_drag_from_an_explicit_link_selects_text_without_opening_it() {
+    let mut fixture = Fixture::new(OSC8_SOURCE_LINK);
+    let button = PointerButton::Primary;
+    let end = pos2(68.0, LINK.y);
+    fixture.run(true, vec![click(button, LINK, true, Modifiers::NONE)]);
+    fixture.run(true, vec![Event::PointerMoved(end)]);
+    assert!(fixture.panes[0].0.selection.is_some());
+    assert!(fixture.panes[0].0.mouse.link_hover.is_none());
+    fixture.run(true, vec![click(button, end, false, Modifiers::NONE)]);
+    assert!(fixture.panes[0].0.selection.is_some());
+    assert!(fixture.drain(0).is_empty());
+    assert!(fixture.drain(1).is_empty());
+}
+
+#[test]
+fn plain_click_on_an_inactive_file_link_still_reaches_the_program() {
+    let mut fixture = Fixture::new(
+        b"\x1b[?1002h\x1b]8;;file://other.test/srv/main.rs#L42\x07main.rs:42\x1b]8;;\x07",
+    );
+    fixture.run(true, vec![Event::PointerMoved(LINK)]);
+    assert!(fixture.panes[0].0.mouse.link_hover.is_none());
+    for pressed in [true, false] {
+        fixture.run(
+            true,
+            vec![click(
+                PointerButton::Primary,
+                LINK,
+                pressed,
+                Modifiers::NONE,
+            )],
+        );
+    }
+    assert!(matches!(
+        fixture.drain(0).as_slice(),
+        [Intent::Mouse { .. }, Intent::Mouse { .. }]
+    ));
+    assert!(fixture.drain(1).is_empty());
+}
+
 #[test]
 fn unrelated_output_between_press_and_release_keeps_the_link_click() {
     let button = PointerButton::Primary;

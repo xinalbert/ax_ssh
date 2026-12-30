@@ -81,7 +81,7 @@ egui 终端按单元格网格对齐框线和块字符。在至少 32 列宽的�
 
 tmux 或 Vim 等程序开启鼠标报告后，会按它请求的模式接收鼠标点击、移动和滚轮事件。按住 **Shift** 可临时滚动历史或选字。开启 **本地选区优先** 后，鼠标按键默认由 AxSSH 处理，按住 **Alt/Option** 可把按键交给程序，滚轮仍遵循终端请求的模式。
 
-在 macOS 按住 **Cmd**，或在 Windows/Linux 按住 **Ctrl**，把鼠标移到终端链接上即可看到下划线和目标。保持按键并左击，HTTP(S) 链接会在默认浏览器打开，远端路径会在该 SSH 会话对应的 SFTP 中定位。点击目录会直接进入，点击文件会在父目录中选中该文件，可双击打开。
+鼠标移到 OSC 8 链接上即可看到下划线和目标，直接左击即可打开。对于从纯文本识别的链接，在 macOS 按住 **Cmd**、在 Windows/Linux 按住 **Ctrl** 再悬停或点击。HTTP(S) 链接会在默认浏览器打开。远端目录会在该 SSH 会话对应的 SFTP 中打开。不带源码位置的远端文件会在父目录中选中，可双击打开。
 
 预览版在 SSH 终端中识别 `/var/log` 等 Unix 绝对路径、OSC 8 `file://` 链接，以及 `./error.log` 等相对路径。相对路径依据 Shell 通过 OSC 7 为该段输出上报的工作目录解析，上报主机须与 SSH 连接匹配。
 
@@ -614,7 +614,7 @@ OSC 设置/查询调色板保持不变。`CSI ! p` 软重置已支持的输入/�
 多码点 emoji 只重复其中最后一个可打印码点，不会重放整个字素。
 全屏程序的 application-cursor 模式会正确影响 Home 与 End。普通
 启用 xterm mouse reporting 的全屏程序可以收到按下、释放、滚轮、拖动和 cell motion，编码按程序选择的
-SGR、UTF-8 或传统格式发送。macOS 按住 `Cmd`，Windows/Linux 按住 `Ctrl`，再用左键点击可识别的 URL、Unix 路径或 OSC 8 链接，可优先由 AxSSH 打开。
+SGR、UTF-8 或传统格式发送。普通左击有效的 OSC 8 链接会优先由 AxSSH 打开。从纯文本识别的 URL 和路径继续用 macOS 的 `Cmd` 或 Windows/Linux 的 `Ctrl` 加左击打开。左键从 OSC 8 链接上拖动可以选中文字。
 `Shift` 跳过目标打开并绕过 reporting 进入本地选区。默认使用 **标准 xterm 鼠标路由**：
 其它普通点击、释放、拖动和 motion 按 reporting 转发，`Alt`/`Option` 只作为上报的 modifier bit。在
 **Settings > Terminal** 开启 **Local selection priority** 后，其它普通左键单击、双击、三击和拖选都留在本地；
@@ -651,12 +651,10 @@ Windows/Linux 中普通 `Ctrl+A`、`Ctrl+C`、`Ctrl+V` 继续作为终端输入�
 仅适用于主页面的管理动作在独立窗口中禁用，macOS 应用菜单的 Settings/About 由主窗口承接。
 阻塞弹窗期间终端菜单动作禁用。普通非秘密文本字段继续使用原生编辑快捷键和右键菜单；
 秘密字段可粘贴但仍不可复制。
-在 macOS 按住 `Cmd`，或在 Windows/Linux 按住 `Ctrl`，再用左键点击终端中的 URL、路径或 OSC 8 链接。
-按住修饰键会给识别出的完整目标加下划线。由 AxSSH 打开时优先于发给远端程序的鼠标点击，直接显示或经 tmux 显示都适用。
-Shift+点击跳过目标打开并按原有 Shift 本地选区规则处理。
-松开修饰键或开始文本选择时提示消失。HTTP 和 HTTPS 链接由本机默认浏览器打开。本地终端的文件和目录由系统默认应用打开。SSH 终端会切换或打开当前连接对应的 SFTP 标签，定位文件或进入目录。纯文本相对路径使用原始输出关联的工作目录。Windows 本地终端通过 OSC 7 上报 `file://localhost/C:/project` 后，可在 `C:/project` 下解析 `./report.md`。
+直接左击可见的 OSC 8 链接即可打开，悬停时可看到下划线和目标。对于从纯文本识别的 URL 和路径，在 macOS 按住 `Cmd`、在 Windows/Linux 按住 `Ctrl` 再悬停或点击。由 AxSSH 打开时优先于发给远端程序的鼠标点击，直接显示或经 tmux 显示都适用。
+Shift+点击沿用本地选区规则。开始文本选择时提示消失。HTTP 和 HTTPS 链接由本机默认浏览器打开。本地终端的文件和目录由系统默认应用打开。SSH 终端会切换或打开当前连接对应的 SFTP 标签，定位文件或进入目录。纯文本相对路径使用原始输出关联的工作目录。Windows 本地终端通过 OSC 7 上报 `file://localhost/C:/project` 后，可在 `C:/project` 下解析 `./report.md`。
 
-源码引用支持 `src/main.rs:42:7`、`src/main.rs#L42-L48`，也支持 OSC 8 文件 URI 中的 `#L42`。行范围跳到起始行。AxSSH 使用系统注册的 `vscode:` 处理程序跳转行列。若调用失败，则用系统默认应用打开文件。SSH 源码引用通过当前 SFTP 连接分块下载普通文件到本机系统临时目录，下载完成后按指定行列打开。8 MiB 上限适用于 SFTP 面板预览。两种操作在每个标签内共用最近八份临时副本的保留额度，断开连接或关闭标签时尝试清理。
+源码引用支持 `src/main.rs:42:7`、`src/main.rs#L42-L48`，也支持 OSC 8 文件目标中的 `#L42`。行范围跳到起始行。AxSSH 使用系统注册的 `vscode:` 处理程序跳转行列。若调用失败，则用系统默认应用打开文件。SSH 源码引用通过当前 SFTP 连接分块下载普通文件到本机系统临时目录，下载完成后按指定行列打开。8 MiB 上限适用于 SFTP 面板预览。两种操作在每个标签内共用最近八份临时副本的保留额度，断开连接或关闭标签时尝试清理。
 
 Shell 可以通过 OSC 7（`file://host/path`）上报工作目录。AxSSH 按输出产生时的目录解释路径，滚屏和调整终端宽度后仍能定位。例如在 `/srv/a` 输出 `./error.log`，再切到 `/srv/b`，点击旧路径仍会在 SFTP 中定位 `/srv/a/error.log`；点击目录会在 SFTP 中进入该目录。上报主机需与当前 SSH 连接使用的配置主机匹配。嵌套 SSH 上报的其他主机目录和缺少主机的目录（包括 VS Code 的 `OSC 633;P;Cwd=`）可在右键菜单查看。选择**在 SFTP 中打开目录**可进入当前上报的匹配目录。右键已用于粘贴或由远程应用接管时，请用 **Shift+右键**。
 
@@ -675,12 +673,13 @@ OSC 8 可以把文件或目录绑定到任意文字，包括一个符号。下�
 printf '\033]8;id=report;file:///srv/project/my%%20report.md\033\\↗\033]8;;\033\\\n'
 ```
 
-按住所用平台的 `Cmd` 或 `Ctrl` 再点击符号，即可由 AxSSH 打开。Shift+点击沿用本地选区规则。
+直接左击符号即可由 AxSSH 打开。Shift+点击沿用本地选区规则。
 本地终端用系统默认程序打开文档或目录。Windows 本地路径采用 `file:///C:/project/report.md`。
 SSH 终端在对应的 SFTP 标签中定位文件或进入目录。带源码行号的链接会打开临时副本。对副本的本地修改不会自动上传。URI 省略主机名时，使用输出所在会话。
 如果写了主机名，本地终端要求匹配本机名或 `localhost`，SSH 则要求匹配连接主机。
 在 SSH 终端中，OSC 7 已标记为其他主机的输出需要在文件 URI 中明确填写当前连接主机。
-文件名中的空格、`#` 和 `?` 要做百分号编码。可见区域里 `id` 和 URI 相同的链接会一起高亮。
+文件名中的空格、`#` 和 `?` 要做百分号编码。
+OSC 8 也支持 `/srv/project/README.md`、`docs/README.md#L42` 等 Markdown 路径。相对路径依据链接绘制前上报的工作目录解析，备用屏也适用。SSH 标签要求目录上报的主机匹配当前连接。可见区域里 `id`、URI 和解析后的目标相同的链接会一起高亮。
 
 tmux 若未把 OSC 8 转发给 AxSSH，可在远端 `~/.tmux.conf` 加上
 `set -as terminal-features ',xterm-256color:hyperlinks'`，然后重新挂接 tmux 客户端。

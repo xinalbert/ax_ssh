@@ -165,12 +165,18 @@ impl ProtocolHandler<'_> {
 
     fn update_shell_template(&mut self) {
         // A restored cursor may have a template from another command or page.
-        let id = if self.term.mode().contains(TermMode::ALT_SCREEN) {
+        let template = &self.term.grid().cursor.template;
+        // File links in a TUI may need the shell directory from before it entered.
+        let id = if self.term.mode().contains(TermMode::ALT_SCREEN)
+            && !template
+                .hyperlink()
+                .is_some_and(|link| link.scope() == self.file_hyperlink_scope)
+        {
             0
         } else {
             self.shell.current_id()
         };
-        if self.term.grid().cursor.template.shell_context() != id {
+        if template.shell_context() != id {
             self.term.grid_mut().cursor.template.set_shell_context(id);
         }
     }
@@ -385,7 +391,7 @@ impl Handler for ProtocolHandler<'_> {
         let bounded = hyperlink
             .filter(|link| link.uri.len() <= MAX_HYPERLINK_URI_BYTES)
             .map(|link| {
-                let scope = if super::hyperlinks::is_file_uri(&link.uri) {
+                let scope = if super::hyperlinks::is_file_link(&link.uri) {
                     self.file_hyperlink_scope
                 } else {
                     0

@@ -2,9 +2,10 @@
 
 ## Terminal and tmux routing
 
-- Use the egui platform link modifier (Cmd on macOS, Ctrl elsewhere) for highlighting
-  and activation. Test ordinary clicks on a recognizable target through the
-  real activation callback, including their fallback to mouse reporting.
+- Ordinary hover and left-click work on active OSC 8 targets. Links recognized
+  from plain text use Cmd on macOS and Ctrl elsewhere. Test that dragging from
+  an OSC 8 link selects text and that ordinary clicks on printed paths still
+  follow the mouse reporting policy.
 - Test tmux with an isolated socket and config and capture the bytes at the
   outer PTY. Record the tmux version and client `TERM`. Compare the inner
   program's OSC 8 file URI, OSC 7 directory report, and mouse reporting
@@ -16,10 +17,11 @@
   references without that provenance, including alternate-screen output.
   Check the absolute OSC 8 file URI path separately because it carries its own
   path and can resolve without a directory report even on the alternate screen.
-- Resolve hostless absolute OSC 8 targets on the alternate screen without
-  requiring per-cell directory metadata. In a local PTY, use the active
-  reported host for that screen. Keep relative links tied to their
-  original cells.
+- OSC 8 Markdown links can carry path references such as `docs/README.md`.
+  Resolve them from the directory context on their cells. Keep that context
+  for file links drawn on the alternate screen, where the TUI can use the
+  preceding shell's OSC 7 report. Group repeated IDs by resolved destination
+  as well as URI. Verify the host match and file-link scope after reconnect.
 - Cover both mouse routing modes when testing fallback. With local selection
   priority enabled, Alt/Option forwards the click to the TUI.
 
