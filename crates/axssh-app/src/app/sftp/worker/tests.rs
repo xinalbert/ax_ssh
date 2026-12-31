@@ -24,7 +24,7 @@ fn page(id: Option<u64>, path: &str, name: &str, append: bool) -> SftpBrowserEve
 }
 
 #[test]
-fn open_sftp_worker_uses_updated_filters_for_the_next_batch() {
+fn open_sftp_worker_applies_updated_filters_and_finishes_silently() {
     use super::super::transfers::Destination;
 
     let mut frame = Frame::default();
@@ -49,9 +49,12 @@ fn open_sftp_worker_uses_updated_filters_for_the_next_batch() {
     let mut next = None;
     start_batch(&mut next, request(), &frame, &filters, policy).unwrap();
     assert_eq!(first.unwrap().view().row_count(), 1);
-    let next = next.unwrap();
-    assert!(next.ready_to_finish());
-    assert!(next.finish().0.unwrap().contains("1 skipped"));
+    assert!(next.as_ref().unwrap().ready_to_finish());
+    frame.transfer_message = Some("Earlier transfer error".into());
+    finish_batch(&mut next, &mut frame, &mut DirectoryRefresh::default());
+    assert!(next.is_none());
+    assert!(frame.transfer_message.is_none());
+    assert!(frame.history.rows().is_empty());
     assert_eq!(frame.remote.listing.entries[0].name, "cache.tmp");
 }
 

@@ -5,7 +5,7 @@
 ## 项目概览
 
 - 默认 `ax_ssh` egui 桌面入口 提供本地 PTY、SSH、Telnet、串口和独立 SFTP 标签。`crates/axssh-app/src/app.rs` 负责工作区布局和主题，`app/session.rs` 负责有界终端会话和快照发布，`app/session/ssh.rs` 与 `app/ssh_prompt.rs` 接线终端和 SFTP 的临时主机信任、认证和弹窗。`app/sftp.rs` 接入 SFTP 标签并分派交互，`app/sftp/{browser,split,transfer_panel}.rs` 负责双栏、分隔线和传输面板，`app/sftp/{directory,worker}.rs` 负责有界列表、目录请求和 SFTP worker 生命周期，`app/sftp/transfers.rs` 负责批次入队、进度、控制和有界结果历史，`app/sftp/preview.rs` 负责本地打开与远端限长临时副本，`file_open.rs` 负责共享的系统打开检查，`app/sftp/drag.rs` 负责双栏命中与系统拖入确认。`crates/axssh-app/src/credential_reads.rs` 为两个前端提供同一后台凭据读取入口。默认入口与发布流程走 Slint。
-- egui SFTP 地址栏和复制路径共用 sftp_paths.rs 的盘符格式转换。new_folder.rs 记录目标连接和目录版本，worker.rs 复核后提交有界写队列，按操作 ID 接收结果并在当前目录仍是目标时刷新。 worker 按目录合并下载完成后的刷新请求，等已有读取结束再应用。浏览器保留同目录地址草稿。本地和远端行菜单与工具栏共用选区传输请求。右击已选项采用当前选区，右击未选项采用该行。传输视图共享有界的待下载条目，使用稳定任务 ID，成功记录采用实际落盘路径。
+- egui SFTP 地址栏和复制路径共用 sftp_paths.rs 的盘符格式转换。new_folder.rs 记录目标连接和目录版本，worker.rs 复核后提交有界写队列，按操作 ID 接收结果并在当前目录仍是目标时刷新。 worker 按目录合并下载完成后的刷新请求，等已有读取结束再应用。浏览器保留同目录地址草稿。本地和远端行菜单与工具栏共用选区传输请求。右击已选项采用当前选区，右击未选项采用该行。传输视图共享有界的待下载条目，使用稳定任务 ID，成功记录采用实际落盘路径。批次结束时清除活动状态，传输和扫描错误记入 **Failed**。
 
 - `crates/axssh-app/src/app/menu.rs` 定义工作区菜单命令和启用条件。Mac 系统菜单由 `crates/axssh-app/src/app/menu/macos.rs` 接入，窗口内菜单共用命令。
 - `app/desktop_titlebar.rs` 为 Windows/Linux 主窗口和独立会话窗口共用窗口按钮、标题区拖动、双击和边缘缩放；`app/tab_bar.rs` 将独立窗口的会话名称、分栏和返回按钮放进同一行，并在各平台的标签名称后绘制连接状态点。

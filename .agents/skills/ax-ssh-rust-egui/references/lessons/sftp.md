@@ -59,6 +59,18 @@
 - Verify — the transfer toolbar regression checks painted labels at wide,
   compact, and narrow widths, with a longer translation and larger count.
 
+## SFTP batch completion — filtered files left a status banner
+
+- Scope and trigger — an upload or download finishes after transfer filters
+  skip files or folders.
+- Cause — the batch adapter treated skips as reasons to publish a persistent
+  summary. Upload discovery could also record a filter match as its first issue.
+- Action — clear the status message when the active batch ends. Record transfer
+  and scan failures in the bounded result history. Count filter matches during
+  discovery without recording them as issues.
+- Verify — the recursive download and default upload filter regressions cover
+  silent exclusions. The directory scan failure regression checks Failed history.
+
 ## SFTP directory refresh — an in-flight read could drop a transfer update
 
 - Scope and trigger — a completed transfer needs to refresh a directory while

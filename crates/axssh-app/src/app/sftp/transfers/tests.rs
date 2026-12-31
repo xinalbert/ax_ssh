@@ -160,7 +160,6 @@ fn batch_revalidates_the_selection_and_destination_and_deduplicates_entries() {
     assert!(view.row_at(0).unwrap().directory);
     assert!(view.row_at(1).is_some());
     assert!(view.row_at(2).is_none());
-    assert_eq!(batch.skipped, 1);
 }
 
 #[tokio::test]
@@ -212,7 +211,6 @@ async fn recursive_download_keeps_the_batch_until_the_final_root_summary() {
         },
         &mut history
     ));
-    assert_eq!(batch.completed, 1);
     assert_eq!(history.rows()[0].name, "nested.txt");
     assert!(matches!(history.rows()[0].result, Outcome::Success));
     assert!(!batch.ready_to_finish());
@@ -230,9 +228,40 @@ async fn recursive_download_keeps_the_batch_until_the_final_root_summary() {
         &mut history
     ));
     assert!(batch.ready_to_finish());
-    let (message, destination) = batch.finish();
-    assert!(message.unwrap().contains("1 completed, 1 skipped"));
-    assert!(destination.is_none());
+    assert_eq!(history.rows().len(), 1);
+    assert!(batch.finish().is_none());
+}
+
+#[test]
+fn directory_scan_failure_is_retained_in_transfer_history() {
+    let mut batch = Batch::new(Side::Remote, "/local".into(), Vec::new(), 1);
+    let id = Uuid::new_v4();
+    batch.rows.push(Row::new(
+        id,
+        "folder".into(),
+        "/local/folder".into(),
+        true,
+        0,
+        None,
+    ));
+    let mut history = History::default();
+    let error = "cannot read remote download directory";
+    assert!(batch.event(
+        SftpTransferEvent::DiscoveryFinished {
+            transfer_id: id,
+            discovered_files: 2,
+            skipped_entries: 1,
+            filtered_entries: 1,
+            skipped_files: 0,
+            failed_files: 0,
+            cancelled: false,
+            message: Some(error.into()),
+        },
+        &mut history,
+    ));
+    assert!(batch.ready_to_finish());
+    assert_eq!(history.rows()[0].name, "folder");
+    assert!(matches!(&history.rows()[0].result, Outcome::Failed(issue) if issue == error));
 }
 
 #[tokio::test]
@@ -280,9 +309,7 @@ async fn download_history_records_the_published_keep_both_filename() {
     assert_eq!(history.rows()[0].target, path);
     assert!(matches!(history.rows()[0].result, Outcome::Success));
 
-    let (message, destination) = batch.finish();
-    assert!(message.is_none());
-    assert!(destination.is_none());
+    assert!(batch.finish().is_none());
 }
 
 #[tokio::test]

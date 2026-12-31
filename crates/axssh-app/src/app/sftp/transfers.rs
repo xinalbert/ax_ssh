@@ -172,6 +172,7 @@ impl History {
             target: row.target,
             total: row.total,
             result,
+            parent: row.parent,
         });
     }
 }
@@ -182,6 +183,7 @@ pub(super) struct ResultRow {
     pub(super) target: String,
     pub(super) total: u64,
     pub(super) result: Outcome,
+    parent: Option<Uuid>,
 }
 
 #[derive(Clone)]
@@ -202,10 +204,6 @@ pub(super) struct Batch {
     scan: Option<JoinHandle<Result<UploadDiscoverySummary>>>,
     upload: Option<(Uuid, JoinHandle<Result<()>>)>,
     rows: Vec<Row>,
-    completed: usize,
-    skipped: usize,
-    failed: usize,
-    first_issue: Option<String>,
     paused: bool,
     cancelling: bool,
     refresh_upload_destination: bool,
@@ -244,12 +242,7 @@ impl Batch {
                 }));
             }
             Sources::Download(mut selected) => {
-                let count = selected.len();
                 selected.retain(|entry| !transfer_name_matches_filter(&entry.name, &batch.filters));
-                batch.skipped = count - selected.len();
-                if batch.skipped != 0 {
-                    batch.first_issue = Some("Some entries matched a transfer filter.".into());
-                }
                 let destination = PathBuf::from(&batch.destination);
                 batch.downloads = selected
                     .into_iter()
@@ -286,10 +279,6 @@ impl Batch {
             scan: None,
             upload: None,
             rows: Vec::new(),
-            completed: 0,
-            skipped: 0,
-            failed: 0,
-            first_issue: None,
             paused: false,
             cancelling: false,
             refresh_upload_destination: false,
@@ -386,29 +375,8 @@ impl Batch {
         (self.from == Side::Remote).then_some(self.destination.as_str())
     }
 
-    pub(super) fn finish(self) -> (Option<String>, Option<String>) {
-        let needs_notice =
-            self.cancelling || self.skipped != 0 || self.failed != 0 || self.first_issue.is_some();
-        let message = needs_notice.then(|| {
-            let heading = if self.cancelling {
-                "Batch cancelled."
-            } else {
-                "Batch finished."
-            };
-            let mut message = format!(
-                "{heading} {} completed, {} skipped, {} failed.",
-                self.completed, self.skipped, self.failed
-            );
-            if let Some(issue) = self.first_issue {
-                message.push(' ');
-                message.push_str(&issue);
-            }
-            message
-        });
-        (
-            message,
-            self.refresh_upload_destination.then_some(self.destination),
-        )
+    pub(super) fn finish(self) -> Option<String> {
+        self.refresh_upload_destination.then_some(self.destination)
     }
 
     pub(super) async fn next(&mut self) -> Input {
@@ -446,20 +414,26 @@ impl Batch {
             Input::FeedClosed => self.files = None,
             Input::ScanFinished(result) => {
                 self.scan = None;
-                match result {
-                    Ok(summary) => {
-                        self.skipped = self.skipped.saturating_add(summary.skipped_entries);
-                        if let Some(issue) = summary.first_issue {
-                            self.first_issue.get_or_insert(issue);
-                        }
-                        if summary.discovered_files == 0 && summary.skipped_entries == 0 {
-                            self.first_issue.get_or_insert_with(|| {
-                                "The selection contained no files to upload.".into()
-                            });
-                        }
-                    }
-                    Err(error) if !self.cancelling => self.failure(format!("{error:#}")),
-                    Err(_) => {}
+                if self.cancelling {
+                    return;
+                }
+                let issue = match result {
+                    Ok(summary) => summary.first_issue.or_else(|| {
+                        (summary.discovered_files == 0 && summary.skipped_entries == 0)
+                            .then(|| "The selection contained no files to upload.".into())
+                    }),
+                    Err(error) => Some(format!("{error:#}")),
+                };
+                if let Some(issue) = issue {
+                    let row = Row::new(
+                        self.id,
+                        self.destination.clone(),
+                        self.destination.clone(),
+                        true,
+                        0,
+                        None,
+                    );
+                    history.push(row, Outcome::Failed(issue));
                 }
             }
             Input::Download => {
@@ -481,7 +455,6 @@ impl Batch {
                     }
                     Err(error) => {
                         let message = format!("Cannot queue {}: {error:#}", row.name);
-                        self.failure(message.clone());
                         history.push(row, Outcome::Failed(message));
                     }
                 }
@@ -494,7 +467,6 @@ impl Batch {
                     && !self.cancelling
                 {
                     let message = format!("Cannot queue upload: {error:#}");
-                    self.failure(message.clone());
                     history.push(row, Outcome::Failed(message));
                 }
             }
@@ -694,15 +666,9 @@ impl Batch {
                 }
                 self.refresh_upload_destination |= self.from == Side::Local;
                 history.push(row, Outcome::Success);
-                self.completed = self.completed.saturating_add(1);
             }
-            SftpTransferEvent::Skipped { transfer_id } => {
-                if self.remove(transfer_id).is_none() {
-                    return false;
-                }
-                self.skipped = self.skipped.saturating_add(1);
-            }
-            SftpTransferEvent::Cancelled { transfer_id } => {
+            SftpTransferEvent::Skipped { transfer_id }
+            | SftpTransferEvent::Cancelled { transfer_id } => {
                 if self.remove(transfer_id).is_none() {
                     return false;
                 }
@@ -720,20 +686,10 @@ impl Batch {
                 let Some(row) = self.remove(transfer_id) else {
                     return false;
                 };
-                let root = row.parent.is_none();
-                history.push(row, Outcome::Failed(message.clone()));
-                if root {
-                    self.failure(message);
-                } else {
-                    // Recursive failure totals arrive with the parent summary.
-                    self.first_issue.get_or_insert(message);
-                }
+                history.push(row, Outcome::Failed(message));
             }
             SftpTransferEvent::DiscoveryFinished {
                 transfer_id,
-                skipped_entries,
-                filtered_entries,
-                failed_files,
                 cancelled,
                 message,
                 ..
@@ -746,16 +702,17 @@ impl Batch {
                     return false;
                 }
                 // The worker emits the directory summary after all child outcomes.
-                self.remove(transfer_id);
-                self.skipped = self
-                    .skipped
-                    .saturating_add(skipped_entries)
-                    .saturating_add(filtered_entries);
-                if !cancelled {
-                    self.failed = self.failed.saturating_add(failed_files);
-                    if let Some(message) = message {
-                        self.first_issue.get_or_insert(message);
-                    }
+                let Some(row) = self.remove(transfer_id) else {
+                    return false;
+                };
+                if !cancelled
+                    && let Some(message) = message
+                    && !history.rows().iter().any(|entry| {
+                        entry.parent == Some(transfer_id)
+                            && matches!(&entry.result, Outcome::Failed(issue) if issue == &message)
+                    })
+                {
+                    history.push(row, Outcome::Failed(message));
                 }
             }
             _ => return false,
@@ -789,11 +746,6 @@ impl Batch {
     fn remove(&mut self, id: Uuid) -> Option<Row> {
         let position = self.rows.iter().position(|row| row.id == id)?;
         Some(self.rows.remove(position))
-    }
-
-    fn failure(&mut self, message: String) {
-        self.failed = self.failed.saturating_add(1);
-        self.first_issue.get_or_insert(message);
     }
 }
 

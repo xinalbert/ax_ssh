@@ -127,11 +127,7 @@ pub(crate) fn discover_local_uploads_streaming(
                     }
                 };
                 if axssh_transport::sftp::transfer_name_matches_filter(&name, filters) {
-                    record_upload_discovery_issue(
-                        &mut skipped_entries,
-                        &mut first_issue,
-                        format!("Excluded by transfer filter: {path:?}"),
-                    );
+                    skipped_entries = skipped_entries.saturating_add(1);
                     continue;
                 }
                 if metadata.is_dir() {

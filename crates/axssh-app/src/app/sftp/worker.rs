@@ -461,15 +461,7 @@ async fn run_connection(
                 Err(error) => format!("Cannot open source file: {error:#}"),
             });
         }
-        if batch.as_ref().is_some_and(Batch::ready_to_finish)
-            && let Some(finished) = batch.take()
-        {
-            let (message, refresh) = finished.finish();
-            frame.transfer_message = message;
-            if let Some(destination) = refresh {
-                remote_refresh.queue(&frame.remote, &destination, Duration::ZERO);
-            }
-        }
+        finish_batch(&mut batch, &mut frame, &mut remote_refresh);
         if local_refresh.take_due(&frame.local, Instant::now()) {
             next_id = next_id.wrapping_add(1);
             navigate(
@@ -756,6 +748,21 @@ fn browser_event(directory: &mut Directory, event: SftpBrowserEvent) {
             directory.pending = None;
         }
         _ => {}
+    }
+}
+
+fn finish_batch(
+    batch: &mut Option<Batch>,
+    frame: &mut Frame,
+    remote_refresh: &mut DirectoryRefresh,
+) {
+    if batch.as_ref().is_some_and(Batch::ready_to_finish)
+        && let Some(finished) = batch.take()
+    {
+        frame.transfer_message = None;
+        if let Some(destination) = finished.finish() {
+            remote_refresh.queue(&frame.remote, &destination, Duration::ZERO);
+        }
     }
 }
 

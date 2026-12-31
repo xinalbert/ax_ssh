@@ -64,16 +64,7 @@ async fn default_upload_filters_skip_system_entries_and_preserve_user_dotfiles()
         assert_eq!(summary.discovered_files, if enabled { 4 } else { 8 });
         assert_eq!(summary.skipped_entries, if enabled { 4 } else { 0 });
         assert_eq!(paths.len(), summary.discovered_files);
-        if enabled {
-            assert!(
-                summary
-                    .first_issue
-                    .as_deref()
-                    .is_some_and(|issue| issue.contains("Excluded by transfer filter"))
-            );
-        } else {
-            assert!(summary.first_issue.is_none());
-        }
+        assert!(summary.first_issue.is_none());
     }
     std::fs::remove_dir_all(root).expect("remove upload fixture");
 }
