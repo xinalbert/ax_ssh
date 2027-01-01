@@ -4,8 +4,9 @@
 //! is revoked or conflicts with the profile's explicit fingerprint.
 
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use anyhow::{Context, Result, anyhow};
 use base64::Engine as _;
@@ -15,6 +16,7 @@ use sha1::Sha1;
 
 const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_LINES: usize = 16_384;
+static WRITES: Mutex<()> = Mutex::new(());
 
 type HmacSha1 = Hmac<Sha1>;
 
@@ -44,21 +46,10 @@ impl Snapshot {
     }
 
     pub(crate) fn load_from_path(path: impl AsRef<Path>) -> Result<Self> {
-        let path = path.as_ref();
-        let metadata = match fs::metadata(path) {
-            Ok(metadata) => metadata,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(Self::default());
-            }
-            Err(error) => {
-                return Err(error).with_context(|| format!("cannot stat {}", path.display()));
-            }
-        };
-        if metadata.len() > MAX_FILE_BYTES {
-            anyhow::bail!("known_hosts file exceeds {MAX_FILE_BYTES} bytes");
-        }
-        let text = fs::read_to_string(path)
-            .with_context(|| format!("cannot read known_hosts file {}", path.display()))?;
+        Self::parse(&read_contents(path.as_ref())?)
+    }
+
+    fn parse(text: &str) -> Result<Self> {
         let mut entries = Vec::new();
         for (index, line) in text.lines().enumerate() {
             if index >= MAX_LINES {
@@ -120,38 +111,76 @@ impl Snapshot {
     }
 
     /// Append an explicitly confirmed key while preserving all existing lines.
-    /// The caller must have already rejected `@revoked` and performed UI
-    /// confirmation. This operation never replaces or removes an old key.
+    /// Recheck for duplicates or conflicting state before writing.
     pub(crate) fn append_confirmed(
         path: impl AsRef<Path>,
         host: &str,
         port: u16,
         key: &PublicKey,
     ) -> Result<()> {
+        anyhow::ensure!(
+            !host.is_empty()
+                && !host.chars().any(|c| c.is_whitespace() || c.is_control())
+                && !host.contains([',', '*', '?', '!', '|', '[', ']', '#', '@']),
+            "invalid host for a literal known_hosts entry"
+        );
+        let _writer = WRITES
+            .lock()
+            .map_err(|_| anyhow!("known_hosts writer lock poisoned"))?;
         let path = path.as_ref();
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)
                 .with_context(|| format!("cannot create {}", parent.display()))?;
         }
-        let existing = match fs::read_to_string(path) {
-            Ok(text) => text,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
-            Err(error) => {
-                return Err(error)
-                    .with_context(|| format!("cannot read known_hosts file {}", path.display()));
+        let mut options = OpenOptions::new();
+        options.create(true).read(true).append(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options
+            .open(path)
+            .with_context(|| format!("cannot open {} for appending", path.display()))?;
+        file.try_lock()
+            .with_context(|| format!("cannot lock {}", path.display()))?;
+        let existing = read_contents_from(&file, path)?;
+        match Self::parse(&existing)?.decision(host, port, key) {
+            TrustDecision::Trusted => return Ok(()),
+            TrustDecision::Unknown => {}
+            TrustDecision::Changed => {
+                anyhow::bail!("known_hosts already contains a different key for this host")
             }
-        };
+            TrustDecision::Revoked => anyhow::bail!("the confirmed key is revoked in known_hosts"),
+        }
         let separator = if existing.is_empty() || existing.ends_with('\n') {
             ""
         } else {
             "\n"
         };
+        let mut literal_key = key.clone();
+        literal_key.set_comment("");
         let line = format!(
             "{separator}{} {}\n",
             format_host(host, port),
-            key.to_openssh()?
+            literal_key.to_openssh()?
         );
-        atomic_replace(path, format!("{existing}{line}").as_bytes())
+        anyhow::ensure!(
+            existing.len() as u64 + line.len() as u64 <= MAX_FILE_BYTES
+                && existing.lines().count() < MAX_LINES,
+            "the new entry would exceed the known_hosts file limits"
+        );
+        // Append in place so an OpenSSH client appending to the same file keeps its entry.
+        file.write_all(line.as_bytes())
+            .with_context(|| format!("cannot append to {}", path.display()))?;
+        file.sync_all()
+            .with_context(|| format!("cannot sync {}", path.display()))?;
+        drop(file);
+        anyhow::ensure!(
+            Self::load_from_path(path)?.decision(host, port, key) == TrustDecision::Trusted,
+            "the confirmed key could not be verified in known_hosts after writing"
+        );
+        Ok(())
     }
 
     pub(crate) fn append_confirmed_openssh(
@@ -170,6 +199,9 @@ impl Snapshot {
         port: u16,
         public_key: &str,
     ) -> Result<()> {
+        let _writer = WRITES
+            .lock()
+            .map_err(|_| anyhow!("known_hosts writer lock poisoned"))?;
         let path = path.as_ref();
         let key = PublicKey::from_openssh(public_key).context("invalid observed host key")?;
         let text = fs::read_to_string(path)
@@ -204,6 +236,9 @@ impl Snapshot {
         port: u16,
         fingerprint: &str,
     ) -> Result<bool> {
+        let _writer = WRITES
+            .lock()
+            .map_err(|_| anyhow!("known_hosts writer lock poisoned"))?;
         let path = path.as_ref();
         let text = fs::read_to_string(path)
             .with_context(|| format!("cannot read known_hosts file {}", path.display()))?;
@@ -230,6 +265,31 @@ impl Snapshot {
         }
         Ok(changed)
     }
+}
+
+fn read_contents(path: &Path) -> Result<String> {
+    let file = match fs::File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(String::new()),
+        Err(error) => return Err(error).with_context(|| format!("cannot open {}", path.display())),
+    };
+    read_contents_from(&file, path)
+}
+
+fn read_contents_from(file: &fs::File, path: &Path) -> Result<String> {
+    anyhow::ensure!(
+        file.metadata()?.is_file(),
+        "known_hosts must be a regular file"
+    );
+    let mut text = String::new();
+    file.take(MAX_FILE_BYTES + 1)
+        .read_to_string(&mut text)
+        .with_context(|| format!("cannot read known_hosts file {}", path.display()))?;
+    anyhow::ensure!(
+        text.len() as u64 <= MAX_FILE_BYTES,
+        "known_hosts file exceeds {MAX_FILE_BYTES} bytes"
+    );
+    Ok(text)
 }
 
 pub(crate) fn default_path() -> Result<PathBuf> {
@@ -451,6 +511,36 @@ mod tests {
             TrustDecision::Unknown
         );
         let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn concurrent_confirmations_preserve_entries_and_reject_conflicts() {
+        let first = key(8);
+        let second = key(9);
+        let path = std::env::temp_dir().join(format!("axssh-known-hosts-{}", uuid::Uuid::new_v4()));
+        let existing = format!(
+            "# existing entry\n@revoked revoked.test {}",
+            first.to_openssh().unwrap()
+        );
+        fs::write(&path, &existing).unwrap();
+        std::thread::scope(|scope| {
+            for (host, key) in [
+                ("first.test", &first),
+                ("second.test", &second),
+                ("first.test", &first),
+            ] {
+                let path = &path;
+                scope.spawn(move || Snapshot::append_confirmed(path, host, 2200, key).unwrap());
+            }
+        });
+        let updated = fs::read_to_string(&path).unwrap();
+        assert!(updated.starts_with(&format!("{existing}\n")));
+        assert_eq!(updated.matches("[first.test]:2200 ").count(), 1);
+        assert_eq!(updated.matches("[second.test]:2200 ").count(), 1);
+        assert!(Snapshot::append_confirmed(&path, "first.test", 2200, &second).is_err());
+        assert!(Snapshot::append_confirmed(&path, "revoked.test", 22, &first).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), updated);
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

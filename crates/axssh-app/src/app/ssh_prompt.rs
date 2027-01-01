@@ -9,6 +9,7 @@ pub(super) struct ConnectionPrompt {
     ui: ConnectionUi,
     previous_id: Option<u64>,
     secret: Zeroizing<String>,
+    host_key_save: Option<(u64, bool)>,
 }
 
 impl ConnectionPrompt {
@@ -17,6 +18,7 @@ impl ConnectionPrompt {
             ui,
             previous_id: None,
             secret: Zeroizing::new(String::new()),
+            host_key_save: None,
         }
     }
 
@@ -81,11 +83,19 @@ impl ConnectionPrompt {
                 ChallengeKind::HostKey(fingerprint) => {
                     ui.label(locale.text("ssh-verify-fingerprint"));
                     ui.monospace(fingerprint);
-                    dialog_actions(ui, &locale.text("ssh-trust-once"), true).map(|action| {
-                        match action {
-                            DialogAction::Confirm => Decision::ConfirmHost,
-                            DialogAction::Cancel => Decision::Cancel,
-                        }
+                    let (id, save) = self.host_key_save.get_or_insert((challenge.id, true));
+                    if *id != challenge.id {
+                        (*id, *save) = (challenge.id, true);
+                    }
+                    ui.checkbox(save, locale.text("ssh-save-host-key"));
+                    let action_id = if *save {
+                        "ssh-trust-and-connect"
+                    } else {
+                        "ssh-trust-once"
+                    };
+                    dialog_actions(ui, &locale.text(action_id), true).map(|action| match action {
+                        DialogAction::Confirm => Decision::ConfirmHost { save: *save },
+                        DialogAction::Cancel => Decision::Cancel,
                     })
                 }
                 ChallengeKind::Secret { kind, message_id } => {

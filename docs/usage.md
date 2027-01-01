@@ -12,7 +12,7 @@ cargo run --locked
 
 ### Connect from the workspace
 
-Start the [workspace](development.md#run-the-desktop-application) and choose a saved connection in the sidebar. SSH supports passwords, private keys and SSH agents. In **Edit Server**, enter a new password to save it in the configured credential store. To pin a host, expand **SSH options** and enter the SHA256 fingerprint you verified with the server administrator. **Trust once and connect** in the connection prompt applies to that connection. Changed or revoked system host keys still block the connection.
+Start the [workspace](development.md#run-the-desktop-application) and choose a saved connection in the sidebar. SSH supports passwords, private keys and SSH agents. In **Edit Server**, enter a new password to save it in the configured credential store. To pin a host, expand **SSH options** and enter the SHA256 fingerprint you verified with the server administrator. On first connection, **Trust and connect** saves the verified public key to `~/.ssh/known_hosts`. Clear the save checkbox to use **Trust once and connect**. Changed or revoked host keys block the connection.
 
 **New Server** and **Edit Server** open workspace tabs. Switching tabs keeps the draft. **Save** follows the form, updates the sidebar and closes that editor. **Cancel** discards its draft. Select **Private key** under **Authentication**, then use **Choose a key** to fill the path from keys detected in `~/.ssh`. You can also enter a path manually. Expand **SFTP** to edit default directories and per-server transfer limits.
 
@@ -164,10 +164,10 @@ Use the arrow beside a server to expand or collapse its open connections. The se
    can independently wait for host-key confirmation or authentication; the
    security prompt always belongs to the active Tab, and switching Tabs
    preserves the other pending prompt.
-4. For SSH, compare the displayed SHA-256 host-key fingerprint on the first
-   connection
-   with a trusted source before confirming it. A changed key requires another
-   explicit confirmation and should be investigated before acceptance.
+4. For SSH, compare the displayed SHA-256 host-key fingerprint with a trusted
+   source before confirming it. AxSSH saves the confirmed key after the SSH
+   handshake verifies it, before user authentication. A save error stops the
+   connection and reports the error. Changed or revoked keys block the connection.
 5. For SSH password or private-key authentication, enter a transient password or private-key passphrase when prompted. A
    private-key passphrase is never persisted. To remember an SSH password,
    first choose **System credential store** or **Encrypted application vault**
@@ -844,16 +844,14 @@ close. An SSH transport disconnect without EOF/Close, or an unexpected
 Telnet/Serial disconnect, keeps the Tab and terminal scrollback, shows the
 current retry countdown, and retries with a fresh worker. Password SSH sessions
 without a readable credential stay at an authentication prompt; encrypted-vault
-sessions require an unlock. Unknown or changed host keys always stop for the
-existing explicit confirmation flow. After the retry limit, the Tab remains open
+sessions require an unlock. Unknown host keys require confirmation. A changed
+or revoked key stops the connection. After the retry limit, the Tab remains open
 with a manual recovery message.
 AxSSH also reads the platform user's OpenSSH `~/.ssh/known_hosts` (or the Windows
 equivalent), including aliases, non-default ports, hashed hosts, multiple keys,
-and `@revoked`. A valid non-revoked match can proceed to authentication; changed
-keys still require confirmation, and revoked keys are always rejected. Explicit
-confirmation appends the observed key atomically without replacing unrelated
-records. Read failures and malformed lines only reduce trust, and the normal
-confirmation button cannot bypass a revoked record.
+and `@revoked`. A valid non-revoked match can proceed to authentication. When
+the save option is selected, AxSSH appends the verified key and
+preserves existing records. A changed or revoked key blocks authentication.
 Connection and authentication failures remain visible for diagnosis. Closing
 the visible Terminal Tab still closes every terminal pane in that layout.
 When a connection attempt fails or an unexpected disconnect exhausts its retry

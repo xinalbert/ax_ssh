@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 use russh::client;
 use russh::keys::agent::AgentIdentity;
 use russh::keys::agent::client::{AgentClient, AgentStream};
-use russh::keys::{HashAlg, PrivateKeyWithHashAlg, PublicKeyOrCertificate};
+use russh::keys::{HashAlg, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate};
 use russh::{Channel, ChannelMsg, ChannelOpenFailure, ChannelStream, Pty};
 use tokio::net::TcpStream;
 use tokio::time::{Duration, timeout};
@@ -781,13 +781,14 @@ impl SshConnection {
         profile: &SessionProfile,
         secret: Zeroizing<String>,
     ) -> Result<Self> {
-        Self::connect_with_dispatchers(profile, secret, Default::default()).await
+        Self::connect_with_dispatchers(profile, secret, Default::default(), None).await
     }
 
     async fn connect_with_dispatchers(
         profile: &SessionProfile,
         secret: Zeroizing<String>,
         dispatchers: ForwardingDispatchers,
+        known_hosts_to_update: Option<std::path::PathBuf>,
     ) -> Result<Self> {
         profile.validate()?;
         let ssh = profile
@@ -808,6 +809,27 @@ impl SshConnection {
             dispatchers,
         )
         .await?;
+
+        if let Some(path) = known_hosts_to_update {
+            let observed = observation
+                .get_public_key()?
+                .context("SSH handshake did not provide a host public key")?;
+            let key = PublicKey::from_openssh(&observed).context("Invalid SSH host public key")?;
+            let fingerprint = key.fingerprint(HashAlg::Sha256).to_string();
+            anyhow::ensure!(
+                fingerprint_is_trusted(ssh.host_key_fingerprint.as_deref(), &fingerprint),
+                "Cannot save an unconfirmed SSH host key"
+            );
+            let host = ssh.host.clone();
+            let port = ssh.port;
+            // The completed key exchange verified possession of the confirmed key.
+            tokio::task::spawn_blocking(move || {
+                known_hosts::Snapshot::append_confirmed(path, &host, port, &key)
+            })
+            .await
+            .context("SSH host key save task failed")?
+            .context("Unable to save the SSH host key to known_hosts")?;
+        }
 
         let authenticated = match &ssh.auth {
             AuthMethod::Password => timeout(

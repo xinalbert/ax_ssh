@@ -49,7 +49,7 @@ pub(in crate::app) enum Status {
 }
 
 pub(in crate::app) enum Decision {
-    ConfirmHost,
+    ConfirmHost { save: bool },
     Secret(Zeroizing<String>),
     UseServerPassword,
     Cancel,
@@ -234,7 +234,7 @@ impl Job {
         let config = self.profile.ssh().ok_or("An SSH profile is required.")?;
         let pin = config.host_key_fingerprint.as_deref();
         let trust = classify_host(&probe, pin)?;
-        if trust == HostTrust::ConfirmOnce {
+        let save_host_key = if trust == HostTrust::Confirm {
             let choice = self
                 .ask(
                     ChallengeKind::HostKey(probe.fingerprint.clone()),
@@ -242,16 +242,19 @@ impl Job {
                     wake_ui,
                 )
                 .await;
-            if !matches!(choice, Some(Decision::ConfirmHost)) {
+            let Some(Decision::ConfirmHost { save }) = choice else {
                 return Err("Connection cancelled.".into());
-            }
-        }
+            };
+            save
+        } else {
+            false
+        };
 
         // The pin accepted in the connection prompt belongs to this attempt.
         // A reconnect starts again with the original saved trust settings.
         let mut profile = self.profile.clone();
         let config = profile.ssh_mut().ok_or("An SSH profile is required.")?;
-        if trust == HostTrust::ConfirmOnce {
+        if trust == HostTrust::Confirm {
             // Use the exact confirmed fingerprint in the worker's normal handshake check.
             config.host_key_fingerprint = Some(probe.fingerprint);
         }
@@ -290,16 +293,18 @@ impl Job {
                     size.rows(),
                     axssh_transport::ssh::SshTerminalSettings {
                         x11: x11.clone(),
+                        save_confirmed_host_key: save_host_key,
                         ..Default::default()
                     },
                 ),
-                Target::Sftp { policy, .. } => SshSessionHandle::spawn_sftp_with_recovery(
+                Target::Sftp { policy, .. } => SshSessionHandle::spawn_sftp_with_host_key_save(
                     &runtime,
                     id,
                     profile.clone(),
                     secret,
                     *policy,
                     recovery_directory.clone(),
+                    save_host_key,
                 ),
             };
             let outcome = tokio::select! {
@@ -475,7 +480,7 @@ impl Job {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum HostTrust {
     Known,
-    ConfirmOnce,
+    Confirm,
 }
 
 fn classify_host(probe: &HostKeyProbe, saved: Option<&str>) -> Result<HostTrust, String> {
@@ -492,7 +497,7 @@ fn classify_host(probe: &HostKeyProbe, saved: Option<&str>) -> Result<HostTrust,
     if saved.is_some() || probe.decision == TrustDecision::Trusted {
         Ok(HostTrust::Known)
     } else {
-        Ok(HostTrust::ConfirmOnce)
+        Ok(HostTrust::Confirm)
     }
 }
 

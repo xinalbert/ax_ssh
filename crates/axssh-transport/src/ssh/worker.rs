@@ -107,6 +107,8 @@ pub struct SshTerminalSettings {
     pub program: crate::TerminalProgram,
     pub x11: X11Settings,
     pub audio_format: axssh_media::audio::AudioFormat,
+    /// Persist the explicitly confirmed fingerprint's key after the initial handshake.
+    pub save_confirmed_host_key: bool,
 }
 
 impl Default for SshTerminalSettings {
@@ -118,6 +120,7 @@ impl Default for SshTerminalSettings {
                 ..X11Settings::default()
             },
             audio_format: axssh_config::config::AudioSettings::default().format(),
+            save_confirmed_host_key: false,
         }
     }
 }
@@ -199,6 +202,7 @@ struct SshSessionLaunch {
     audio_format: axssh_media::audio::AudioFormat,
     sftp_policy: axssh_config::config::SftpTransferPolicy,
     sftp_recovery_directory: Option<std::path::PathBuf>,
+    save_confirmed_host_key: bool,
 }
 
 struct SshSessionTask {
@@ -210,6 +214,7 @@ struct SshSessionTask {
     audio_format: axssh_media::audio::AudioFormat,
     sftp_policy: axssh_config::config::SftpTransferPolicy,
     sftp_recovery_directory: Option<std::path::PathBuf>,
+    save_confirmed_host_key: bool,
     preserve_sftp_transfers: Arc<AtomicBool>,
     command_rx: mpsc::Receiver<SshCommand>,
     resize_rx: watch::Receiver<TerminalSize>,
@@ -505,6 +510,7 @@ impl SshSessionHandle {
                 audio_format: settings.audio_format,
                 sftp_policy: axssh_config::config::SftpTransferSettings::default().policy(None),
                 sftp_recovery_directory: None,
+                save_confirmed_host_key: settings.save_confirmed_host_key,
             },
         )
     }
@@ -527,6 +533,27 @@ impl SshSessionHandle {
         sftp_policy: axssh_config::config::SftpTransferPolicy,
         sftp_recovery_directory: Option<std::path::PathBuf>,
     ) -> (Self, mpsc::Receiver<SshSessionEvent>) {
+        Self::spawn_sftp_with_host_key_save(
+            runtime,
+            session_id,
+            profile,
+            secret,
+            sftp_policy,
+            sftp_recovery_directory,
+            false,
+        )
+    }
+
+    /// Persist the explicitly confirmed fingerprint's key after the initial handshake if requested.
+    pub fn spawn_sftp_with_host_key_save(
+        runtime: &Handle,
+        session_id: Uuid,
+        profile: SessionProfile,
+        secret: Zeroizing<String>,
+        sftp_policy: axssh_config::config::SftpTransferPolicy,
+        sftp_recovery_directory: Option<std::path::PathBuf>,
+        save_confirmed_host_key: bool,
+    ) -> (Self, mpsc::Receiver<SshSessionEvent>) {
         Self::spawn_with_mode(
             runtime,
             SshSessionLaunch {
@@ -539,6 +566,7 @@ impl SshSessionHandle {
                 audio_format: SshTerminalSettings::default().audio_format,
                 sftp_policy,
                 sftp_recovery_directory,
+                save_confirmed_host_key,
             },
         )
     }
@@ -557,6 +585,7 @@ impl SshSessionHandle {
             audio_format,
             sftp_policy,
             sftp_recovery_directory,
+            save_confirmed_host_key,
         } = launch;
         let (command_tx, command_rx) = mpsc::channel(COMMAND_CAPACITY);
         let (resize_tx, resize_rx) = watch::channel(initial_size);
@@ -582,6 +611,7 @@ impl SshSessionHandle {
                 audio_format,
                 sftp_policy,
                 sftp_recovery_directory,
+                save_confirmed_host_key,
                 preserve_sftp_transfers: preserve_sftp_transfers.clone(),
                 command_rx,
                 resize_rx,
@@ -989,6 +1019,7 @@ async fn run_session(task: SshSessionTask) {
         audio_format,
         sftp_policy,
         sftp_recovery_directory,
+        save_confirmed_host_key,
         preserve_sftp_transfers,
         mut command_rx,
         resize_rx,
@@ -1017,8 +1048,17 @@ async fn run_session(task: SshSessionTask) {
         remote: remote_forwarding.clone(),
     };
     let connect = async move {
-        let connection =
-            SshConnection::connect_with_dispatchers(&profile, secret, dispatchers).await?;
+        let known_hosts_to_update = save_confirmed_host_key
+            .then(super::known_hosts::default_path)
+            .transpose()
+            .context("Unable to locate the OpenSSH known_hosts file")?;
+        let connection = SshConnection::connect_with_dispatchers(
+            &profile,
+            secret,
+            dispatchers,
+            known_hosts_to_update,
+        )
+        .await?;
         Ok::<_, anyhow::Error>(connection)
     };
     tokio::pin!(connect);

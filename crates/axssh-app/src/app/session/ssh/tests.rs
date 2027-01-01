@@ -26,7 +26,7 @@ fn preview_requires_confirmation_for_unknown_keys_and_blocks_conflicts() {
         decision: TrustDecision::Unknown,
         public_key: None,
     };
-    assert_eq!(classify_host(&probe, None).unwrap(), HostTrust::ConfirmOnce);
+    assert_eq!(classify_host(&probe, None).unwrap(), HostTrust::Confirm);
     assert_eq!(
         classify_host(&probe, Some("observed")).unwrap(),
         HostTrust::Known

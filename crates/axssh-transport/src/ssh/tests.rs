@@ -152,6 +152,76 @@ async fn host_key_policy_rejects_server_certificates() {
 }
 
 #[tokio::test]
+async fn confirmed_host_key_is_saved_after_verified_exchange_before_user_authentication() {
+    let mut rng = StdRng::seed_from_u64(110);
+    let host_key = russh::keys::PrivateKey::random(&mut rng, russh::keys::Algorithm::Ed25519)
+        .expect("fixture host key");
+    let public_key = host_key.public_key().clone();
+    let other_key = russh::keys::PrivateKey::random(&mut rng, russh::keys::Algorithm::Ed25519)
+        .expect("different fixture host key");
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server_config = Arc::new(server::Config {
+        auth_rejection_time: Duration::ZERO,
+        keys: vec![host_key],
+        ..Default::default()
+    });
+    let server_task = tokio::spawn(async move {
+        for _ in 0..2 {
+            let (stream, _) = listener.accept().await.unwrap();
+            if let Ok(session) =
+                server::run_stream(server_config.clone(), stream, TestServer::password_only()).await
+            {
+                let _result = session.await;
+            }
+        }
+    });
+    let path = std::env::temp_dir().join(format!("axssh-confirmed-host-{}", Uuid::new_v4()));
+    let mut profile = test_profile("confirmed-host", address.ip().to_string());
+    let ssh = profile.ssh_mut().unwrap();
+    ssh.port = address.port();
+    ssh.host_key_fingerprint = Some(
+        other_key
+            .public_key()
+            .fingerprint(HashAlg::Sha256)
+            .to_string(),
+    );
+    let result = SshConnection::connect_with_dispatchers(
+        &profile,
+        Zeroizing::new(TEST_PASSWORD.to_owned()),
+        Default::default(),
+        Some(path.clone()),
+    )
+    .await;
+    assert!(matches!(
+        result.err().and_then(|e| e.downcast::<SshError>().ok()),
+        Some(SshError::HostKeyRejected { .. })
+    ));
+    assert!(!path.exists());
+
+    profile.ssh_mut().unwrap().host_key_fingerprint =
+        Some(public_key.fingerprint(HashAlg::Sha256).to_string());
+    let result = SshConnection::connect_with_dispatchers(
+        &profile,
+        Zeroizing::new("incorrect fixture password".to_owned()),
+        Default::default(),
+        Some(path.clone()),
+    )
+    .await;
+    assert!(matches!(
+        result.err().and_then(|e| e.downcast::<SshError>().ok()),
+        Some(SshError::AuthenticationFailed)
+    ));
+    let snapshot = known_hosts::Snapshot::load_from_path(&path).unwrap();
+    assert_eq!(
+        snapshot.decision(&address.ip().to_string(), address.port(), &public_key),
+        TrustDecision::Trusted
+    );
+    std::fs::remove_file(path).unwrap();
+    server_task.await.unwrap();
+}
+
+#[tokio::test]
 async fn probe_reports_disconnect_before_server_host_key_as_handshake_failure() {
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
