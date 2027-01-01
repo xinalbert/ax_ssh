@@ -128,6 +128,8 @@ pub(super) fn show(
         empty(ui, list, &locale.text(text), color(&palette.muted));
     } else {
         egui::ScrollArea::vertical()
+            // The transfer splitter can leave less than egui's 64-point minimum for rows.
+            .min_scrolled_height(0.0)
             .auto_shrink([false; 2])
             .show_rows(&mut list_ui, ROW, count, |ui, rows| {
                 for index in rows {

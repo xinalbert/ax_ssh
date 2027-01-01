@@ -2,6 +2,73 @@ use super::*;
 use crate::app::sftp::directory::Listing;
 
 #[test]
+fn short_transfer_panel_scrolls_the_last_task_fully_into_view() {
+    use eframe::egui::{self, Event, Rect, pos2, vec2};
+
+    use crate::app::sftp::{transfer_panel, widgets::region, worker::Frame};
+
+    let ctx = egui::Context::default();
+    crate::app::configure_style(&ctx, &Default::default());
+    let bounds = Rect::from_min_size(pos2(0.0, 0.0), vec2(620.0, 120.0));
+    let mut batch = Batch::new(Side::Remote, "/local".into(), Vec::new(), 16);
+    for index in 0..16 {
+        batch.rows.push(Row::new(
+            Uuid::new_v4(),
+            format!("task-{index:02}"),
+            "/local".into(),
+            false,
+            1,
+            None,
+        ));
+    }
+    let frame = Frame {
+        batch: Some(batch.view()),
+        ..Default::default()
+    };
+    let mut time = 0.0;
+    let mut filter = transfer_panel::Filter::Active;
+    let mut render = |events| {
+        time += 1.0 / 60.0;
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(bounds),
+                time: Some(time),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                let mut panel = region(ui, bounds, "transfer-panel-test");
+                transfer_panel::show(&mut panel, &frame, &mut filter, &Default::default());
+            },
+        );
+        output.textures_delta.clear();
+        output
+            .shapes
+            .into_iter()
+            .find_map(|shape| match shape.shape {
+                egui::Shape::Text(text) if text.galley.text() == "task-15" => Some((
+                    shape.clip_rect,
+                    text.galley.rect.translate(text.pos.to_vec2()),
+                )),
+                _ => None,
+            })
+    };
+    assert!(render(vec![]).is_none());
+    render(vec![Event::PointerMoved(pos2(180.0, 90.0))]);
+    for _ in 0..12 {
+        render(vec![Event::MouseWheel {
+            source: egui::MouseWheelSource::Unknown,
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0.0, -160.0),
+            modifiers: egui::Modifiers::NONE,
+            phase: egui::TouchPhase::Move,
+        }]);
+    }
+    let (clip, text) = render(vec![]).expect("last task was drawn after scrolling");
+    assert!(clip.contains_rect(text), "{text:?} exceeds {clip:?}");
+}
+
+#[test]
 fn conflict_dialog_routes_choices_to_the_displayed_file() {
     use eframe::egui::{self, accesskit};
 

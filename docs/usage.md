@@ -122,6 +122,8 @@ After an SFTP disconnect, choose **Reconnect SFTP**. Use **Recover transfer** to
 
 Drag either divider to resize the panes. **Transferring** lists queued downloads by name as soon as you submit them, with progress, estimated speed and ETA when available. **All tasks** offers batch pause, resume and cancel. **Transferring** clears the active rows when the batch ends. **Failed** and **Success** show the most recent 100 results for the tab. Hover over a failed row to see the transfer or scan error. For **Keep both**, **Success** shows the name and path actually used on disk. Use the **…** menu to clear the recorded outcomes. The toolbar sizes the filters to their labels and counts. When the row runs short of space, pause, resume and cancel are available under **All tasks**. Close the tab to disconnect and cancel the active batch.
 
+Scroll over the transfer rows or drag their scrollbar to reach the remaining tasks. The toolbar and column headings stay in place.
+
 When an upload or download finds an existing destination file, the SFTP tab opens a dialog with the destination path and **Skip**, **Keep both** and **Overwrite** at the bottom. **Apply to this batch** reuses that choice for the remaining conflicts. Esc skips the displayed file. Choose **All tasks > Cancel** in the dialog to cancel the batch.
 
 Drag a file, folder, or selection onto the opposite file list to start a batch. To upload items from Finder or another system file manager, open the destination directory in the SFTP tab, drop the items into the window, and confirm the server and directory with **Upload**.

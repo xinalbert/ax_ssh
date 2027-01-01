@@ -71,6 +71,16 @@
 - Verify — the recursive download and default upload filter regressions cover
   silent exclusions. The directory scan failure regression checks Failed history.
 
+## SFTP transfer panel — the last task is clipped at the bottom of the scroll range
+
+- Scope and trigger — The transfer splitter leaves a short viewport below the
+  toolbar and column headings.
+- Cause — egui's 64-point default minimum scroll height can exceed the clipped
+  list viewport. It then uses the larger height to calculate the bottom offset.
+- Action — Allow the transfer list scroll area to shrink to its available height.
+- Verify — `short_transfer_panel_scrolls_the_last_task_fully_into_view` scrolls a
+  short transfer panel by mouse wheel and checks the final task's text bounds.
+
 ## SFTP directory refresh — an in-flight read could drop a transfer update
 
 - Scope and trigger — a completed transfer needs to refresh a directory while
